@@ -43,21 +43,8 @@ function getResolvedFirebaseConfig() {
 }
 
 export function isGoogleAuthAvailable(): boolean {
-  const env = getEnvRecord();
-  if (env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_AUTH_DOMAIN) {
-    return true;
-  }
-  if (typeof window === "undefined") {
-    return false;
-  }
-  const host = window.location.hostname.toLowerCase();
-  return (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host.endsWith(".firebaseapp.com") ||
-    host.endsWith(".web.app") ||
-    host.endsWith(".run.app")
-  );
+  const cfg = getResolvedFirebaseConfig();
+  return Boolean(cfg.apiKey && cfg.authDomain);
 }
 
 export function getStoredLocalLecturer(): GoogleLecturerUser | null {
@@ -193,7 +180,7 @@ export async function signInWithGoogleMail(): Promise<{
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes("auth/unauthorized-domain")) {
       throw new Error(
-        "Tên miền này chưa bật đăng nhập Google trên Firebase. Thầy/Cô chỉ cần nhập họ tên ở biểu mẫu phía trên để vào dùng ngay."
+        "Tên miền hiện tại chưa được thêm vào Authorized domains trên Firebase. Hãy thêm tên miền này trong Firebase Console (hoặc cấu hình biến VITE_FIREBASE_* trên Vercel) — trong lúc chờ, Thầy/Cô có thể dùng mục vào nhanh bằng họ tên bên dưới."
       );
     }
     throw err;

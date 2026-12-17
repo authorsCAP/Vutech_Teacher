@@ -8,6 +8,8 @@ import { RightMaterialsPanel } from "./components/RightMaterialsPanel";
 import { TopBar } from "./components/TopBar";
 import { VutechLogo } from "./components/VutechLogo";
 import {
+  isGoogleAuthAvailable,
+  signInAsLocalLecturer,
   signInWithGoogleMail,
   signOutGoogleMail,
   subscribeGoogleAuth,
@@ -212,6 +214,12 @@ export default function App() {
     if (!workspaceLoaded) return;
     void saveWorkspaceData(workspace);
   }, [workspace, workspaceLoaded]);
+
+  const handleLocalSignIn = (profile: { displayName: string; email?: string }) => {
+    setAuthError(null);
+    const user = signInAsLocalLecturer(profile);
+    setCurrentUser(user);
+  };
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);
@@ -962,7 +970,7 @@ export default function App() {
         <VutechLogo className="w-16 h-16" />
         <div className="flex items-center gap-2 text-sm font-semibold text-[#1E3A8A]">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span>Đang kiểm tra phiên đăng nhập Google Mail VUTECH...</span>
+          <span>Đang kiểm tra phiên làm việc VUTECH...</span>
         </div>
       </div>
     );
@@ -976,6 +984,8 @@ export default function App() {
           authError={authError}
           isGeminiConnected={isGeminiConnected}
           activeModel={activeModel}
+          showGoogleSignIn={isGoogleAuthAvailable()}
+          onLocalSignIn={handleLocalSignIn}
           onGoogleSignIn={handleGoogleSignIn}
           onOpenGeminiKeyModal={() => setIsApiKeyModalOpen(true)}
         />

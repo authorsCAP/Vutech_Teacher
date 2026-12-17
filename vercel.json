@@ -1,0 +1,22 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/gemini/verify-models.js": {
+      "maxDuration": 60
+    },
+    "api/gemini/generate.js": {
+      "maxDuration": 60
+    },
+    "api/personal-gemini/tts.js": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

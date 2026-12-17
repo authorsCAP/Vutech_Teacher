@@ -1,0 +1,152 @@
+import React, { useRef } from "react";
+import { CheckCircle2, Download, KeyRound, LogOut, Upload } from "lucide-react";
+import type { GoogleLecturerUser } from "../types/vutech";
+import { VutechLogo } from "./VutechLogo";
+
+interface TopBarProps {
+  currentUser: GoogleLecturerUser;
+  isGeminiConnected: boolean;
+  activeModel: string;
+  availableModels: string[];
+  onGoogleSignOut: () => Promise<void>;
+  onOpenAuthModal: () => void;
+  onSelectModel: (model: string) => void;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => void;
+}
+
+export const TopBar: React.FC<TopBarProps> = ({
+  currentUser,
+  isGeminiConnected,
+  activeModel,
+  availableModels,
+  onGoogleSignOut,
+  onOpenAuthModal,
+  onSelectModel,
+  onExportBackup,
+  onImportBackup,
+}) => {
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
+
+  return (
+    <header className="shrink-0 bg-[#1E3A8A] text-white border-b border-blue-950 px-4 sm:px-6 py-2.5">
+      <div className="max-w-[1680px] mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <VutechLogo className="w-10 h-10 shrink-0 shadow-xs" />
+          <div className="min-w-0">
+            <h1 className="font-display text-sm sm:text-base font-bold tracking-tight text-white truncate">
+              TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH - VUTECH | AI AGENT CHUYỂN ĐỔI SỐ HỌC LIỆU
+            </h1>
+            <p className="text-xs text-blue-100 truncate">
+              Hệ thống AI Agents soạn học liệu số đa định dạng chuẩn PLO/CLO · vutech.edu.vn
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onExportBackup}
+            title="Sao lưu toàn bộ PLO, Mẫu, Học phần và Học liệu ra tệp .json"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-50 bg-blue-900/60 hover:bg-blue-800 border border-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Sao lưu</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => backupInputRef.current?.click()}
+            title="Khôi phục dữ liệu từ tệp sao lưu .json"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-50 bg-blue-900/60 hover:bg-blue-800 border border-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Khôi phục</span>
+          </button>
+
+          <input
+            ref={backupInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onImportBackup(file);
+              e.target.value = "";
+            }}
+          />
+
+          {isGeminiConnected && availableModels.length > 0 && (
+            <select
+              value={activeModel}
+              onChange={(e) => onSelectModel(e.target.value)}
+              aria-label="Mô hình Gemini đang hoạt động"
+              className="max-w-[170px] px-2 py-1.5 text-xs font-mono text-slate-900 bg-white border border-blue-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+            >
+              {availableModels.map((modelId) => (
+                <option key={modelId} value={modelId}>
+                  {modelId}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenAuthModal}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              isGeminiConnected
+                ? "bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100"
+                : "bg-amber-400 text-slate-950 hover:bg-amber-300"
+            }`}
+          >
+            {isGeminiConnected ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span>Gemini ({activeModel})</span>
+              </>
+            ) : (
+              <>
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                <span>Kết nối Gemini Key</span>
+              </>
+            )}
+          </button>
+
+          {/* Tài khoản Google Mail đang đăng nhập */}
+          <div className="inline-flex items-center gap-2 pl-2 pr-1.5 py-1 bg-blue-950/70 border border-blue-700/80 rounded-lg">
+            {currentUser.photoURL ? (
+              <img
+                src={currentUser.photoURL}
+                alt={currentUser.displayName}
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-full object-cover border border-blue-300 shrink-0"
+              />
+            ) : (
+              <div className="w-6 h-6 rounded-full bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center shrink-0">
+                {(currentUser.displayName || currentUser.email || "G").charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="hidden xl:block text-left leading-tight max-w-[160px]">
+              <div className="text-[11px] font-semibold text-white truncate">
+                {currentUser.displayName}
+              </div>
+              <div className="text-[10px] text-blue-200 truncate">
+                {currentUser.email}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void onGoogleSignOut()}
+              title={`Đăng xuất (${currentUser.email})`}
+              aria-label="Đăng xuất tài khoản Google"
+              className="p-1 text-blue-200 hover:text-white hover:bg-blue-800 rounded transition-colors shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+};

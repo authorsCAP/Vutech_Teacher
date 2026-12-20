@@ -2,12 +2,14 @@ import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Loader2, X } from "lucide-react";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { AuthGateScreen } from "./components/AuthGateScreen";
+import { TemplateGuideModal } from "./components/TemplateGuideModal";
 import { TopBar } from "./components/TopBar";
 import {
   heuristicExtractCourseFromText,
   heuristicExtractPlosFromText,
 } from "./obe/fileParsers";
 import { createDefaultReferenceTemplates } from "./obe/storage";
+import type { TemplateKind } from "./obe/types";
 import {
   clearLocalLecturerSession,
   getStoredLocalLecturer,
@@ -56,10 +58,7 @@ import type {
   AgentStepKey,
   AgentStepState,
   AgentStepStatus,
-  CenterWorkspaceTab,
   CourseItem,
-  CoursePeriodBreakdown,
-  CourseScheduleSession,
   DigitalMaterial,
   GoogleLecturerUser,
   LecturerRole,
@@ -73,9 +72,6 @@ import type {
   VutechWorkspaceData,
 } from "./types/vutech";
 import {
-  exportClassicAssessmentBankXlsx,
-  exportClassicCourseMatrixXlsx,
-  exportClassicCourseScheduleXlsx,
   exportClassicFullPackageZip,
   exportLessonToDocx,
   exportSlidesToPptx,
@@ -165,7 +161,6 @@ export default function App() {
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false);
 
   const [selectedCourseId, setSelectedCourseId] = useState("");
-  const [selectedSessionId, setSelectedSessionId] = useState("");
   const [lessonTitle, setLessonTitle] = useState("");
   const [sourceText, setSourceText] = useState("");
   const [sourceFileName, setSourceFileName] = useState<string | undefined>();
@@ -174,7 +169,10 @@ export default function App() {
     tier: 1 | 2 | 3;
     nonce: number;
   } | null>(null);
-  const [centerTab, setCenterTab] = useState<CenterWorkspaceTab>("workbench");
+  const [templateModalState, setTemplateModalState] = useState<{
+    isOpen: boolean;
+    kind: TemplateKind;
+  }>({ isOpen: false, kind: "lesson_plan" });
 
   const [selectedOutputs, setSelectedOutputs] =
     useState<SelectedOutputsConfig>(DEFAULT_SELECTED_OUTPUTS);
@@ -471,19 +469,8 @@ export default function App() {
     }));
   };
 
-  const handleUpdateCourse = (updated: CourseItem) => {
-    setWorkspace((prev) => ({
-      ...prev,
-      courses: prev.courses.map((c) => (c.id === updated.id ? updated : c)),
-    }));
-  };
-
-  const handleUpdatePloScale = (scale: "IRM" | "0-3") => {
-    setWorkspace((prev) =>
-      prev.ploData
-        ? { ...prev, ploData: { ...prev.ploData, mappingScale: scale } }
-        : prev
-    );
+  const handleOpenTemplateModal = (kind: TemplateKind = "lesson_plan") => {
+    setTemplateModalState({ isOpen: true, kind });
   };
 
   const handleAddCourse = async (payload: {
@@ -494,7 +481,6 @@ export default function App() {
     faculty: string;
     syllabusText: string;
     syllabusFileName?: string;
-    periodBreakdown?: CoursePeriodBreakdown;
   }) => {
     setErrorMessage(null);
     setIsAddingCourse(true);
@@ -505,7 +491,6 @@ export default function App() {
       let extracted: {
         clos: CourseItem["clos"];
         chapters: string[];
-        periodBreakdown?: CoursePeriodBreakdown;
       };
       if (hasAi) {
         extracted = await extractCourseSyllabusWithAI({
@@ -525,11 +510,8 @@ export default function App() {
             bloomLevel: c.bloomLevel || "Vận dụng",
           })),
           chapters: local.chapters,
-          periodBreakdown: payload.periodBreakdown,
         };
       }
-
-      const finalPeriods = payload.periodBreakdown || extracted.periodBreakdown;
 
       if (payload.id) {
         setWorkspace((prev) => ({
@@ -547,13 +529,12 @@ export default function App() {
                   clos: extracted.clos.length > 0 ? extracted.clos : c.clos,
                   chapters:
                     extracted.chapters.length > 0 ? extracted.chapters : c.chapters,
-                  periodBreakdown: finalPeriods || c.periodBreakdown,
                 }
               : c
           ),
         }));
         setSelectedCourseId(payload.id);
-        handleNotify(`Đã cập nhật học phần ${payload.code} (${extracted.clos.length} CLO).`);
+        handleNotify(`Đã cập nhật môn ${payload.code}.`);
         return;
       }
 
@@ -567,10 +548,6 @@ export default function App() {
         syllabusFileName: payload.syllabusFileName,
         clos: extracted.clos,
         chapters: extracted.chapters,
-        periodBreakdown: finalPeriods,
-        minutesPerPeriod: 50,
-        ploCloMatrix: [],
-        schedule: [],
         createdAt: Date.now(),
       };
 
@@ -580,7 +557,7 @@ export default function App() {
       }));
       setSelectedCourseId(newCourse.id);
       handleNotify(
-        `Đã lưu học phần ${newCourse.code} (${newCourse.clos.length} CLO, ${newCourse.chapters.length} chương).`
+        `Đã lưu môn ${newCourse.code} (${newCourse.clos.length} CLO).`
       );
     } catch (err) {
       handleAiError(err);
@@ -644,22 +621,6 @@ export default function App() {
       return;
     }
 
-    const activeSession = course.schedule?.find((s) => s.id === selectedSessionId);
-    const sessionRef = activeSession
-      ? {
-          sessionId: activeSession.id,
-          week: activeSession.week,
-          order: activeSession.order,
-          title: activeSession.title,
-          durationMinutes:
-            (activeSession.theory +
-              activeSession.practice +
-              activeSession.discussion) *
-            (course.minutesPerPeriod || 50),
-        }
-      : undefined;
-
-    setCenterTab("workbench");
     setAgentSteps(INITIAL_AGENT_STEPS);
     setPendingGate(null);
     setIsPipelineRunning(true);
@@ -678,7 +639,6 @@ export default function App() {
         course,
         lessonTitle: lessonTitle.trim(),
         sourceText: sourceText.trim(),
-        sessionRef,
       });
       updateStepStatus("orchestrator", "done", "Đã đồng bộ 3 tầng");
 
@@ -688,8 +648,6 @@ export default function App() {
         course,
         lessonTitle: lessonTitle.trim(),
         sourceText: sourceText.trim(),
-        sessionRef,
-        targetCloCodes: activeSession?.cloCodes,
       });
       updateStepStatus(
         "obe_mapper",
@@ -713,7 +671,6 @@ export default function App() {
         lessonTitle: lessonTitle.trim(),
         sourceFileName,
         sourceText: sourceText.trim(),
-        sessionRef,
         lecturerNote: lecturerNote.trim() || undefined,
         orchestratorSummary,
         mappings: obeResult.mappings,
@@ -1178,16 +1135,6 @@ export default function App() {
   const selectedCourse =
     workspace.courses.find((c) => c.id === selectedCourseId) || null;
 
-  const handleStartLessonForSession = (session: CourseScheduleSession) => {
-    setSelectedSessionId(session.id);
-    setLessonTitle(session.title);
-    setCenterTab("workbench");
-    setRequestedTier({ tier: 3, nonce: Date.now() });
-    handleNotify(
-      `Đã chọn Buổi ${session.order} (Tuần ${session.week}). Hãy nạp giáo trình nguồn ở Tầng 3 và bấm Khởi chạy 6 AI Agents.`
-    );
-  };
-
   return (
     <div className="min-h-screen lg:h-screen flex flex-col bg-slate-50 text-slate-900 lg:overflow-hidden">
       <TopBar
@@ -1195,6 +1142,7 @@ export default function App() {
         isGeminiConnected={isGeminiConnected}
         activeModel={activeModel}
         availableModels={availableModels}
+        onOpenTemplateModal={() => handleOpenTemplateModal("lesson_plan")}
         onSignOut={handleSignOut}
         onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
         onSelectModel={(model) => {
@@ -1259,7 +1207,6 @@ export default function App() {
             templateData={workspace.templateData}
             courses={workspace.courses}
             selectedCourseId={selectedCourseId}
-            selectedSessionId={selectedSessionId}
             lessonTitle={lessonTitle}
             sourceText={sourceText}
             sourceFileName={sourceFileName}
@@ -1273,20 +1220,16 @@ export default function App() {
             onDesignTemplateWithAI={handleDesignTemplateWithAI}
             onUpdateTemplateText={handleUpdateTemplateText}
             onUpdateTemplateInstructions={handleUpdateTemplateInstructions}
+            onOpenTemplateModal={handleOpenTemplateModal}
             onAddCourse={handleAddCourse}
             onDeleteCourse={handleDeleteCourse}
-            onSelectCourseId={(id) => {
-              setSelectedCourseId(id);
-              setSelectedSessionId("");
-            }}
-            onSelectSessionId={setSelectedSessionId}
+            onSelectCourseId={setSelectedCourseId}
             onLessonTitleChange={setLessonTitle}
             onSourceChange={(text, fName) => {
               setSourceText(text);
               setSourceFileName(fName);
             }}
             onLecturerNoteChange={setLecturerNote}
-            onOpenCenterTab={setCenterTab}
             onLaunchAgents={() => void handleLaunchAgents()}
             onNotifyError={(msg) => setErrorMessage(msg)}
           />
@@ -1294,7 +1237,6 @@ export default function App() {
           <div ref={centerWorkbenchRef} className="flex-1 min-w-0 flex flex-col">
             <CenterWorkbench
               isGeminiConnected={isGeminiConnected}
-              centerTab={centerTab}
               ploData={workspace.ploData}
               templateData={workspace.templateData}
               selectedCourse={selectedCourse}
@@ -1315,18 +1257,10 @@ export default function App() {
               isRenderingMp4={isRenderingMp4}
               materialActionResult={materialActionResult}
               isRunningMaterialAction={isRunningMaterialAction}
-              onChangeCenterTab={setCenterTab}
               onFocusLeftTier={(tier) =>
                 setRequestedTier({ tier, nonce: Date.now() })
               }
-              onSaveTemplateData={handleSaveTemplateData}
-              onUpdateCourse={handleUpdateCourse}
-              onUpdatePloScale={handleUpdatePloScale}
-              onStartLessonForSession={handleStartLessonForSession}
-              onDownloadAssessmentXlsx={(mat, aud) =>
-                exportClassicAssessmentBankXlsx(mat, aud)
-              }
-              onNotify={handleNotify}
+              onOpenTemplateModal={handleOpenTemplateModal}
               onToggleOutputFormat={handleToggleOutputFormat}
               onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
               onUpdateGateMappings={(mappings) =>
@@ -1368,7 +1302,6 @@ export default function App() {
             isRenderingMp4={isRenderingMp4}
             onSelectMaterial={(id) => {
               setSelectedMaterialId(id);
-              setCenterTab("workbench");
               setPendingGate(null);
             }}
             onToggleCheckedMaterial={handleToggleCheckedMaterial}
@@ -1384,24 +1317,8 @@ export default function App() {
                 setSelectedMaterialId(null);
               }
             }}
-            onPreviewFormat={(tab) => {
-              setCenterTab("workbench");
-              setActivePreviewTab(tab);
-            }}
+            onPreviewFormat={setActivePreviewTab}
             onDownloadDocx={(mat, aud) => exportLessonToDocx(mat, aud)}
-            onDownloadMatrixXlsx={
-              selectedCourse
-                ? () => exportClassicCourseMatrixXlsx(selectedCourse, workspace.ploData)
-                : undefined
-            }
-            onDownloadScheduleXlsx={
-              selectedCourse
-                ? () => exportClassicCourseScheduleXlsx(selectedCourse)
-                : undefined
-            }
-            onDownloadAssessmentXlsx={(mat) =>
-              exportClassicAssessmentBankXlsx(mat, "teacher")
-            }
             onDownloadFullZip={(mat) =>
               exportClassicFullPackageZip({
                 material: mat,
@@ -1432,6 +1349,17 @@ export default function App() {
           />
         </div>
       </Suspense>
+
+      <TemplateGuideModal
+        isOpen={templateModalState.isOpen}
+        initialKind={templateModalState.kind}
+        templateData={workspace.templateData}
+        onClose={() =>
+          setTemplateModalState((prev) => ({ ...prev, isOpen: false }))
+        }
+        onSaveTemplateData={handleSaveTemplateData}
+        onNotify={(msg) => handleNotify(msg)}
+      />
 
       <ApiKeyModal
         isOpen={isApiKeyModalOpen}

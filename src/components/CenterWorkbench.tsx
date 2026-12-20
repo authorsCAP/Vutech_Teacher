@@ -1,18 +1,18 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowDown,
   Award,
+  BookOpen,
+  Bot,
   Calendar,
   Check,
   CheckCircle2,
-  ClipboardCheck,
   Download,
   FileImage,
   FileSpreadsheet,
   FileText,
   Film,
-  FlaskConical,
-  Grid3X3,
   Loader2,
   LogIn,
   MessageSquare,
@@ -25,11 +25,15 @@ import {
   Volume2,
   X,
 } from "lucide-react";
+import {
+  downloadBlankTemplateFormDocx,
+  downloadBlankTemplateFormXlsx,
+} from "../obe/exporters";
+import { createDefaultReferenceTemplates } from "../obe/storage";
+import type { TemplateKind } from "../obe/types";
 import type {
   AgentStepState,
-  CenterWorkspaceTab,
   CourseItem,
-  CourseScheduleSession,
   DigitalMaterial,
   JpgPageAsset,
   MaterialActionMode,
@@ -47,17 +51,10 @@ import {
   speakVietnameseText,
   stopVietnameseSpeech,
 } from "../utils/mediaExporters";
-import {
-  UnifiedArchitectureOverview,
-  UnifiedMatrixView,
-  UnifiedScheduleView,
-  UnifiedTemplatesView,
-} from "./UnifiedWorkflowViews";
 import { VutechLogo } from "./VutechLogo";
 
 interface CenterWorkbenchProps {
   isGeminiConnected: boolean;
-  centerTab: CenterWorkspaceTab;
   ploData: PloMatrixData | null;
   templateData: VutechTemplateData | null;
   selectedCourse: CourseItem | null;
@@ -78,17 +75,8 @@ interface CenterWorkbenchProps {
   isRenderingMp4: boolean;
   materialActionResult: MaterialActionResult | null;
   isRunningMaterialAction: boolean;
-  onChangeCenterTab: (tab: CenterWorkspaceTab) => void;
   onFocusLeftTier: (tier: 1 | 2 | 3) => void;
-  onSaveTemplateData: (next: VutechTemplateData) => void;
-  onUpdateCourse: (updated: CourseItem) => void;
-  onUpdatePloScale: (scale: "IRM" | "0-3") => void;
-  onStartLessonForSession: (session: CourseScheduleSession) => void;
-  onDownloadAssessmentXlsx: (
-    mat: DigitalMaterial,
-    audience?: "teacher" | "student"
-  ) => Promise<void>;
-  onNotify: (msg: string, isError?: boolean) => void;
+  onOpenTemplateModal: (kind?: TemplateKind) => void;
   onToggleOutputFormat: (key: OutputFormatKey) => void;
   onOpenAuthModal: () => void;
   onUpdateGateMappings: (mappings: PloCloMappingRow[]) => void;
@@ -131,7 +119,6 @@ const ACTION_MODE_LABEL: Record<MaterialActionMode, string> = {
 
 export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   isGeminiConnected,
-  centerTab,
   ploData,
   templateData,
   selectedCourse,
@@ -152,14 +139,8 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   isRenderingMp4,
   materialActionResult,
   isRunningMaterialAction,
-  onChangeCenterTab,
   onFocusLeftTier,
-  onSaveTemplateData,
-  onUpdateCourse,
-  onUpdatePloScale,
-  onStartLessonForSession,
-  onDownloadAssessmentXlsx,
-  onNotify,
+  onOpenTemplateModal,
   onToggleOutputFormat,
   onOpenAuthModal,
   onUpdateGateMappings,
@@ -180,6 +161,12 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onDownloadMp4,
   onDismissActionResult,
 }) => {
+  const defaultForms = useMemo(() => createDefaultReferenceTemplates("vutech"), []);
+  const m3Tpl = defaultForms.find((t) => t.kind === "program_m3");
+  const m4Tpl = defaultForms.find((t) => t.kind === "syllabus_m4");
+  const lpTpl = defaultForms.find((t) => t.kind === "lesson_plan");
+  const slideTpl = defaultForms.find((t) => t.kind === "slide");
+
   const [showRubricDetail, setShowRubricDetail] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [previewAudience, setPreviewAudience] = useState<"teacher" | "student">(
@@ -222,61 +209,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
 
   return (
     <main className="flex-1 min-w-0 bg-slate-50 flex flex-col overflow-hidden">
-      {/* Thanh công cụ tích hợp trong cùng 1 quy trình (Soạn bài / 9 Biểu mẫu & AI / Ma trận / Lịch giảng dạy) */}
-      <div className="shrink-0 bg-slate-100/90 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { key: "workbench", label: "Soạn bài & 6 AI Agents", Icon: Sparkles },
-              { key: "templates", label: "9 Biểu mẫu & Quy tắc AI", Icon: FileText },
-              {
-                key: "matrix",
-                label: `Ma trận PLO–CLO${
-                  selectedCourse?.ploCloMatrix?.length
-                    ? ` (${selectedCourse.ploCloMatrix.length})`
-                    : ""
-                }`,
-                Icon: Grid3X3,
-              },
-              {
-                key: "schedule",
-                label: `Lịch giảng dạy${
-                  selectedCourse?.schedule?.length
-                    ? ` (${selectedCourse.schedule.length})`
-                    : ""
-                }`,
-                Icon: Calendar,
-              },
-            ] as const
-          ).map(({ key, label, Icon }) => {
-            const active = centerTab === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onChangeCenterTab(key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
-                  active
-                    ? "bg-[#1E3A8A] text-white border-[#1E3A8A] shadow-xs"
-                    : "bg-white text-slate-700 border-slate-300 hover:bg-blue-50 hover:text-[#1E3A8A]"
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-        {selectedCourse && (
-          <span className="text-[11px] font-semibold text-slate-600 truncate">
-            Đang chọn: <strong className="text-[#1E3A8A]">{selectedCourse.code}</strong> ·{" "}
-            {selectedCourse.name}
-          </span>
-        )}
-      </div>
-
       {/* Thanh hiển thị tiến trình 6 Tác tử AI & Bộ chọn Định dạng đầu ra */}
-      {centerTab === "workbench" && (
       <div className="shrink-0 bg-white border-b border-slate-200 px-4 py-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-bold text-[#1E3A8A]">
@@ -362,39 +295,9 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
           })}
         </div>
       </div>
-      )}
 
       {/* Khu vực nội dung chính cuộn độc lập */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-        {centerTab === "templates" ? (
-          <UnifiedTemplatesView
-            templateData={templateData}
-            onSaveTemplateData={onSaveTemplateData}
-            onBackToWorkbench={() => onChangeCenterTab("workbench")}
-            onNotify={onNotify}
-          />
-        ) : centerTab === "matrix" ? (
-          <UnifiedMatrixView
-            ploData={ploData}
-            course={selectedCourse}
-            isGeminiConnected={isGeminiConnected}
-            onUpdateCourse={onUpdateCourse}
-            onUpdatePloScale={onUpdatePloScale}
-            onBackToWorkbench={() => onChangeCenterTab("workbench")}
-            onNotify={onNotify}
-          />
-        ) : centerTab === "schedule" ? (
-          <UnifiedScheduleView
-            course={selectedCourse}
-            templateData={templateData}
-            isGeminiConnected={isGeminiConnected}
-            onUpdateCourse={onUpdateCourse}
-            onStartLessonForSession={onStartLessonForSession}
-            onBackToWorkbench={() => onChangeCenterTab("workbench")}
-            onNotify={onNotify}
-          />
-        ) : (
-        <>
         {/* KẾT QUẢ TÁC VỤ AI (HỎI · ĐỌC · KIỂM · SỬA) TỪ PANEL 3 */}
         {(isRunningMaterialAction || materialActionResult) && (
           <section className="bg-white border-2 border-[#1E3A8A] rounded-xl shadow-sm overflow-hidden">
@@ -811,24 +714,6 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onPreviewTabChange("practice")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                    activePreviewTab === "practice"
-                      ? "bg-white text-[#1E3A8A] shadow-xs font-semibold"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  <FlaskConical className="w-3.5 h-3.5" />
-                  <span>
-                    3. Thực hành & Đánh giá (
-                    {(selectedMaterial.assessments.labExercises?.length || 0) +
-                      selectedMaterial.assessments.mcqQuestions.length +
-                      selectedMaterial.assessments.essayQuestions.length}
-                    )
-                  </span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => onPreviewTabChange("pdf")}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
                     activePreviewTab === "pdf"
@@ -837,7 +722,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                   }`}
                 >
                   <FileImage className="w-3.5 h-3.5" />
-                  <span>4. PDF/JPG ({selectedMaterial.pdfJpgPages?.length || 0})</span>
+                  <span>3. PDF/JPG ({selectedMaterial.pdfJpgPages?.length || 0})</span>
                 </button>
                 <button
                   type="button"
@@ -849,7 +734,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                   }`}
                 >
                   <Volume2 className="w-3.5 h-3.5" />
-                  <span>5. Audio (.mp3)</span>
+                  <span>4. Audio (.mp3)</span>
                 </button>
                 <button
                   type="button"
@@ -861,7 +746,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                   }`}
                 >
                   <Film className="w-3.5 h-3.5" />
-                  <span>6. Video 3C (.mp4)</span>
+                  <span>5. Video 3C (.mp4)</span>
                 </button>
               </div>
               <div className="text-xs text-slate-500 tabular-nums">
@@ -1195,126 +1080,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
               </div>
             )}
 
-            {/* TAB 3: BÀI TẬP THỰC HÀNH / NGÂN HÀNG CÂU HỎI / MA TRẬN ĐÁNH GIÁ */}
-            {activePreviewTab === "practice" && (
-              <div className="p-5 space-y-5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
-                  <div>
-                    <h3 className="font-display text-sm font-bold text-[#1E3A8A]">
-                      Bài tập Thực hành / Lab · Ngân hàng Câu hỏi · Ma trận Đánh giá (Rubric)
-                    </h3>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Tự động sinh đồng bộ gắn chặt CLO từ Agent 5 theo bộ mẫu đánh giá OBE.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void onDownloadAssessmentXlsx(selectedMaterial, "teacher")
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      <span>Xuất .xlsx (GV)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void onDownloadAssessmentXlsx(selectedMaterial, "student")
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Đề SV (ẩn ĐA)</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Bài tập thực hành / Lab */}
-                <div className="space-y-2.5">
-                  <h4 className="font-bold text-[#1E3A8A] uppercase tracking-wide">
-                    1. Bài tập thực hành / Lab (
-                    {selectedMaterial.assessments.labExercises?.length || 0})
-                  </h4>
-                  {(selectedMaterial.assessments.labExercises?.length || 0) === 0 ? (
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-500">
-                      Học liệu cũ chưa có phần Bài tập thực hành. Thầy/Cô có thể nhập yêu cầu "Bổ sung 1-2 bài tập thực hành/Lab và ma trận Rubric" vào Khung Tinh chỉnh phía trên để tự động cập nhật.
-                    </div>
-                  ) : (
-                    (selectedMaterial.assessments.labExercises || []).map((lab, idx) => (
-                      <div
-                        key={idx}
-                        className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5"
-                      >
-                        <div className="font-bold text-slate-900">
-                          Bài thực hành {idx + 1}: {lab.title}{" "}
-                          <span className="text-[#1E3A8A]">({lab.cloCode})</span>
-                        </div>
-                        <div className="text-slate-700">
-                          <strong>Mục tiêu:</strong> {lab.objective}
-                        </div>
-                        <ol className="list-decimal pl-5 space-y-0.5 text-slate-700">
-                          {lab.steps.map((st, si) => (
-                            <li key={si}>{st}</li>
-                          ))}
-                        </ol>
-                        <div className="text-slate-700">
-                          <strong>Sản phẩm cần nộp:</strong> {lab.expectedOutput}
-                        </div>
-                        <div className="p-2 bg-white border border-slate-200 rounded text-[11px] text-slate-600">
-                          <strong className="text-[#1E3A8A]">Rubric chấm:</strong> {lab.rubric}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                {/* Ma trận đánh giá / Rubric */}
-                <div className="space-y-2">
-                  <h4 className="font-bold text-[#1E3A8A] uppercase tracking-wide">
-                    2. Ma trận Đánh giá / Rubric theo CLO (
-                    {selectedMaterial.assessments.assessmentMatrix?.length || 0} tiêu chí)
-                  </h4>
-                  {(selectedMaterial.assessments.assessmentMatrix?.length || 0) > 0 ? (
-                    <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                      <table className="w-full text-left border-collapse text-[11px]">
-                        <thead className="bg-blue-50 text-[#1E3A8A]">
-                          <tr>
-                            <th className="py-2 px-2.5 border-b border-slate-200">Tiêu chí</th>
-                            <th className="py-2 px-2.5 border-b border-slate-200">CLO</th>
-                            <th className="py-2 px-2.5 border-b border-slate-200">Trọng số</th>
-                            <th className="py-2 px-2.5 border-b border-slate-200">Giỏi</th>
-                            <th className="py-2 px-2.5 border-b border-slate-200">Khá</th>
-                            <th className="py-2 px-2.5 border-b border-slate-200">Đạt</th>
-                            <th className="py-2 px-2.5 border-b border-slate-200">Chưa đạt</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {(selectedMaterial.assessments.assessmentMatrix || []).map((row, i) => (
-                            <tr key={i}>
-                              <td className="p-2 font-semibold text-slate-900">{row.criterion}</td>
-                              <td className="p-2 font-bold text-[#1E3A8A]">{row.cloCode}</td>
-                              <td className="p-2 tabular-nums">{row.weightPct}%</td>
-                              <td className="p-2 text-slate-700">{row.excellent}</td>
-                              <td className="p-2 text-slate-700">{row.good}</td>
-                              <td className="p-2 text-slate-700">{row.pass}</td>
-                              <td className="p-2 text-slate-600">{row.fail}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-500">
-                      Chưa có bảng Ma trận đánh giá chi tiết cho học liệu này.
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* TAB 4: PDF (JPG PAGES) PREVIEW */}
+            {/* TAB 3: PDF (JPG PAGES) PREVIEW */}
             {activePreviewTab === "pdf" && (
               <div className="p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
@@ -1650,57 +1416,274 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
             )}
           </section>
         ) : !pendingGate ? (
-          /* WELCOME / OVERVIEW STATE TÍCH HỢP SƠ ĐỒ KIẾN TRÚC OBE 6 TẦNG */
+          /* MÀN HÌNH CHÀO TỐI GIẢN, THOÁNG MẮT: SƠ ĐỒ 6 BƯỚC + MẪU CHUẨN + MÔ TẢ AI */
           <div className="space-y-4">
-            <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3.5">
-                <VutechLogo className="w-12 h-12 shrink-0" />
+            <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <VutechLogo className="w-11 h-11 shrink-0" />
                 <div>
-                  <h2 className="font-display text-base sm:text-lg font-bold text-[#1E3A8A]">
-                    Trợ lý Chuyển đổi số Học liệu OBE — VUTECH
+                  <h2 className="font-display text-base font-bold text-[#1E3A8A]">
+                    Trợ lý Soạn Học liệu VUTECH
                   </h2>
-                  <p className="text-xs text-slate-600 mt-0.5 italic">
-                    “Giữ vững truyền thống – Đổi mới sáng tạo – Làm chủ công nghệ – Vươn tới tương lai”
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Mọi đóng góp gửi tới: Lê Văn Vinh · ĐT: 0915.968.366
+                  <p className="text-xs text-slate-500">
+                    Mọi đóng góp: Lê Văn Vinh · 0915.968.366
                   </p>
                 </div>
               </div>
 
-              {!isGeminiConnected && (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={onOpenAuthModal}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  onClick={() => onOpenTemplateModal("lesson_plan")}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg"
                 >
-                  <LogIn className="w-4 h-4" />
-                  <span>Kết nối Gemini API Key</span>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Mô tả cho AI</span>
                 </button>
-              )}
+                {!isGeminiConnected && (
+                  <button
+                    type="button"
+                    onClick={onOpenAuthModal}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Kết nối Gemini Key</span>
+                  </button>
+                )}
+              </div>
             </section>
 
-            <UnifiedArchitectureOverview
-              ploData={ploData}
-              templateData={templateData}
-              selectedCourse={selectedCourse}
-              materials={allMaterials}
-              hasSourceText={hasSourceText}
-              onFocusLeftTier={onFocusLeftTier}
-              onOpenCenterTab={onChangeCenterTab}
-            />
+            {/* Sơ đồ quy trình tối giản (ít chữ, bấm thẳng vào từng bước) */}
+            <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                <span className="font-display text-sm font-bold text-[#1E3A8A]">
+                  Quy trình chuẩn & Biểu mẫu tải nhanh
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  {templateData?.aiInstructions?.trim()
+                    ? "✓ Đã cấu hình mô tả cho AI"
+                    : "Đang dùng quy tắc chuẩn mặc định"}
+                </span>
+              </div>
 
-            <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-lg flex items-center gap-3 text-xs text-slate-700">
-              <ClipboardCheck className="w-4 h-4 text-[#1E3A8A] shrink-0" />
-              <span>
-                Mọi dữ liệu của Thầy/Cô (Mẫu 3, Mẫu 4, Ma trận, Lịch giảng dạy, Quy tắc AI & Học liệu) được lưu bền vững ngay trên trình duyệt (IndexedDB). Dùng nút{" "}
-                <strong>Sao lưu</strong> trên thanh tiêu đề để chuyển máy bất cứ lúc nào.
-              </span>
-            </div>
+              {/* Bước 1 */}
+              <div className="rounded-xl border border-slate-300 bg-slate-50/80 px-4 py-2.5 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => onFocusLeftTier(1)}
+                  className="text-left flex items-center gap-2 hover:text-[#1E3A8A]"
+                >
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 ${
+                      ploData ? "text-emerald-600" : "text-slate-300"
+                    }`}
+                  />
+                  <div>
+                    <div className="font-bold text-slate-900">
+                      Chương trình đào tạo – Mẫu 3
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Chuẩn đầu ra chương trình (PLO)
+                      {ploData ? ` · ${ploData.ploItems.length} PLO` : ""}
+                    </div>
+                  </div>
+                </button>
+                {m3Tpl && (
+                  <button
+                    type="button"
+                    onClick={() => void downloadBlankTemplateFormDocx(m3Tpl)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg shrink-0"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Mẫu 3</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex justify-center text-slate-300">
+                <ArrowDown className="w-3.5 h-3.5" />
+              </div>
+
+              {/* Bước 2 */}
+              <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-2.5 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => onFocusLeftTier(2)}
+                  className="text-left flex items-center gap-2 hover:opacity-80"
+                >
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 ${
+                      selectedCourse ? "text-emerald-600" : "text-slate-300"
+                    }`}
+                  />
+                  <div>
+                    <div className="font-bold text-[#1E3A8A]">
+                      Đề cương học phần – Mẫu 4
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Chuẩn đầu ra học phần (CLO)
+                      {selectedCourse ? ` · ${selectedCourse.code}` : ""}
+                    </div>
+                  </div>
+                </button>
+                {m4Tpl && (
+                  <button
+                    type="button"
+                    onClick={() => void downloadBlankTemplateFormDocx(m4Tpl)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#1E3A8A] bg-white hover:bg-blue-50 border border-blue-200 rounded-lg shrink-0"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Mẫu 4</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex justify-center text-slate-300">
+                <ArrowDown className="w-3.5 h-3.5" />
+              </div>
+
+              {/* Bước 3 */}
+              <div className="rounded-xl bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-2">
+                <div className="font-bold">Ma trận liên kết PLO – CLO</div>
+                <button
+                  type="button"
+                  onClick={() => void downloadBlankTemplateFormXlsx("plo_clo_matrix")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-900 bg-slate-200 hover:bg-white rounded-lg shrink-0"
+                >
+                  <FileSpreadsheet className="w-3 h-3" />
+                  <span>Mẫu .xlsx</span>
+                </button>
+              </div>
+
+              <div className="flex justify-center text-slate-300">
+                <ArrowDown className="w-3.5 h-3.5" />
+              </div>
+
+              {/* Bước 4: 3 khối gọn */}
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenTemplateModal("lesson_plan")}
+                  className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:border-[#1E3A8A] text-center space-y-1"
+                >
+                  <FileText className="w-4 h-4 text-[#1E3A8A] mx-auto" />
+                  <div className="font-bold text-slate-800">Mẫu bài giảng</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onFocusLeftTier(3)}
+                  className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:border-[#1E3A8A] text-center space-y-1"
+                >
+                  <BookOpen
+                    className={`w-4 h-4 mx-auto ${
+                      hasSourceText ? "text-emerald-600" : "text-[#1E3A8A]"
+                    }`}
+                  />
+                  <div className="font-bold text-slate-800">Giáo trình, tài liệu</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenTemplateModal("schedule")}
+                  className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:border-[#1E3A8A] text-center space-y-1"
+                >
+                  <Calendar className="w-4 h-4 text-[#1E3A8A] mx-auto" />
+                  <div className="font-bold text-slate-800">Lịch giảng dạy</div>
+                </button>
+              </div>
+
+              <div className="flex justify-center text-slate-300">
+                <ArrowDown className="w-3.5 h-3.5" />
+              </div>
+
+              {/* Bước 5 */}
+              <div className="rounded-xl border border-purple-200 bg-purple-50/80 px-4 py-2.5 text-center">
+                <div className="font-bold text-purple-950 flex items-center justify-center gap-1.5">
+                  <Bot className="w-4 h-4 text-purple-700" />
+                  <span>AI xây dựng bài giảng</span>
+                </div>
+                <div className="text-[11px] text-purple-900/75 mt-0.5">
+                  Phân tích – Lập kế hoạch – Sinh nội dung – Kiểm tra chuẩn đầu ra
+                </div>
+              </div>
+
+              <div className="flex justify-center text-slate-300">
+                <ArrowDown className="w-3.5 h-3.5" />
+              </div>
+
+              {/* Bước 6 */}
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 space-y-2">
+                <div className="text-center font-bold text-emerald-950">
+                  Bộ hồ sơ giảng dạy hoàn chỉnh
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px] text-emerald-900">
+                  {[
+                    "Lịch trình giảng dạy",
+                    "Giáo án từng buổi",
+                    "Slide bài giảng",
+                    "Bài tập thực hành",
+                    "Ngân hàng câu hỏi",
+                    "Ma trận đánh giá",
+                  ].map((label) => (
+                    <div key={label} className="flex items-center gap-1.5">
+                      <CheckCircle2
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          allMaterials.length > 0 ? "text-emerald-600" : "text-emerald-400"
+                        }`}
+                      />
+                      <span className="truncate">{label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Tải nhanh các mẫu còn lại */}
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-slate-500">Tải nhanh:</span>
+                  {lpTpl && (
+                    <button
+                      type="button"
+                      onClick={() => void downloadBlankTemplateFormDocx(lpTpl)}
+                      className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 rounded font-medium text-slate-700"
+                    >
+                      Giáo án .docx
+                    </button>
+                  )}
+                  {slideTpl && (
+                    <button
+                      type="button"
+                      onClick={() => void downloadBlankTemplateFormDocx(slideTpl)}
+                      className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 rounded font-medium text-slate-700"
+                    >
+                      Slide .docx
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void downloadBlankTemplateFormXlsx("schedule")}
+                    className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 rounded font-medium text-slate-700"
+                  >
+                    Lịch .xlsx
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void downloadBlankTemplateFormXlsx("rubric")}
+                    className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 rounded font-medium text-slate-700"
+                  >
+                    Rubric .xlsx
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenTemplateModal("lesson_plan")}
+                  className="font-semibold text-[#1E3A8A] hover:underline"
+                >
+                  Chỉnh mô tả AI →
+                </button>
+              </div>
+            </section>
           </div>
         ) : null}
-        </>
-        )}
       </div>
     </main>
   );

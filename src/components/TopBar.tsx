@@ -2,6 +2,7 @@ import React, { useRef } from "react";
 import {
   CheckCircle2,
   Download,
+  FileText,
   KeyRound,
   LogOut,
   Upload,
@@ -15,6 +16,7 @@ interface TopBarProps {
   isGeminiConnected: boolean;
   activeModel: string;
   availableModels: string[];
+  onOpenTemplateModal: () => void;
   onSignOut: () => void;
   onOpenAuthModal: () => void;
   onSelectModel: (model: string) => void;
@@ -27,6 +29,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   isGeminiConnected,
   activeModel,
   availableModels,
+  onOpenTemplateModal,
   onSignOut,
   onOpenAuthModal,
   onSelectModel,
@@ -59,6 +62,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenTemplateModal}
+            title="Tải biểu mẫu chuẩn (Mẫu 3, Mẫu 4, Giáo án, Slide...) và viết mô tả cho AI"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-blue-50 bg-blue-800/80 hover:bg-blue-700 border border-blue-500/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <FileText className="w-3.5 h-3.5 text-amber-300" />
+            <span>Mẫu & Mô tả AI</span>
+          </button>
+
           <button
             type="button"
             onClick={onExportBackup}

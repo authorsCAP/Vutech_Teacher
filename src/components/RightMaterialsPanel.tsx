@@ -43,9 +43,6 @@ interface RightMaterialsPanelProps {
     material: DigitalMaterial,
     audience?: "teacher" | "student"
   ) => Promise<void>;
-  onDownloadMatrixXlsx?: () => Promise<void>;
-  onDownloadScheduleXlsx?: () => Promise<void>;
-  onDownloadAssessmentXlsx?: (material: DigitalMaterial) => Promise<void>;
   onDownloadFullZip?: (material: DigitalMaterial) => Promise<void>;
   onGenerateSlides: () => Promise<void>;
   onDownloadPptx: (material: DigitalMaterial) => Promise<void>;
@@ -84,9 +81,6 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
   onDeleteMaterial,
   onPreviewFormat,
   onDownloadDocx,
-  onDownloadMatrixXlsx,
-  onDownloadScheduleXlsx,
-  onDownloadAssessmentXlsx,
   onDownloadFullZip,
   onGenerateSlides,
   onDownloadPptx,
@@ -406,39 +400,36 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
             Xuất bản Đa định dạng ({selectedMaterial.courseCode} · v{selectedMaterial.version})
           </div>
 
-          {/* 1. DOCX (Bản Giảng viên & Bản Sinh viên) */}
-          <div className="p-2 bg-white border border-slate-200 rounded-lg space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>1. Word (.docx)</span>
-              </div>
+          {/* 1. DOCX */}
+          <div className="p-2 bg-white border border-slate-200 rounded-lg flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>1. Word (.docx)</span>
+            </div>
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => onPreviewFormat("docx")}
-                className="px-2 py-0.5 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded"
+                className="px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded"
               >
-                <Eye className="w-3 h-3 inline mr-1" />
-                Xem
+                <Eye className="w-3 h-3 inline" />
               </button>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={() => void handleDocxExport(selectedMaterial, "teacher")}
                 disabled={exportingType === "docx"}
                 className="px-2 py-1 text-[11px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded disabled:opacity-50"
               >
-                {exportingType === "docx" ? "Đang tải..." : "Bản GV (.docx)"}
+                {exportingType === "docx" ? "..." : "GV"}
               </button>
               <button
                 type="button"
                 onClick={() => void handleDocxExport(selectedMaterial, "student")}
                 disabled={exportingType === "docx_sv"}
-                title="Bản Sinh viên tự động ẩn đáp án, hướng dẫn chấm & rubric nội bộ"
+                title="Bản Sinh viên (ẩn đáp án)"
                 className="px-2 py-1 text-[11px] font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded disabled:opacity-50"
               >
-                {exportingType === "docx_sv" ? "Đang tải..." : "Bản SV (ẩn ĐA)"}
+                {exportingType === "docx_sv" ? "..." : "SV"}
               </button>
             </div>
           </div>
@@ -605,56 +596,19 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
             )}
           </div>
 
-          {/* 6. Bộ hồ sơ OBE (Excel & Gói ZIP trọn bộ) */}
-          <div className="p-2 bg-emerald-50/70 border border-emerald-200 rounded-lg space-y-1.5">
-            <div className="text-[11px] font-bold text-emerald-950">
-              6. Bộ hồ sơ OBE (.xlsx & Gói .zip)
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {onDownloadMatrixXlsx && (
-                <button
-                  type="button"
-                  onClick={() => void onDownloadMatrixXlsx()}
-                  className="px-2 py-1 text-[10px] font-semibold text-[#1E3A8A] bg-white hover:bg-blue-50 border border-blue-200 rounded"
-                >
-                  Ma trận .xlsx
-                </button>
-              )}
-              {onDownloadScheduleXlsx && (
-                <button
-                  type="button"
-                  onClick={() => void onDownloadScheduleXlsx()}
-                  className="px-2 py-1 text-[10px] font-semibold text-[#1E3A8A] bg-white hover:bg-blue-50 border border-blue-200 rounded"
-                >
-                  Lịch giảng .xlsx
-                </button>
-              )}
-              {onDownloadAssessmentXlsx && (
-                <button
-                  type="button"
-                  onClick={() => void onDownloadAssessmentXlsx(selectedMaterial)}
-                  className="px-2 py-1 text-[10px] font-semibold text-[#1E3A8A] bg-white hover:bg-blue-50 border border-blue-200 rounded"
-                >
-                  Câu hỏi & Rubric .xlsx
-                </button>
-              )}
-            </div>
-            {onDownloadFullZip && (
-              <button
-                type="button"
-                disabled={exportingType === "zip"}
-                onClick={() => void handleZipExport(selectedMaterial)}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded"
-              >
-                <FolderArchive className="w-3.5 h-3.5" />
-                <span>
-                  {exportingType === "zip"
-                    ? "Đang đóng gói .zip..."
-                    : "Tải trọn bộ hồ sơ (.zip)"}
-                </span>
-              </button>
-            )}
-          </div>
+          {onDownloadFullZip && (
+            <button
+              type="button"
+              disabled={exportingType === "zip"}
+              onClick={() => void handleZipExport(selectedMaterial)}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg"
+            >
+              <FolderArchive className="w-3.5 h-3.5" />
+              <span>
+                {exportingType === "zip" ? "Đang nén..." : "Tải trọn bộ hồ sơ (.zip)"}
+              </span>
+            </button>
+          )}
         </div>
       )}
     </aside>

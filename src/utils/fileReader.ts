@@ -1,20 +1,4 @@
-import mammoth from "mammoth";
-import * as pdfjsLib from "pdfjs-dist";
-
-let workerConfigured = false;
-
-function ensurePdfWorker(): void {
-  if (workerConfigured) return;
-  try {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-      "pdfjs-dist/build/pdf.worker.min.mjs",
-      import.meta.url
-    ).toString();
-    workerConfigured = true;
-  } catch {
-    // Fallback if worker URL cannot be resolved in current bundler
-  }
-}
+let pdfWorkerConfigured = false;
 
 export async function extractTextFromUploadedFile(file: File): Promise<string> {
   const nameLower = file.name.toLowerCase();
@@ -33,6 +17,7 @@ export async function extractTextFromUploadedFile(file: File): Promise<string> {
   }
 
   if (nameLower.endsWith(".docx")) {
+    const { default: mammoth } = await import("mammoth");
     const arrayBuffer = await file.arrayBuffer();
     const result = await mammoth.extractRawText({ arrayBuffer });
     const text = (result.value || "").trim();
@@ -45,7 +30,19 @@ export async function extractTextFromUploadedFile(file: File): Promise<string> {
   }
 
   if (nameLower.endsWith(".pdf")) {
-    ensurePdfWorker();
+    const pdfjsLib = await import("pdfjs-dist");
+    if (!pdfWorkerConfigured) {
+      try {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+          "pdfjs-dist/build/pdf.worker.min.mjs",
+          import.meta.url
+        ).toString();
+        pdfWorkerConfigured = true;
+      } catch {
+        // Fallback if worker URL cannot be resolved in current bundler
+      }
+    }
+
     const arrayBuffer = await file.arrayBuffer();
     const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
     const pdf = await loadingTask.promise;

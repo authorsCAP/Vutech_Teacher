@@ -1,61 +1,30 @@
 import React, { useState } from "react";
-import {
-  CheckCircle2,
-  KeyRound,
-  Loader2,
-  Play,
-  ShieldCheck,
-} from "lucide-react";
+import { CheckCircle2, KeyRound, Play, ShieldCheck } from "lucide-react";
 import { VutechLogo } from "./VutechLogo";
 
 interface AuthGateScreenProps {
-  isSigningIn: boolean;
-  authError: string | null;
   isGeminiConnected: boolean;
   activeModel: string;
-  showGoogleSignIn: boolean;
   onLocalSignIn: (profile: { displayName: string; email?: string }) => void;
-  onGoogleSignIn: () => Promise<void>;
   onOpenGeminiKeyModal: () => void;
 }
 
 export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
-  isSigningIn,
-  authError,
   isGeminiConnected,
   activeModel,
-  showGoogleSignIn,
   onLocalSignIn,
-  onGoogleSignIn,
   onOpenGeminiKeyModal,
 }) => {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
-  const [localError, setLocalError] = useState<string | null>(null);
 
   const handleLocalSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setLocalError(null);
     onLocalSignIn({
       displayName: displayName.trim(),
       email: email.trim(),
     });
   };
-
-  const handleSignInClick = async () => {
-    setLocalError(null);
-    try {
-      await onGoogleSignIn();
-    } catch (err) {
-      setLocalError(
-        err instanceof Error
-          ? err.message
-          : "Đăng nhập Google bị hủy hoặc trình duyệt chặn cửa sổ bật lên."
-      );
-    }
-  };
-
-  const displayError = localError || authError;
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col justify-center items-center p-4 sm:p-6">
@@ -86,15 +55,6 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
             </p>
           </div>
 
-          {displayError && (
-            <div
-              role="alert"
-              className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 leading-relaxed"
-            >
-              {displayError}
-            </div>
-          )}
-
           <form onSubmit={handleLocalSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -120,7 +80,8 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                   htmlFor="lecturer-email-input"
                   className="block text-xs font-semibold text-slate-700 mb-1.5"
                 >
-                  Email hoặc Khoa / Bộ môn <span className="font-normal text-slate-400">(tùy chọn)</span>
+                  Email hoặc Khoa / Bộ môn{" "}
+                  <span className="font-normal text-slate-400">(tùy chọn)</span>
                 </label>
                 <input
                   id="lecturer-email-input"
@@ -159,41 +120,6 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                   </>
                 )}
               </button>
-
-              {showGoogleSignIn && (
-                <button
-                  type="button"
-                  onClick={() => void handleSignInClick()}
-                  disabled={isSigningIn}
-                  className="inline-flex items-center justify-center gap-2.5 px-4 py-3 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl shadow-xs text-xs font-semibold text-slate-700 transition-colors disabled:opacity-60"
-                >
-                  {isSigningIn ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-[#1E3A8A]" />
-                  ) : (
-                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
-                      <path
-                        fill="#EA4335"
-                        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                      />
-                      <path
-                        fill="#4285F4"
-                        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                      />
-                    </svg>
-                  )}
-                  <span>
-                    {isSigningIn ? "Đang xác thực..." : "Đăng nhập Google"}
-                  </span>
-                </button>
-              )}
             </div>
           </form>
 

@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  AlertCircle,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -45,7 +44,6 @@ interface LeftResourcePanelProps {
   isDesigningTemplate: boolean;
   isAddingCourse: boolean;
   isPipelineRunning: boolean;
-  errorMessage?: string | null;
   onSavePlo: (rawText: string, fileName?: string) => Promise<void>;
   onUploadTemplate: (content: string, fileName?: string) => void;
   onDesignTemplateWithAI: () => Promise<void>;
@@ -77,7 +75,6 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   isDesigningTemplate,
   isAddingCourse,
   isPipelineRunning,
-  errorMessage,
   onSavePlo,
   onUploadTemplate,
   onDesignTemplateWithAI,
@@ -813,16 +810,6 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 </span>
               </div>
             </div>
-
-            {errorMessage && (
-              <div
-                role="alert"
-                className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-start gap-2 leading-relaxed"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
 
             <button
               type="button"

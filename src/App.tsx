@@ -1,19 +1,29 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { AlertCircle, Loader2, X } from "lucide-react";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { AuthGateScreen } from "./components/AuthGateScreen";
-import { CenterWorkbench } from "./components/CenterWorkbench";
-import { LeftResourcePanel } from "./components/LeftResourcePanel";
-import { RightMaterialsPanel } from "./components/RightMaterialsPanel";
 import { TopBar } from "./components/TopBar";
-import { VutechLogo } from "./components/VutechLogo";
 import {
-  isGoogleAuthAvailable,
+  clearLocalLecturerSession,
+  getStoredLocalLecturer,
   signInAsLocalLecturer,
-  signInWithGoogleMail,
-  signOutGoogleMail,
-  subscribeGoogleAuth,
 } from "./services/authService";
+
+const LeftResourcePanel = lazy(() =>
+  import("./components/LeftResourcePanel").then((m) => ({
+    default: m.LeftResourcePanel,
+  }))
+);
+const CenterWorkbench = lazy(() =>
+  import("./components/CenterWorkbench").then((m) => ({
+    default: m.CenterWorkbench,
+  }))
+);
+const RightMaterialsPanel = lazy(() =>
+  import("./components/RightMaterialsPanel").then((m) => ({
+    default: m.RightMaterialsPanel,
+  }))
+);
 import {
   askMaterialsWithAI,
   auditMaterialsWithAI,
@@ -127,10 +137,9 @@ const DEFAULT_SELECTED_OUTPUTS: SelectedOutputsConfig = {
 };
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<GoogleLecturerUser | null>(null);
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [isSigningIn, setIsSigningIn] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<GoogleLecturerUser | null>(() =>
+    getStoredLocalLecturer()
+  );
 
   const [workspace, setWorkspace] = useState<VutechWorkspaceData>({
     ploData: null,
@@ -183,21 +192,6 @@ export default function App() {
   );
 
   useEffect(() => {
-    const unsubscribe = subscribeGoogleAuth(
-      (user) => {
-        setCurrentUser(user);
-        setAuthError(null);
-        setIsCheckingAuth(false);
-      },
-      () => {
-        setCurrentUser(null);
-        setIsCheckingAuth(false);
-      }
-    );
-    return unsubscribe;
-  }, []);
-
-  useEffect(() => {
     void loadWorkspaceData().then((loaded) => {
       setWorkspace(loaded);
       if (loaded.courses.length > 0) {
@@ -212,35 +206,19 @@ export default function App() {
 
   useEffect(() => {
     if (!workspaceLoaded) return;
-    void saveWorkspaceData(workspace);
+    const timer = window.setTimeout(() => {
+      void saveWorkspaceData(workspace);
+    }, 600);
+    return () => window.clearTimeout(timer);
   }, [workspace, workspaceLoaded]);
 
   const handleLocalSignIn = (profile: { displayName: string; email?: string }) => {
-    setAuthError(null);
     const user = signInAsLocalLecturer(profile);
     setCurrentUser(user);
   };
 
-  const handleGoogleSignIn = async () => {
-    setAuthError(null);
-    setIsSigningIn(true);
-    try {
-      const res = await signInWithGoogleMail();
-      setCurrentUser(res.user);
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Không thể đăng nhập tài khoản Google Mail.";
-      setAuthError(msg);
-      throw err;
-    } finally {
-      setIsSigningIn(false);
-    }
-  };
-
-  const handleGoogleSignOut = async () => {
-    await signOutGoogleMail();
+  const handleSignOut = () => {
+    clearLocalLecturerSession();
     setCurrentUser(null);
   };
 
@@ -765,7 +743,9 @@ export default function App() {
         updatedAt: Date.now(),
       });
     }
-    exportJpgPagesToPdf(mat, pages);
+    void exportJpgPagesToPdf(mat, pages).catch((err) => {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    });
   };
 
   const handleGenerateAudio = async () => {
@@ -964,29 +944,13 @@ export default function App() {
     }
   };
 
-  if (isCheckingAuth) {
-    return (
-      <div className="min-h-screen bg-slate-100 flex flex-col items-center justify-center p-6 gap-4">
-        <VutechLogo className="w-16 h-16" />
-        <div className="flex items-center gap-2 text-sm font-semibold text-[#1E3A8A]">
-          <Loader2 className="w-4 h-4 animate-spin" />
-          <span>Đang kiểm tra phiên làm việc VUTECH...</span>
-        </div>
-      </div>
-    );
-  }
-
   if (!currentUser) {
     return (
       <>
         <AuthGateScreen
-          isSigningIn={isSigningIn}
-          authError={authError}
           isGeminiConnected={isGeminiConnected}
           activeModel={activeModel}
-          showGoogleSignIn={isGoogleAuthAvailable()}
           onLocalSignIn={handleLocalSignIn}
-          onGoogleSignIn={handleGoogleSignIn}
           onOpenGeminiKeyModal={() => setIsApiKeyModalOpen(true)}
         />
         <ApiKeyModal
@@ -1015,7 +979,7 @@ export default function App() {
         isGeminiConnected={isGeminiConnected}
         activeModel={activeModel}
         availableModels={availableModels}
-        onGoogleSignOut={handleGoogleSignOut}
+        onSignOut={handleSignOut}
         onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
         onSelectModel={(model) => {
           setStoredActiveModel(model);
@@ -1045,133 +1009,139 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
-        <LeftResourcePanel
-          ploData={workspace.ploData}
-          templateData={workspace.templateData}
-          courses={workspace.courses}
-          selectedCourseId={selectedCourseId}
-          lessonTitle={lessonTitle}
-          sourceText={sourceText}
-          sourceFileName={sourceFileName}
-          isDesigningTemplate={isDesigningTemplate}
-          isAddingCourse={isAddingCourse}
-          isPipelineRunning={isPipelineRunning}
-          errorMessage={errorMessage}
-          onSavePlo={handleSavePlo}
-          onUploadTemplate={handleUploadTemplate}
-          onDesignTemplateWithAI={handleDesignTemplateWithAI}
-          onUpdateTemplateText={handleUpdateTemplateText}
-          onAddCourse={handleAddCourse}
-          onDeleteCourse={handleDeleteCourse}
-          onSelectCourseId={setSelectedCourseId}
-          onLessonTitleChange={setLessonTitle}
-          onSourceChange={(text, fName) => {
-            setSourceText(text);
-            setSourceFileName(fName);
-          }}
-          onLaunchAgents={() => void handleLaunchAgents()}
-          onNotifyError={(msg) => setErrorMessage(msg)}
-        />
+      <Suspense
+        fallback={
+          <div className="flex-1 flex items-center justify-center gap-2 text-sm font-semibold text-[#1E3A8A]">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Đang tải không gian soạn bài giảng VUTECH...</span>
+          </div>
+        }
+      >
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+          <LeftResourcePanel
+            ploData={workspace.ploData}
+            templateData={workspace.templateData}
+            courses={workspace.courses}
+            selectedCourseId={selectedCourseId}
+            lessonTitle={lessonTitle}
+            sourceText={sourceText}
+            sourceFileName={sourceFileName}
+            isDesigningTemplate={isDesigningTemplate}
+            isAddingCourse={isAddingCourse}
+            isPipelineRunning={isPipelineRunning}
+            onSavePlo={handleSavePlo}
+            onUploadTemplate={handleUploadTemplate}
+            onDesignTemplateWithAI={handleDesignTemplateWithAI}
+            onUpdateTemplateText={handleUpdateTemplateText}
+            onAddCourse={handleAddCourse}
+            onDeleteCourse={handleDeleteCourse}
+            onSelectCourseId={setSelectedCourseId}
+            onLessonTitleChange={setLessonTitle}
+            onSourceChange={(text, fName) => {
+              setSourceText(text);
+              setSourceFileName(fName);
+            }}
+            onLaunchAgents={() => void handleLaunchAgents()}
+            onNotifyError={(msg) => setErrorMessage(msg)}
+          />
 
-        <div ref={centerWorkbenchRef} className="flex-1 min-w-0 flex flex-col">
-          <CenterWorkbench
-          isGeminiConnected={isGeminiConnected}
-          agentSteps={agentSteps}
-          isPipelineRunning={isPipelineRunning}
-          selectedOutputs={selectedOutputs}
-          pendingGate={pendingGate}
-          selectedMaterial={selectedMaterial}
-          activePreviewTab={activePreviewTab}
-          refinementPrompt={refinementPrompt}
-          isRefining={isRefining}
-          isGeneratingSlides={isGeneratingSlides}
-          isGeneratingVideo={isGeneratingVideo}
-          isGeneratingPdfJpg={isGeneratingPdfJpg}
-          isGeneratingAudio={isGeneratingAudio}
-          isRenderingMp4={isRenderingMp4}
-          materialActionResult={materialActionResult}
-          isRunningMaterialAction={isRunningMaterialAction}
-          errorMessage={errorMessage}
-          onToggleOutputFormat={handleToggleOutputFormat}
-          onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
-          onUpdateGateMappings={(mappings) =>
-            setPendingGate((prev) => (prev ? { ...prev, mappings } : null))
-          }
-          onUpdateGatePacing={(pacing) =>
-            setPendingGate((prev) => (prev ? { ...prev, pacing } : null))
-          }
-          onApproveGate={() => void handleApproveGate()}
-          onCancelGate={() => {
-            setPendingGate(null);
-            setAgentSteps(INITIAL_AGENT_STEPS);
-          }}
-          onPreviewTabChange={setActivePreviewTab}
-          onRefinementPromptChange={setRefinementPrompt}
-          onRefineAndRegrade={() => void handleRefineAndRegrade()}
-          onGenerateSlides={() => void handleGenerateSlides()}
-          onGenerateVideo={() => void handleGenerateVideo()}
-          onGeneratePdfJpg={handleGeneratePdfJpg}
-          onDownloadPdf={handleDownloadPdf}
-          onDownloadSingleJpg={downloadJpgPage}
-          onGenerateAudio={() => void handleGenerateAudio()}
-          onDownloadAudio={downloadAudioFile}
-          onRenderMp4={() => void handleRenderMp4()}
-          onDownloadMp4={downloadVideoFile}
-          onDismissActionResult={() => setMaterialActionResult(null)}
-          onDismissError={() => setErrorMessage(null)}
+          <div ref={centerWorkbenchRef} className="flex-1 min-w-0 flex flex-col">
+            <CenterWorkbench
+              isGeminiConnected={isGeminiConnected}
+              agentSteps={agentSteps}
+              isPipelineRunning={isPipelineRunning}
+              selectedOutputs={selectedOutputs}
+              pendingGate={pendingGate}
+              selectedMaterial={selectedMaterial}
+              activePreviewTab={activePreviewTab}
+              refinementPrompt={refinementPrompt}
+              isRefining={isRefining}
+              isGeneratingSlides={isGeneratingSlides}
+              isGeneratingVideo={isGeneratingVideo}
+              isGeneratingPdfJpg={isGeneratingPdfJpg}
+              isGeneratingAudio={isGeneratingAudio}
+              isRenderingMp4={isRenderingMp4}
+              materialActionResult={materialActionResult}
+              isRunningMaterialAction={isRunningMaterialAction}
+              onToggleOutputFormat={handleToggleOutputFormat}
+              onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
+              onUpdateGateMappings={(mappings) =>
+                setPendingGate((prev) => (prev ? { ...prev, mappings } : null))
+              }
+              onUpdateGatePacing={(pacing) =>
+                setPendingGate((prev) => (prev ? { ...prev, pacing } : null))
+              }
+              onApproveGate={() => void handleApproveGate()}
+              onCancelGate={() => {
+                setPendingGate(null);
+                setAgentSteps(INITIAL_AGENT_STEPS);
+              }}
+              onPreviewTabChange={setActivePreviewTab}
+              onRefinementPromptChange={setRefinementPrompt}
+              onRefineAndRegrade={() => void handleRefineAndRegrade()}
+              onGenerateSlides={() => void handleGenerateSlides()}
+              onGenerateVideo={() => void handleGenerateVideo()}
+              onGeneratePdfJpg={handleGeneratePdfJpg}
+              onDownloadPdf={handleDownloadPdf}
+              onDownloadSingleJpg={downloadJpgPage}
+              onGenerateAudio={() => void handleGenerateAudio()}
+              onDownloadAudio={downloadAudioFile}
+              onRenderMp4={() => void handleRenderMp4()}
+              onDownloadMp4={downloadVideoFile}
+              onDismissActionResult={() => setMaterialActionResult(null)}
+            />
+          </div>
+
+          <RightMaterialsPanel
+            materials={workspace.materials}
+            selectedMaterialId={selectedMaterialId}
+            checkedMaterialIds={checkedMaterialIds}
+            isRunningMaterialAction={isRunningMaterialAction}
+            isGeneratingSlides={isGeneratingSlides}
+            isGeneratingVideo={isGeneratingVideo}
+            isGeneratingPdfJpg={isGeneratingPdfJpg}
+            isGeneratingAudio={isGeneratingAudio}
+            isRenderingMp4={isRenderingMp4}
+            onSelectMaterial={(id) => {
+              setSelectedMaterialId(id);
+              setPendingGate(null);
+            }}
+            onToggleCheckedMaterial={handleToggleCheckedMaterial}
+            onToggleCheckAll={handleToggleCheckAll}
+            onRunMaterialAction={handleRunMaterialAction}
+            onDeleteMaterial={(id) => {
+              setWorkspace((prev) => ({
+                ...prev,
+                materials: prev.materials.filter((m) => m.id !== id),
+              }));
+              setCheckedMaterialIds((prev) => prev.filter((item) => item !== id));
+              if (selectedMaterialId === id) {
+                setSelectedMaterialId(null);
+              }
+            }}
+            onPreviewFormat={setActivePreviewTab}
+            onDownloadDocx={exportLessonToDocx}
+            onGenerateSlides={handleGenerateSlides}
+            onDownloadPptx={async (mat) => {
+              if (mat.slides && mat.slides.length > 0) {
+                await exportSlidesToPptx(mat, mat.slides);
+              }
+            }}
+            onGeneratePdfJpg={handleGeneratePdfJpg}
+            onDownloadPdf={handleDownloadPdf}
+            onGenerateAudio={handleGenerateAudio}
+            onDownloadAudio={downloadAudioFile}
+            onGenerateVideo={handleGenerateVideo}
+            onRenderMp4={handleRenderMp4}
+            onDownloadMp4={downloadVideoFile}
+            onDownloadVideoScript={(mat) => {
+              if (mat.videoScenes && mat.videoScenes.length > 0) {
+                exportVideoScriptToText(mat, mat.videoScenes);
+              }
+            }}
           />
         </div>
-
-        <RightMaterialsPanel
-          materials={workspace.materials}
-          selectedMaterialId={selectedMaterialId}
-          checkedMaterialIds={checkedMaterialIds}
-          isRunningMaterialAction={isRunningMaterialAction}
-          isGeneratingSlides={isGeneratingSlides}
-          isGeneratingVideo={isGeneratingVideo}
-          isGeneratingPdfJpg={isGeneratingPdfJpg}
-          isGeneratingAudio={isGeneratingAudio}
-          isRenderingMp4={isRenderingMp4}
-          onSelectMaterial={(id) => {
-            setSelectedMaterialId(id);
-            setPendingGate(null);
-          }}
-          onToggleCheckedMaterial={handleToggleCheckedMaterial}
-          onToggleCheckAll={handleToggleCheckAll}
-          onRunMaterialAction={handleRunMaterialAction}
-          onDeleteMaterial={(id) => {
-            setWorkspace((prev) => ({
-              ...prev,
-              materials: prev.materials.filter((m) => m.id !== id),
-            }));
-            setCheckedMaterialIds((prev) => prev.filter((item) => item !== id));
-            if (selectedMaterialId === id) {
-              setSelectedMaterialId(null);
-            }
-          }}
-          onPreviewFormat={setActivePreviewTab}
-          onDownloadDocx={exportLessonToDocx}
-          onGenerateSlides={handleGenerateSlides}
-          onDownloadPptx={async (mat) => {
-            if (mat.slides && mat.slides.length > 0) {
-              await exportSlidesToPptx(mat, mat.slides);
-            }
-          }}
-          onGeneratePdfJpg={handleGeneratePdfJpg}
-          onDownloadPdf={handleDownloadPdf}
-          onGenerateAudio={handleGenerateAudio}
-          onDownloadAudio={downloadAudioFile}
-          onGenerateVideo={handleGenerateVideo}
-          onRenderMp4={handleRenderMp4}
-          onDownloadMp4={downloadVideoFile}
-          onDownloadVideoScript={(mat) => {
-            if (mat.videoScenes && mat.videoScenes.length > 0) {
-              exportVideoScriptToText(mat, mat.videoScenes);
-            }
-          }}
-        />
-      </div>
+      </Suspense>
 
       <ApiKeyModal
         isOpen={isApiKeyModalOpen}

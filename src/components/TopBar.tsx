@@ -8,7 +8,7 @@ interface TopBarProps {
   isGeminiConnected: boolean;
   activeModel: string;
   availableModels: string[];
-  onGoogleSignOut: () => Promise<void>;
+  onSignOut: () => void;
   onOpenAuthModal: () => void;
   onSelectModel: (model: string) => void;
   onExportBackup: () => void;
@@ -20,7 +20,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   isGeminiConnected,
   activeModel,
   availableModels,
-  onGoogleSignOut,
+  onSignOut,
   onOpenAuthModal,
   onSelectModel,
   onExportBackup,
@@ -113,7 +113,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </button>
 
-          {/* Tài khoản Google Mail đang đăng nhập */}
+          {/* Phiên làm việc Giảng viên */}
           <div className="inline-flex items-center gap-2 pl-2 pr-1.5 py-1 bg-blue-950/70 border border-blue-700/80 rounded-lg">
             {currentUser.photoURL ? (
               <img
@@ -137,9 +137,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => void onGoogleSignOut()}
+              onClick={onSignOut}
               title={`Đăng xuất (${currentUser.email})`}
-              aria-label="Đăng xuất tài khoản Google"
+              aria-label="Đăng xuất phiên làm việc"
               className="p-1 text-blue-200 hover:text-white hover:bg-blue-800 rounded transition-colors shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />

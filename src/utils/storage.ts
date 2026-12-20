@@ -47,28 +47,48 @@ function readLocalFallback(): VutechWorkspaceData {
   }
 }
 
+/**
+ * Tạo bản sao nhẹ (loại bỏ các chuỗi base64 ảnh/audio/video nặng)
+ * để dự phòng vào localStorage khi IndexedDB không khả dụng, tránh đơ trình duyệt.
+ */
+function stripHeavyMediaForLocalFallback(data: VutechWorkspaceData): VutechWorkspaceData {
+  return {
+    ...data,
+    materials: data.materials.map((mat) => ({
+      ...mat,
+      pdfJpgPages: undefined,
+      audioDataUrl: undefined,
+      videoDataUrl: undefined,
+    })),
+  };
+}
+
 export async function loadWorkspaceData(): Promise<VutechWorkspaceData> {
   try {
     const db = await openWorkspaceDb();
-    return await new Promise((resolve) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.get(RECORD_KEY);
-      req.onsuccess = () => {
-        const result = req.result as Partial<VutechWorkspaceData> | undefined;
-        if (result) {
-          resolve({
-            ploData: result.ploData ?? null,
-            templateData: result.templateData ?? null,
-            courses: Array.isArray(result.courses) ? result.courses : [],
-            materials: Array.isArray(result.materials) ? result.materials : [],
-          });
-        } else {
-          resolve(readLocalFallback());
-        }
-      };
-      req.onerror = () => resolve(readLocalFallback());
-    });
+    try {
+      return await new Promise((resolve) => {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.get(RECORD_KEY);
+        req.onsuccess = () => {
+          const result = req.result as Partial<VutechWorkspaceData> | undefined;
+          if (result) {
+            resolve({
+              ploData: result.ploData ?? null,
+              templateData: result.templateData ?? null,
+              courses: Array.isArray(result.courses) ? result.courses : [],
+              materials: Array.isArray(result.materials) ? result.materials : [],
+            });
+          } else {
+            resolve(readLocalFallback());
+          }
+        };
+        req.onerror = () => resolve(readLocalFallback());
+      });
+    } finally {
+      db.close();
+    }
   } catch {
     return readLocalFallback();
   }
@@ -76,22 +96,27 @@ export async function loadWorkspaceData(): Promise<VutechWorkspaceData> {
 
 export async function saveWorkspaceData(data: VutechWorkspaceData): Promise<void> {
   try {
-    localStorage.setItem(LOCAL_FALLBACK_KEY, JSON.stringify(data));
-  } catch {
-    // Ignore localStorage quota limits for large files; IndexedDB handles larger payloads
-  }
-
-  try {
     const db = await openWorkspaceDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.put(data, RECORD_KEY);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.put(data, RECORD_KEY);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+      return;
+    } finally {
+      db.close();
+    }
   } catch {
-    // Fallback already attempted
+    // Chỉ fallback sang localStorage (bản nhẹ không kèm media base64) nếu IndexedDB lỗi
+    try {
+      const lightweight = stripHeavyMediaForLocalFallback(data);
+      localStorage.setItem(LOCAL_FALLBACK_KEY, JSON.stringify(lightweight));
+    } catch {
+      // Ignore storage quota limits
+    }
   }
 }
 
@@ -112,7 +137,7 @@ export function downloadWorkspaceBackup(data: VutechWorkspaceData): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 export async function parseWorkspaceBackupFile(file: File): Promise<VutechWorkspaceData> {

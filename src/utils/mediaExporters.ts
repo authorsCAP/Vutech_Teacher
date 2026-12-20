@@ -1,5 +1,7 @@
-import { jsPDF } from "jspdf";
+import { synthesizeGeminiTtsDirectOrFallback } from "../services/geminiService";
 import type { DigitalMaterial, JpgPageAsset } from "../types/vutech";
+
+const CANVAS_FONT_FAMILY = "'Plus Jakarta Sans', 'DM Sans', Arial, sans-serif";
 
 function slugifyVietnamese(input: string): string {
   return (
@@ -163,11 +165,11 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
 
     if (pageNum === 1) {
       ctx.fillStyle = "#1E3A8A";
-      ctx.font = "bold 22px 'Be Vietnam Pro', Arial, sans-serif";
+      ctx.font = `bold 22px ${CANVAS_FONT_FAMILY}`;
       ctx.fillText("TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH (VUTECH)", MARGIN_X, 74);
 
       ctx.fillStyle = "#334155";
-      ctx.font = "600 18px 'Be Vietnam Pro', Arial, sans-serif";
+      ctx.font = `600 18px ${CANVAS_FONT_FAMILY}`;
       ctx.fillText(
         `${material.faculty.toUpperCase()} · ${material.courseCode} — ${material.courseName} (${material.credits} TC)`,
         MARGIN_X,
@@ -178,7 +180,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
       ctx.fillRect(MARGIN_X, 128, 180, 4);
 
       ctx.fillStyle = "#0F172A";
-      ctx.font = "bold 30px 'Be Vietnam Pro', Arial, sans-serif";
+      ctx.font = `bold 30px ${CANVAS_FONT_FAMILY}`;
       const titleLines = wrapTextLines(ctx, material.lessonTitle.toUpperCase(), CONTENT_W);
       let ty = 176;
       for (const tl of titleLines) {
@@ -187,7 +189,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
       }
 
       ctx.fillStyle = "#475569";
-      ctx.font = "16px 'Be Vietnam Pro', Arial, sans-serif";
+      ctx.font = `16px ${CANVAS_FONT_FAMILY}`;
       ctx.fillText(
         `Phiên bản v${material.version} · Rubric: ${material.rubric.totalScore}/${material.rubric.maxScore} (${material.rubric.passed ? "Đạt chuẩn" : "Cần bổ sung"}) · vutech.edu.vn`,
         MARGIN_X,
@@ -205,7 +207,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
     }
 
     ctx.fillStyle = "#475569";
-    ctx.font = "600 16px 'Be Vietnam Pro', Arial, sans-serif";
+    ctx.font = `600 16px ${CANVAS_FONT_FAMILY}`;
     ctx.fillText(
       `VUTECH · ${material.courseCode} — ${material.lessonTitle} (v${material.version})`,
       MARGIN_X,
@@ -231,7 +233,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
     ctx.stroke();
 
     ctx.fillStyle = "#64748B";
-    ctx.font = "15px 'Be Vietnam Pro', Arial, sans-serif";
+    ctx.font = `15px ${CANVAS_FONT_FAMILY}`;
     ctx.fillText(
       "Trường Đại học Công nghệ Kỹ thuật Vinh (VUTECH) · Học liệu số chuẩn PLO/CLO",
       MARGIN_X,
@@ -244,7 +246,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
     pages.push({
       pageNumber: pageNum,
       title: `Trang ${pageNum} (.jpg)`,
-      dataUrl: canvas.toDataURL("image/jpeg", 0.92),
+      dataUrl: canvas.toDataURL("image/jpeg", 0.85),
     });
   };
 
@@ -263,7 +265,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
     if (block.heading) {
       ensureSpace(70);
       current.ctx.fillStyle = "#1E3A8A";
-      current.ctx.font = "bold 22px 'Be Vietnam Pro', Arial, sans-serif";
+      current.ctx.font = `bold 22px ${CANVAS_FONT_FAMILY}`;
       const hLines = wrapTextLines(current.ctx, block.heading, CONTENT_W);
       for (const hl of hLines) {
         ensureSpace(34);
@@ -273,7 +275,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
       current.cursorY += 6;
     }
 
-    current.ctx.font = "19px 'Be Vietnam Pro', Arial, sans-serif";
+    current.ctx.font = `19px ${CANVAS_FONT_FAMILY}`;
     current.ctx.fillStyle = block.highlight ? "#0F172A" : "#1E293B";
 
     for (const rawParagraph of block.bodyLines) {
@@ -293,10 +295,11 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
   return pages;
 }
 
-export function exportJpgPagesToPdf(
+export async function exportJpgPagesToPdf(
   material: DigitalMaterial,
   jpgPages: JpgPageAsset[]
-): void {
+): Promise<void> {
+  const { jsPDF } = await import("jspdf");
   const pages = jpgPages.length > 0 ? jpgPages : renderMaterialToJpgPages(material);
   const pdf = new jsPDF({
     orientation: "portrait",
@@ -436,26 +439,16 @@ export async function synthesizeLessonAudio(
 
   if (userKey && userKey.trim().length >= 20) {
     try {
-      const res = await fetch("/api/personal-gemini/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          apiKey: userKey.trim(),
-          text: audioScript.slice(0, 3200),
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          audioDataUrl?: string;
-          mimeType?: string;
+      const ttsAudio = await synthesizeGeminiTtsDirectOrFallback(
+        userKey.trim(),
+        audioScript
+      );
+      if (ttsAudio?.audioDataUrl) {
+        return {
+          audioScript,
+          audioDataUrl: ttsAudio.audioDataUrl,
+          audioMimeType: ttsAudio.mimeType || "audio/wav",
         };
-        if (data.audioDataUrl) {
-          return {
-            audioScript,
-            audioDataUrl: data.audioDataUrl,
-            audioMimeType: data.mimeType || "audio/wav",
-          };
-        }
       }
     } catch {
       // Fallback cleanly to local audio synthesis
@@ -611,10 +604,22 @@ export async function renderLessonVideo(
   const canvas = document.createElement("canvas");
   canvas.width = 1280;
   canvas.height = 720;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (
+    !ctx ||
+    typeof MediaRecorder === "undefined" ||
+    typeof canvas.captureStream !== "function"
+  ) {
+    throw new Error(
+      "Trình duyệt hiện tại chưa hỗ trợ dựng Video trực tiếp (MediaRecorder/Canvas Capture). Thầy/Cô vui lòng dùng Chrome hoặc Edge bản mới trên máy tính."
+    );
+  }
 
   const canvasStream = canvas.captureStream(24);
   const audioCtx = new AudioContext();
+  if (audioCtx.state === "suspended") {
+    await audioCtx.resume().catch(() => undefined);
+  }
   const dest = audioCtx.createMediaStreamDestination();
   const combinedStream = new MediaStream([
     ...canvasStream.getVideoTracks(),
@@ -657,16 +662,16 @@ export async function renderLessonVideo(
     ctx.fillRect(0, 0, 1280, 118);
 
     ctx.fillStyle = "#FCD34D";
-    ctx.font = "bold 18px 'Be Vietnam Pro', Arial, sans-serif";
+    ctx.font = `bold 18px ${CANVAS_FONT_FAMILY}`;
     ctx.fillText(frame.badge, 60, 42);
 
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "bold 30px 'Be Vietnam Pro', Arial, sans-serif";
+    ctx.font = `bold 30px ${CANVAS_FONT_FAMILY}`;
     const titleWrapped = wrapTextLines(ctx, frame.title, 1020);
     ctx.fillText(titleWrapped[0] || frame.title, 60, 88);
 
     ctx.fillStyle = "#DBEAFE";
-    ctx.font = "600 18px 'Be Vietnam Pro', Arial, sans-serif";
+    ctx.font = `600 18px ${CANVAS_FONT_FAMILY}`;
     ctx.fillText(`${index + 1} / ${total}`, 1165, 72);
 
     // Main Card
@@ -677,7 +682,7 @@ export async function renderLessonVideo(
     ctx.strokeRect(60, 150, 1160, 415);
 
     ctx.fillStyle = "#0F172A";
-    ctx.font = "24px 'Be Vietnam Pro', Arial, sans-serif";
+    ctx.font = `24px ${CANVAS_FONT_FAMILY}`;
     let y = 205;
     for (const b of frame.bullets) {
       const bLines = wrapTextLines(ctx, `• ${b}`, 1080);
@@ -693,7 +698,7 @@ export async function renderLessonVideo(
     ctx.fillStyle = "#0F172A";
     ctx.fillRect(60, 588, 1160, 82);
     ctx.fillStyle = "#F8FAFC";
-    ctx.font = "20px 'Be Vietnam Pro', Arial, sans-serif";
+    ctx.font = `20px ${CANVAS_FONT_FAMILY}`;
     const capLines = wrapTextLines(ctx, frame.caption, 1100);
     if (capLines[0]) ctx.fillText(capLines[0], 86, 624);
     if (capLines[1]) ctx.fillText(capLines[1], 86, 652);

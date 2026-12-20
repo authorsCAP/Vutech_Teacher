@@ -155,7 +155,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
               className="w-full px-3 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
             />
             <p className="text-xs text-slate-500 leading-relaxed">
-              Mã khóa được lưu an toàn trong trình duyệt của Thầy/Cô (<code className="font-mono">localStorage</code>) và kết nối qua máy chủ trung gian trực tiếp tới Google API (không qua proxy trình duyệt). Chỉ nhập khóa cá nhân trên thiết bị tin cậy.
+              Mã khóa được lưu cục bộ trong trình duyệt của Thầy/Cô (<code className="font-mono">localStorage</code>) và kết nối trực tiếp tới Google Gemini API (tự động dùng máy chủ dự phòng nếu mạng nội bộ chặn). Chỉ nhập khóa cá nhân trên thiết bị tin cậy.
             </p>
           </div>
 

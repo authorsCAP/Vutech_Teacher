@@ -1,29 +1,17 @@
-import {
-  AlignmentType,
-  BorderStyle,
-  Document,
-  HeadingLevel,
-  Packer,
-  Paragraph,
-  Table,
-  TableCell,
-  TableRow,
-  TextRun,
-  WidthType,
-} from "docx";
-import PptxGenJS from "pptxgenjs";
 import type { DigitalMaterial, SlideItem, VideoSceneItem } from "../types/vutech";
 
 function slugifyVietnamese(input: string): string {
-  return input
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60) || "hoc-lieu-vutech";
+  return (
+    input
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "hoc-lieu-vutech"
+  );
 }
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -34,88 +22,100 @@ function triggerDownload(blob: Blob, filename: string): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-const BORDER_LIGHT = {
-  top: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
-  bottom: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
-  left: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
-  right: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
-};
+export async function exportLessonToDocx(material: DigitalMaterial): Promise<void> {
+  const {
+    AlignmentType,
+    BorderStyle,
+    Document,
+    HeadingLevel,
+    Packer,
+    Paragraph,
+    Table,
+    TableCell,
+    TableRow,
+    TextRun,
+    WidthType,
+  } = await import("docx");
 
-const BORDER_NONE = {
-  top: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-  bottom: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-  left: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-  right: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-};
+  const BORDER_LIGHT = {
+    top: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
+    bottom: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
+    left: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
+    right: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
+  };
 
-function makeCell(text: string, bold = false, shaded = false): TableCell {
-  return new TableCell({
-    borders: BORDER_LIGHT,
-    shading: shaded ? { fill: "EFF6FF" } : undefined,
-    margins: { top: 100, bottom: 100, left: 140, right: 140 },
-    children: [
-      new Paragraph({
-        children: [
-          new TextRun({
-            text,
-            bold,
-            size: 21,
-            color: bold ? "1E3A8A" : "0F172A",
-            font: "Times New Roman",
-          }),
-        ],
-      }),
-    ],
-  });
-}
+  const BORDER_NONE = {
+    top: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
+    bottom: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
+    left: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
+    right: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
+  };
 
-function makeSectionTitle(text: string): Paragraph {
-  return new Paragraph({
-    heading: HeadingLevel.HEADING_2,
-    spacing: { before: 260, after: 120 },
-    children: [
-      new TextRun({
-        text,
-        bold: true,
-        size: 26,
-        color: "1E3A8A",
-        font: "Times New Roman",
-      }),
-    ],
-  });
-}
+  const makeCell = (text: string, bold = false, shaded = false) =>
+    new TableCell({
+      borders: BORDER_LIGHT,
+      shading: shaded ? { fill: "EFF6FF" } : undefined,
+      margins: { top: 100, bottom: 100, left: 140, right: 140 },
+      children: [
+        new Paragraph({
+          children: [
+            new TextRun({
+              text,
+              bold,
+              size: 21,
+              color: bold ? "1E3A8A" : "0F172A",
+              font: "Times New Roman",
+            }),
+          ],
+        }),
+      ],
+    });
 
-function makeBodyParagraph(text: string, boldPrefix?: string): Paragraph {
-  const runs: TextRun[] = [];
-  if (boldPrefix) {
+  const makeSectionTitle = (text: string) =>
+    new Paragraph({
+      heading: HeadingLevel.HEADING_2,
+      spacing: { before: 260, after: 120 },
+      children: [
+        new TextRun({
+          text,
+          bold: true,
+          size: 26,
+          color: "1E3A8A",
+          font: "Times New Roman",
+        }),
+      ],
+    });
+
+  const makeBodyParagraph = (text: string, boldPrefix?: string) => {
+    const runs: InstanceType<typeof TextRun>[] = [];
+    if (boldPrefix) {
+      runs.push(
+        new TextRun({
+          text: `${boldPrefix} `,
+          bold: true,
+          size: 22,
+          color: "0F172A",
+          font: "Times New Roman",
+        })
+      );
+    }
     runs.push(
       new TextRun({
-        text: `${boldPrefix} `,
-        bold: true,
+        text,
         size: 22,
         color: "0F172A",
         font: "Times New Roman",
       })
     );
-  }
-  runs.push(
-    new TextRun({
-      text,
-      size: 22,
-      color: "0F172A",
-      font: "Times New Roman",
-    })
-  );
-  return new Paragraph({
-    spacing: { after: 100, line: 276 },
-    children: runs,
-  });
-}
+    return new Paragraph({
+      spacing: { after: 100, line: 276 },
+      children: runs,
+    });
+  };
 
-export async function exportLessonToDocx(material: DigitalMaterial): Promise<void> {
   const headerTable = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     rows: [
@@ -278,7 +278,7 @@ export async function exportLessonToDocx(material: DigitalMaterial): Promise<voi
     ],
   });
 
-  const contentParagraphs: Paragraph[] = [];
+  const contentParagraphs: InstanceType<typeof Paragraph>[] = [];
   material.lessonSections.forEach((sec, idx) => {
     contentParagraphs.push(
       new Paragraph({
@@ -309,7 +309,7 @@ export async function exportLessonToDocx(material: DigitalMaterial): Promise<voi
     }
   });
 
-  const assessmentParagraphs: Paragraph[] = [
+  const assessmentParagraphs = [
     makeBodyParagraph(
       material.assessments.warmupQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n"),
       "A. Câu hỏi khởi động đầu giờ:"
@@ -416,6 +416,7 @@ export async function exportSlidesToPptx(
   material: DigitalMaterial,
   slides: SlideItem[]
 ): Promise<void> {
+  const { default: PptxGenJS } = await import("pptxgenjs");
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_WIDE";
   pptx.author = "VUTECH AI Agent Chuyển đổi số Học liệu";
@@ -473,7 +474,6 @@ export async function exportSlidesToPptx(
     const slide = pptx.addSlide();
     slide.background = { color: "FFFFFF" };
 
-    // Top bar
     slide.addShape(pptx.ShapeType.rect, {
       x: 0,
       y: 0,
@@ -502,7 +502,6 @@ export async function exportSlidesToPptx(
       color: "DBEAFE",
     });
 
-    // Bullet points left column
     const bulletTextObjects = s.bullets.map((b) => ({
       text: b,
       options: { bullet: true, breakLine: true, paraSpaceAfter: 12 },
@@ -518,7 +517,6 @@ export async function exportSlidesToPptx(
       valign: "top",
     });
 
-    // Visual suggestion right column box
     slide.addShape(pptx.ShapeType.roundRect, {
       x: 8.35,
       y: 1.25,
@@ -548,7 +546,6 @@ export async function exportSlidesToPptx(
       valign: "top",
     });
 
-    // Footer
     slide.addText(`Trang ${s.slideNumber} / ${slides.length} · ${material.lessonTitle}`, {
       x: 0.65,
       y: 6.9,

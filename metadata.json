@@ -1,8 +1,0 @@
-{
-  "name": "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH - VUTECH | AI AGENT CHUYỂN ĐỔI SỐ HỌC LIỆU",
-  "description": "Hệ thống AI Agents soạn học liệu số đa định dạng chuẩn PLO/CLO dành cho giảng viên Trường Đại học Công nghệ Kỹ thuật Vinh (VUTECH).",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}

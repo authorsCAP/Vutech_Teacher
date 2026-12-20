@@ -22,7 +22,7 @@ export const AVAILABLE_MODELS_STORAGE = "vutech_available_models";
 
 export class MissingPersonalApiKeyError extends Error {
   constructor(
-    message = "Thầy/Cô vui lòng đăng nhập tài khoản Google hoặc kết nối API Key Gemini cá nhân trước khi sử dụng tính năng AI."
+    message = "Thầy/Cô vui lòng kết nối API Key Gemini cá nhân trước khi sử dụng tính năng AI."
   ) {
     super(message);
     this.name = "MissingPersonalApiKeyError";
@@ -129,6 +129,224 @@ function saveVerifiedSession(
   }
 }
 
+const CLIENT_PRIORITY_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash-lite",
+];
+
+const CLIENT_FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-2.5-flash-lite",
+];
+
+const CLIENT_TTS_MODELS = [
+  "gemini-3.8-flash-lite-tts",
+  "gemini-3.8-flash-tts",
+];
+
+const CLIENT_EXCLUDED_KEYWORDS = [
+  "nano-banana",
+  "neon",
+  "image",
+  "imagen",
+  "veo",
+  "tts",
+  "audio",
+  "robotics",
+  "embedding",
+  "gemma",
+  "live",
+  "transcribe",
+  "decision",
+  "omni",
+];
+
+const CLIENT_RETIRED_PREFIXES = ["gemini-1.", "gemini-2.0"];
+
+function isLikelyNetworkOrCorsError(err: unknown): boolean {
+  return err instanceof TypeError;
+}
+
+async function fetchDirectWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(
+        `Hết thời gian chờ phản hồi từ Google (${Math.round(timeoutMs / 1000)}s).`
+      );
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function callDirectGoogleGenerateContent({
+  userKey,
+  model,
+  text,
+  responseMimeType,
+  maxOutputTokens = 8192,
+  timeoutMs = 90_000,
+}: {
+  userKey: string;
+  model: string;
+  text: string;
+  responseMimeType?: string;
+  maxOutputTokens?: number;
+  timeoutMs?: number;
+}): Promise<string> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(userKey)}`;
+
+  const requestWithConfig = async (mimeType?: string): Promise<string> => {
+    const generationConfig: Record<string, unknown> = { maxOutputTokens };
+    if (mimeType) {
+      generationConfig.responseMimeType = mimeType;
+    }
+
+    const response = await fetchDirectWithTimeout(
+      endpoint,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text }] }],
+          generationConfig,
+        }),
+      },
+      timeoutMs
+    );
+
+    const data = (await response.json().catch(() => ({}))) as {
+      error?: { message?: string };
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+      }>;
+    };
+
+    if (!response.ok) {
+      const errMsg = data?.error?.message || `HTTP ${response.status}`;
+      if (
+        mimeType &&
+        response.status === 400 &&
+        /response_mime_type|responseMimeType|json/i.test(errMsg)
+      ) {
+        return requestWithConfig(undefined);
+      }
+      throw new Error(errMsg);
+    }
+
+    const parts = data.candidates?.[0]?.content?.parts || [];
+    const nonThoughtText = parts
+      .filter((p) => !p.thought && typeof p.text === "string")
+      .map((p) => p.text || "")
+      .join("")
+      .trim();
+    const allText = parts
+      .map((p) => (typeof p.text === "string" ? p.text : ""))
+      .join("")
+      .trim();
+
+    const outputText = nonThoughtText || allText;
+    if (!outputText) {
+      throw new Error("Google Gemini không trả về nội dung văn bản.");
+    }
+    return outputText;
+  };
+
+  return requestWithConfig(responseMimeType);
+}
+
+async function verifyDirectlyWithGoogle(userKey: string): Promise<DiscoveryResult> {
+  const discoveredCandidates: string[] = [];
+  let listErrorMessage = "";
+
+  const listResponse = await fetchDirectWithTimeout(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+      userKey
+    )}`,
+    { method: "GET" },
+    15_000
+  );
+
+  if (listResponse.ok) {
+    const listData = (await listResponse.json()) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    };
+    const rawModels = Array.isArray(listData.models) ? listData.models : [];
+    const filteredIds = rawModels
+      .filter((m) => {
+        const methods = m.supportedGenerationMethods || [];
+        if (!methods.includes("generateContent")) return false;
+        const fullName = (m.name || "").trim();
+        if (!fullName.startsWith("models/gemini-")) return false;
+        const cleanId = fullName.replace(/^models\//, "");
+        const lower = cleanId.toLowerCase();
+        if (CLIENT_RETIRED_PREFIXES.some((p) => lower.startsWith(p))) return false;
+        if (!lower.includes("flash") && !lower.includes("pro")) return false;
+        if (CLIENT_EXCLUDED_KEYWORDS.some((kw) => lower.includes(kw))) return false;
+        return true;
+      })
+      .map((m) => (m.name || "").replace(/^models\//, ""));
+
+    const uniqueIds = Array.from(new Set(filteredIds));
+    for (const preferred of CLIENT_PRIORITY_MODELS) {
+      if (uniqueIds.includes(preferred)) discoveredCandidates.push(preferred);
+    }
+    for (const id of uniqueIds) {
+      if (!discoveredCandidates.includes(id)) discoveredCandidates.push(id);
+    }
+  } else {
+    const errJson = (await listResponse.json().catch(() => ({}))) as {
+      error?: { message?: string };
+    };
+    listErrorMessage = errJson?.error?.message || `HTTP ${listResponse.status}`;
+  }
+
+  const candidatesToTest =
+    discoveredCandidates.length > 0 ? discoveredCandidates : CLIENT_FALLBACK_MODELS;
+
+  let lastGoogleError = "";
+  for (const candidate of candidatesToTest.slice(0, 5)) {
+    try {
+      await callDirectGoogleGenerateContent({
+        userKey,
+        model: candidate,
+        text: "Hi",
+        maxOutputTokens: 32,
+        timeoutMs: 18_000,
+      });
+      return {
+        activeModel: candidate,
+        availableModels: candidatesToTest,
+      };
+    } catch (err) {
+      if (isLikelyNetworkOrCorsError(err)) {
+        throw err;
+      }
+      lastGoogleError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  const reason = lastGoogleError || listErrorMessage || "Không xác định";
+  throw new Error(
+    `Không có mô hình nào phản hồi thành công (200 OK). Lỗi từ Google: ${reason}`
+  );
+}
+
 export async function verifyAndDiscoverModels(
   rawApiKey: string
 ): Promise<DiscoveryResult> {
@@ -139,6 +357,22 @@ export async function verifyAndDiscoverModels(
     );
   }
 
+  // Ưu tiên gọi trực tiếp trình duyệt -> Google API (0 lượt gọi Serverless Vercel)
+  try {
+    const directResult = await verifyDirectlyWithGoogle(userKey);
+    saveVerifiedSession(
+      userKey,
+      directResult.activeModel,
+      directResult.availableModels
+    );
+    return directResult;
+  } catch (err) {
+    if (!isLikelyNetworkOrCorsError(err)) {
+      throw err;
+    }
+  }
+
+  // Fallback qua /api/* chỉ khi mạng nội bộ / CORS chặn gọi trực tiếp
   const response = await fetch("/api/gemini/verify-models", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -165,6 +399,152 @@ export async function verifyAndDiscoverModels(
   };
 }
 
+function extractDirectInteractionAudio(result: unknown): {
+  data: string;
+  mimeType: string;
+} | null {
+  const obj = result as {
+    steps?: Array<{
+      type?: string;
+      content?: Array<{
+        type?: string;
+        data?: string;
+        mime_type?: string;
+        mimeType?: string;
+      }>;
+    }>;
+    outputs?: Array<{
+      type?: string;
+      data?: string;
+      mime_type?: string;
+      mimeType?: string;
+    }>;
+  };
+
+  const steps = Array.isArray(obj?.steps) ? obj.steps : [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i];
+    if (step?.type && step.type !== "model_output") continue;
+    const contents = Array.isArray(step?.content) ? step.content : [];
+    for (let j = contents.length - 1; j >= 0; j--) {
+      const part = contents[j];
+      if (part?.type === "audio" && typeof part?.data === "string" && part.data) {
+        return {
+          data: part.data,
+          mimeType: part.mime_type || part.mimeType || "audio/wav",
+        };
+      }
+    }
+  }
+
+  const outputs = Array.isArray(obj?.outputs) ? obj.outputs : [];
+  for (let i = outputs.length - 1; i >= 0; i--) {
+    const item = outputs[i];
+    if (item?.type === "audio" && typeof item?.data === "string" && item.data) {
+      return {
+        data: item.data,
+        mimeType: item.mime_type || item.mimeType || "audio/wav",
+      };
+    }
+  }
+  return null;
+}
+
+export async function synthesizeGeminiTtsDirectOrFallback(
+  userKey: string,
+  text: string
+): Promise<{ audioDataUrl: string; mimeType: string } | null> {
+  const cleanKey = userKey.trim();
+  const cleanText = text.trim();
+  if (cleanKey.length < 20 || !cleanText) return null;
+
+  let hitNetworkError = false;
+  for (const ttsModel of CLIENT_TTS_MODELS) {
+    try {
+      const res = await fetchDirectWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(
+          cleanKey
+        )}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: ttsModel,
+            input: [
+              {
+                type: "user_input",
+                content: [
+                  {
+                    type: "text",
+                    text: cleanText.slice(0, 2500),
+                    annotations: [
+                      {
+                        type: "speech_metadata",
+                        style:
+                          "clear, natural, academic Vietnamese university lecture narration",
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+            response_format: { type: "audio" },
+            generation_config: {
+              speech_config: [{ voice: "Kore" }],
+            },
+          }),
+        },
+        60_000
+      );
+
+      if (!res.ok) continue;
+      const result = await res.json().catch(() => null);
+      const audio = extractDirectInteractionAudio(result);
+      if (audio?.data) {
+        const mime = audio.mimeType || "audio/wav";
+        return {
+          audioDataUrl: `data:${mime};base64,${audio.data}`,
+          mimeType: mime,
+        };
+      }
+    } catch (err) {
+      if (isLikelyNetworkOrCorsError(err)) {
+        hitNetworkError = true;
+        break;
+      }
+    }
+  }
+
+  if (!hitNetworkError) return null;
+
+  // Fallback qua /api/personal-gemini/tts nếu trình duyệt bị CORS/mạng chặn
+  try {
+    const res = await fetch("/api/personal-gemini/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        apiKey: cleanKey,
+        text: cleanText.slice(0, 900),
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        audioDataUrl?: string;
+        mimeType?: string;
+      };
+      if (data.audioDataUrl) {
+        return {
+          audioDataUrl: data.audioDataUrl,
+          mimeType: data.mimeType || "audio/wav",
+        };
+      }
+    }
+  } catch {
+    // Fallback handled by caller
+  }
+  return null;
+}
+
 async function runGeminiPrompt({
   prompt,
   systemInstruction,
@@ -181,6 +561,26 @@ async function runGeminiPrompt({
     ? `${systemInstruction}\n\n${prompt}`
     : prompt;
 
+  // Ưu tiên gọi trực tiếp trình duyệt -> Google API (0 tốn quota Vercel Serverless)
+  try {
+    return await callDirectGoogleGenerateContent({
+      userKey,
+      model: activeModel,
+      text: fullText,
+      responseMimeType,
+      maxOutputTokens,
+    });
+  } catch (err) {
+    if (!isLikelyNetworkOrCorsError(err)) {
+      throw new Error(
+        `Lỗi gọi Gemini (${activeModel}): ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    }
+  }
+
+  // Fallback dự phòng qua /api/gemini/generate nếu trình duyệt bị chặn gọi trực tiếp
   const response = await fetch("/api/gemini/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

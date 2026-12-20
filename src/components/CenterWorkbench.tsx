@@ -57,7 +57,6 @@ interface CenterWorkbenchProps {
   isRenderingMp4: boolean;
   materialActionResult: MaterialActionResult | null;
   isRunningMaterialAction: boolean;
-  errorMessage: string | null;
   onToggleOutputFormat: (key: OutputFormatKey) => void;
   onOpenAuthModal: () => void;
   onUpdateGateMappings: (mappings: PloCloMappingRow[]) => void;
@@ -77,7 +76,6 @@ interface CenterWorkbenchProps {
   onRenderMp4: () => void;
   onDownloadMp4: (mat: DigitalMaterial) => void;
   onDismissActionResult: () => void;
-  onDismissError: () => void;
 }
 
 const OUTPUT_FORMAT_OPTIONS: Array<{
@@ -116,7 +114,6 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   isRenderingMp4,
   materialActionResult,
   isRunningMaterialAction,
-  errorMessage,
   onToggleOutputFormat,
   onOpenAuthModal,
   onUpdateGateMappings,
@@ -136,7 +133,6 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onRenderMp4,
   onDownloadMp4,
   onDismissActionResult,
-  onDismissError,
 }) => {
   const [showRubricDetail, setShowRubricDetail] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -266,23 +262,6 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
 
       {/* Khu vực nội dung chính cuộn độc lập */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-        {errorMessage && (
-          <div
-            role="alert"
-            className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start justify-between gap-3"
-          >
-            <div className="leading-relaxed break-words">{errorMessage}</div>
-            <button
-              type="button"
-              onClick={onDismissError}
-              className="p-1 text-red-700 hover:text-red-900 shrink-0"
-              aria-label="Đóng thông báo lỗi"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
         {/* KẾT QUẢ TÁC VỤ AI (HỎI · ĐỌC · KIỂM · SỬA) TỪ PANEL 3 */}
         {(isRunningMaterialAction || materialActionResult) && (
           <section className="bg-white border-2 border-[#1E3A8A] rounded-xl shadow-sm overflow-hidden">

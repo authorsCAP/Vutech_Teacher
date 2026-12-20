@@ -167,6 +167,7 @@ export default function App() {
   const [lecturerNote, setLecturerNote] = useState("");
   const [requestedTier, setRequestedTier] = useState<{
     tier: 1 | 2 | 3;
+    openForm?: boolean;
     nonce: number;
   } | null>(null);
   const [templateModalState, setTemplateModalState] = useState<{
@@ -582,9 +583,9 @@ export default function App() {
     if (!ensureAuthenticated()) return;
     setErrorMessage(null);
 
-    if (!workspace.ploData) {
+    if (!workspace.ploData?.rawText?.trim()) {
       setErrorMessage(
-        "Tầng 1 chưa có Chuẩn đầu ra PLO (Mẫu 3). Thầy/Cô vui lòng nạp Mẫu 3 trước khi chạy AI Agents."
+        "Bắt buộc tải lên tệp Mẫu 3 (Chương trình đào tạo – PLO) ở Tầng 1 trước khi chạy 6 AI Agents."
       );
       setRequestedTier({ tier: 1, nonce: Date.now() });
       return;
@@ -607,11 +608,11 @@ export default function App() {
       setWorkspace((prev) => ({ ...prev, templateData: effectiveTemplate }));
     }
     const course = workspace.courses.find((c) => c.id === selectedCourseId);
-    if (!course) {
+    if (!course || !course.syllabusText?.trim()) {
       setErrorMessage(
-        "Tầng 2 chưa chọn Học phần giảng dạy (Mẫu 4). Thầy/Cô vui lòng chọn hoặc thêm môn học mới."
+        "Bắt buộc tải lên tệp Mẫu 4 (Đề cương chi tiết học phần – CLO) ở Tầng 2 trước khi chạy 6 AI Agents."
       );
-      setRequestedTier({ tier: 2, nonce: Date.now() });
+      setRequestedTier({ tier: 2, openForm: !course, nonce: Date.now() });
       return;
     }
     if (!lessonTitle.trim() || !sourceText.trim()) {
@@ -1257,8 +1258,8 @@ export default function App() {
               isRenderingMp4={isRenderingMp4}
               materialActionResult={materialActionResult}
               isRunningMaterialAction={isRunningMaterialAction}
-              onFocusLeftTier={(tier) =>
-                setRequestedTier({ tier, nonce: Date.now() })
+              onFocusLeftTier={(tier, openForm) =>
+                setRequestedTier({ tier, openForm, nonce: Date.now() })
               }
               onOpenTemplateModal={handleOpenTemplateModal}
               onToggleOutputFormat={handleToggleOutputFormat}

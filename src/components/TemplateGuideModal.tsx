@@ -30,15 +30,13 @@ const COMPACT_FORMS: Array<{
   shortLabel: string;
   xlsxKind?: "plo_clo_matrix" | "schedule" | "question_bank" | "rubric";
 }> = [
-  { kind: "program_m3", shortLabel: "Mẫu 3 · CTĐT (PLO)" },
-  { kind: "syllabus_m4", shortLabel: "Mẫu 4 · Đề cương (CLO)" },
+  { kind: "lesson_plan", shortLabel: "Mẫu Giáo án" },
+  { kind: "slide", shortLabel: "Mẫu Slide" },
   {
     kind: "plo_clo_matrix",
     shortLabel: "Ma trận PLO–CLO",
     xlsxKind: "plo_clo_matrix",
   },
-  { kind: "lesson_plan", shortLabel: "Mẫu Giáo án" },
-  { kind: "slide", shortLabel: "Mẫu Slide" },
   { kind: "schedule", shortLabel: "Lịch giảng dạy", xlsxKind: "schedule" },
   { kind: "lab", shortLabel: "Bài tập thực hành" },
   {
@@ -66,7 +64,7 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({
   const activeDefault =
     defaults.find((d) => d.kind === selectedKind) || defaults[0];
   const activeMeta =
-    COMPACT_FORMS.find((f) => f.kind === selectedKind) || COMPACT_FORMS[3];
+    COMPACT_FORMS.find((f) => f.kind === selectedKind) || COMPACT_FORMS[0];
 
   useEffect(() => {
     if (isOpen) {

@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   Sparkles,
   Square,
+  Upload,
   Volume2,
   X,
 } from "lucide-react";
@@ -75,7 +76,7 @@ interface CenterWorkbenchProps {
   isRenderingMp4: boolean;
   materialActionResult: MaterialActionResult | null;
   isRunningMaterialAction: boolean;
-  onFocusLeftTier: (tier: 1 | 2 | 3) => void;
+  onFocusLeftTier: (tier: 1 | 2 | 3, openForm?: boolean) => void;
   onOpenTemplateModal: (kind?: TemplateKind) => void;
   onToggleOutputFormat: (key: OutputFormatKey) => void;
   onOpenAuthModal: () => void;
@@ -162,8 +163,6 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onDismissActionResult,
 }) => {
   const defaultForms = useMemo(() => createDefaultReferenceTemplates("vutech"), []);
-  const m3Tpl = defaultForms.find((t) => t.kind === "program_m3");
-  const m4Tpl = defaultForms.find((t) => t.kind === "syllabus_m4");
   const lpTpl = defaultForms.find((t) => t.kind === "lesson_plan");
   const slideTpl = defaultForms.find((t) => t.kind === "slide");
 
@@ -1466,7 +1465,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 </span>
               </div>
 
-              {/* Bước 1 */}
+              {/* Bước 1: Bắt buộc tải lên Mẫu 3 */}
               <div className="rounded-xl border border-slate-300 bg-slate-50/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
@@ -1479,36 +1478,44 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                     }`}
                   />
                   <div>
-                    <div className="text-sm font-bold text-slate-900">
-                      Chương trình đào tạo – Mẫu 3
+                    <div className="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                      <span>Chương trình đào tạo – Mẫu 3</span>
+                      {!ploData && (
+                        <span className="px-2 py-0.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md">
+                          Bắt buộc tải lên
+                        </span>
+                      )}
                     </div>
                     <div className="text-[13px] text-slate-600">
-                      Chuẩn đầu ra chương trình (PLO)
-                      {ploData ? ` · ${ploData.ploItems.length} PLO` : ""}
+                      {ploData
+                        ? `✓ ${ploData.fileName || "Đã tải lên"} · ${ploData.ploItems.length} PLO`
+                        : "Chuẩn đầu ra chương trình (PLO)"}
                     </div>
                   </div>
                 </button>
-                {m3Tpl && (
-                  <button
-                    type="button"
-                    onClick={() => void downloadBlankTemplateFormDocx(m3Tpl)}
-                    className="h-9 inline-flex items-center gap-1.5 px-3.5 text-[13px] font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg shrink-0"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Tải Mẫu 3</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => onFocusLeftTier(1)}
+                  className={`h-9 inline-flex items-center gap-1.5 px-3.5 text-[13px] font-semibold rounded-lg shrink-0 ${
+                    ploData
+                      ? "text-slate-800 bg-white hover:bg-slate-100 border border-slate-300"
+                      : "text-white bg-[#1E3A8A] hover:bg-blue-900"
+                  }`}
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>{ploData ? "Đổi Mẫu 3" : "Tải lên Mẫu 3"}</span>
+                </button>
               </div>
 
               <div className="flex justify-center text-slate-300">
                 <ArrowDown className="w-4 h-4" />
               </div>
 
-              {/* Bước 2 */}
+              {/* Bước 2: Bắt buộc tải lên Mẫu 4 */}
               <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
-                  onClick={() => onFocusLeftTier(2)}
+                  onClick={() => onFocusLeftTier(2, !selectedCourse)}
                   className="text-left flex items-center gap-3 hover:opacity-85"
                 >
                   <CheckCircle2
@@ -1517,25 +1524,33 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                     }`}
                   />
                   <div>
-                    <div className="text-sm font-bold text-[#1E3A8A]">
-                      Đề cương học phần – Mẫu 4
+                    <div className="text-sm font-bold text-[#1E3A8A] flex flex-wrap items-center gap-2">
+                      <span>Đề cương học phần – Mẫu 4</span>
+                      {!selectedCourse && (
+                        <span className="px-2 py-0.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md">
+                          Bắt buộc tải lên
+                        </span>
+                      )}
                     </div>
                     <div className="text-[13px] text-slate-600">
-                      Chuẩn đầu ra học phần (CLO)
-                      {selectedCourse ? ` · ${selectedCourse.code}` : ""}
+                      {selectedCourse
+                        ? `✓ ${selectedCourse.code} · ${selectedCourse.syllabusFileName || `${selectedCourse.clos.length} CLO`}`
+                        : "Chuẩn đầu ra học phần (CLO)"}
                     </div>
                   </div>
                 </button>
-                {m4Tpl && (
-                  <button
-                    type="button"
-                    onClick={() => void downloadBlankTemplateFormDocx(m4Tpl)}
-                    className="h-9 inline-flex items-center gap-1.5 px-3.5 text-[13px] font-semibold text-[#1E3A8A] bg-white hover:bg-blue-50 border border-blue-200 rounded-lg shrink-0"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Tải Mẫu 4</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => onFocusLeftTier(2, true)}
+                  className={`h-9 inline-flex items-center gap-1.5 px-3.5 text-[13px] font-semibold rounded-lg shrink-0 ${
+                    selectedCourse
+                      ? "text-[#1E3A8A] bg-white hover:bg-blue-50 border border-blue-200"
+                      : "text-white bg-[#1E3A8A] hover:bg-blue-900"
+                  }`}
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>{selectedCourse ? "Thêm Mẫu 4" : "Tải lên Mẫu 4"}</span>
+                </button>
               </div>
 
               <div className="flex justify-center text-slate-300">

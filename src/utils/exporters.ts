@@ -1,4 +1,10 @@
-import type { DigitalMaterial, SlideItem, VideoSceneItem } from "../types/vutech";
+import type {
+  CourseItem,
+  DigitalMaterial,
+  PloMatrixData,
+  SlideItem,
+  VideoSceneItem,
+} from "../types/vutech";
 
 function slugifyVietnamese(input: string): string {
   return (
@@ -25,7 +31,11 @@ function triggerDownload(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export async function exportLessonToDocx(material: DigitalMaterial): Promise<void> {
+export async function buildClassicLessonDocxBytes(
+  material: DigitalMaterial,
+  audience: "teacher" | "student" = "teacher"
+): Promise<{ bytes: Uint8Array; fileName: string }> {
+  const isStudent = audience === "student";
   const {
     AlignmentType,
     BorderStyle,
@@ -213,11 +223,13 @@ export async function exportLessonToDocx(material: DigitalMaterial): Promise<voi
         children: [
           makeCell("Tên bài / Chương", true, true),
           makeCell(material.lessonTitle),
-          makeCell("Phiên bản & Rubric", true, true),
+          makeCell(isStudent ? "Phiên bản phát hành" : "Phiên bản & Rubric", true, true),
           makeCell(
-            `v${material.version} · ${material.rubric.totalScore}/${material.rubric.maxScore} (${
-              material.rubric.passed ? "Đạt chuẩn" : "Cần bổ sung"
-            })`
+            isStudent
+              ? `v${material.version} · Tài liệu học tập Sinh viên`
+              : `v${material.version} · ${material.rubric.totalScore}/${material.rubric.maxScore} (${
+                  material.rubric.passed ? "Đạt chuẩn" : "Cần bổ sung"
+                })`
           ),
         ],
       }),
@@ -321,24 +333,77 @@ export async function exportLessonToDocx(material: DigitalMaterial): Promise<voi
   ];
 
   material.assessments.mcqQuestions.forEach((mcq, idx) => {
+    const answerBlock = isStudent
+      ? ""
+      : `\n   Đáp án đúng: ${String.fromCharCode(65 + mcq.correctIndex)} — ${mcq.explanation}`;
     assessmentParagraphs.push(
       makeBodyParagraph(
         `${mcq.question} (${mcq.cloCode})\n` +
-          mcq.options.map((opt, oi) => `   ${String.fromCharCode(65 + oi)}. ${opt}`).join("\n") +
-          `\n   Đáp án đúng: ${String.fromCharCode(65 + mcq.correctIndex)} — ${mcq.explanation}`,
+          mcq.options
+            .map((opt, oi) => `   ${String.fromCharCode(65 + oi)}. ${opt}`)
+            .join("\n") +
+          answerBlock,
         `Câu trắc nghiệm ${idx + 1}:`
       )
     );
   });
 
   material.assessments.essayQuestions.forEach((eq, idx) => {
+    const guideBlock = isStudent ? "" : `\n   Hướng dẫn chấm: ${eq.gradingGuide}`;
     assessmentParagraphs.push(
       makeBodyParagraph(
-        `${eq.prompt} (${eq.cloCode})\n   Hướng dẫn chấm: ${eq.gradingGuide}`,
+        `${eq.prompt} (${eq.cloCode})${guideBlock}`,
         `Câu tự luận / vận dụng ${idx + 1}:`
       )
     );
   });
+
+  const labParagraphs: InstanceType<typeof Paragraph>[] = [];
+  (material.assessments.labExercises || []).forEach((lab, idx) => {
+    labParagraphs.push(
+      makeBodyParagraph(`${lab.title} (${lab.cloCode})`, `Bài thực hành ${idx + 1}:`),
+      makeBodyParagraph(lab.objective, "Mục tiêu:"),
+      ...lab.steps.map((st, si) => makeBodyParagraph(`${si + 1}. ${st}`)),
+      makeBodyParagraph(lab.expectedOutput, "Sản phẩm nộp:")
+    );
+    if (!isStudent && lab.rubric) {
+      labParagraphs.push(makeBodyParagraph(lab.rubric, "Rubric chấm điểm (GV):"));
+    }
+  });
+
+  const assessmentMatrixTable =
+    !isStudent && (material.assessments.assessmentMatrix?.length || 0) > 0
+      ? new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [
+            new TableRow({
+              children: [
+                makeCell("Tiêu chí đánh giá", true, true),
+                makeCell("CLO", true, true),
+                makeCell("Trọng số", true, true),
+                makeCell("Giỏi", true, true),
+                makeCell("Khá", true, true),
+                makeCell("Đạt", true, true),
+                makeCell("Chưa đạt", true, true),
+              ],
+            }),
+            ...(material.assessments.assessmentMatrix || []).map(
+              (row) =>
+                new TableRow({
+                  children: [
+                    makeCell(row.criterion, true),
+                    makeCell(row.cloCode),
+                    makeCell(`${row.weightPct}%`),
+                    makeCell(row.excellent),
+                    makeCell(row.good),
+                    makeCell(row.pass),
+                    makeCell(row.fail),
+                  ],
+                })
+            ),
+          ],
+        })
+      : null;
 
   const rubricTable = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
@@ -363,53 +428,82 @@ export async function exportLessonToDocx(material: DigitalMaterial): Promise<voi
     ],
   });
 
+  const docChildren: Array<InstanceType<typeof Paragraph> | InstanceType<typeof Table>> = [
+    headerTable,
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 240, after: 180 },
+      children: [
+        new TextRun({
+          text: `${isStudent ? "TÀI LIỆU HỌC TẬP SINH VIÊN" : "BÀI GIẢNG CHUẨN ĐẦU RA"}: ${material.lessonTitle.toUpperCase()}`,
+          bold: true,
+          size: 28,
+          color: "1E3A8A",
+          font: "Times New Roman",
+        }),
+      ],
+    }),
+    infoTable,
+    makeSectionTitle("I. MỤC TIÊU BÀI HỌC THEO THANG BLOOM"),
+    ...material.lessonObjectives.map((obj, idx) =>
+      makeBodyParagraph(`${idx + 1}. ${obj}`)
+    ),
+    makeSectionTitle("II. BẢNG ÁNH XẠ CLO – PLO"),
+    mappingTable,
+    makeSectionTitle("III. TIẾN TRÌNH LÊN LỚP PHÂN NHỊP (15–20 PHÚT / NHỊP)"),
+    pacingTable,
+    makeSectionTitle("IV. NỘI DUNG CHI TIẾT BÀI GIẢNG"),
+    ...contentParagraphs,
+    makeSectionTitle(
+      isStudent ? "V. BÀI TẬP & CÂU HỎI ÔN TẬP" : "V. HỆ THỐNG CÂU HỎI LƯỢNG GIÁ & ĐÁP ÁN"
+    ),
+    ...assessmentParagraphs,
+  ];
+
+  if (labParagraphs.length > 0) {
+    docChildren.push(makeSectionTitle("VI. BÀI TẬP THỰC HÀNH / LAB"), ...labParagraphs);
+  }
+
+  if (assessmentMatrixTable) {
+    docChildren.push(
+      makeSectionTitle("VII. MA TRẬN ĐÁNH GIÁ & RUBRIC CHẤM ĐIỂM"),
+      assessmentMatrixTable
+    );
+  }
+
+  if (!isStudent) {
+    docChildren.push(
+      makeSectionTitle(
+        `THẨM ĐỊNH CHẤT LƯỢNG NỘI BỘ (${material.rubric.totalScore}/${material.rubric.maxScore})`
+      ),
+      rubricTable
+    );
+  }
+
+  docChildren.push(
+    makeSectionTitle("TÀI LIỆU THAM KHẢO"),
+    ...material.references.map((ref, idx) => makeBodyParagraph(`${idx + 1}. ${ref}`))
+  );
+
   const doc = new Document({
-    sections: [
-      {
-        children: [
-          headerTable,
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { before: 240, after: 180 },
-            children: [
-              new TextRun({
-                text: `BÀI GIẢNG CHUẨN ĐẦU RA: ${material.lessonTitle.toUpperCase()}`,
-                bold: true,
-                size: 28,
-                color: "1E3A8A",
-                font: "Times New Roman",
-              }),
-            ],
-          }),
-          infoTable,
-          makeSectionTitle("I. MỤC TIÊU BÀI HỌC THEO THANG BLOOM"),
-          ...material.lessonObjectives.map((obj, idx) =>
-            makeBodyParagraph(`${idx + 1}. ${obj}`)
-          ),
-          makeSectionTitle("II. BẢNG ÁNH XẠ CLO – PLO"),
-          mappingTable,
-          makeSectionTitle("III. TIẾN TRÌNH LÊN LỚP PHÂN NHỊP (15–20 PHÚT / NHỊP)"),
-          pacingTable,
-          makeSectionTitle("IV. NỘI DUNG CHI TIẾT BÀI GIẢNG"),
-          ...contentParagraphs,
-          makeSectionTitle("V. HỆ THỐNG CÂU HỎI LƯỢNG GIÁ"),
-          ...assessmentParagraphs,
-          makeSectionTitle(
-            `VI. KẾT QUẢ THẨM ĐỊNH CHẤT LƯỢNG (${material.rubric.totalScore}/${material.rubric.maxScore})`
-          ),
-          rubricTable,
-          makeSectionTitle("VII. TÀI LIỆU THAM KHẢO"),
-          ...material.references.map((ref, idx) => makeBodyParagraph(`${idx + 1}. ${ref}`)),
-        ],
-      },
-    ],
+    sections: [{ children: docChildren }],
   });
 
-  const blob = await Packer.toBlob(doc);
-  triggerDownload(
-    blob,
-    `${slugifyVietnamese(material.courseCode)}-${slugifyVietnamese(material.lessonTitle)}-v${material.version}.docx`
-  );
+  const rawBuffer = await Packer.toBuffer(doc);
+  const suffix = isStudent ? "-sinhvien" : "";
+  const fileName = `${slugifyVietnamese(material.courseCode)}-${slugifyVietnamese(material.lessonTitle)}-v${material.version}${suffix}.docx`;
+  return { bytes: new Uint8Array(rawBuffer), fileName };
+}
+
+export async function exportLessonToDocx(
+  material: DigitalMaterial,
+  audience: "teacher" | "student" = "teacher"
+): Promise<void> {
+  const { bytes, fileName } = await buildClassicLessonDocxBytes(material, audience);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
+  triggerDownload(blob, fileName);
 }
 
 export async function exportSlidesToPptx(
@@ -596,4 +690,259 @@ export function exportVideoScriptToText(
     blob,
     `${slugifyVietnamese(material.courseCode)}-${slugifyVietnamese(material.lessonTitle)}-video-3c-v${material.version}.txt`
   );
+}
+
+export async function exportClassicCourseMatrixXlsx(
+  course: CourseItem,
+  ploData: PloMatrixData | null
+): Promise<void> {
+  const XLSX = await import("xlsx");
+  const plos = ploData?.ploItems || [];
+  const cells = course.ploCloMatrix || [];
+  const header = ["Mã CLO", "Mô tả CLO", "Mức Bloom", ...plos.map((p) => p.code), "Minh chứng"];
+  const rows = course.clos.map((clo) => {
+    const cloCells = cells.filter((c) => c.cloCode === clo.code);
+    return [
+      clo.code,
+      clo.description,
+      clo.bloomLevel,
+      ...plos.map((p) => cloCells.find((c) => c.ploCode === p.code)?.level || ""),
+      cloCells
+        .map((c) => c.evidence)
+        .filter(Boolean)
+        .join("; "),
+    ];
+  });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([header, ...rows]), "MaTran_PLO_CLO");
+  const out = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  triggerDownload(
+    new Blob([out], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }),
+    `${slugifyVietnamese(course.code)}-matran-plo-clo.xlsx`
+  );
+}
+
+export async function exportClassicCourseScheduleXlsx(course: CourseItem): Promise<void> {
+  const XLSX = await import("xlsx");
+  const minutesPerPeriod = course.minutesPerPeriod || 50;
+  const header = [
+    "Tuần",
+    "Buổi",
+    "Chương/Mục",
+    "Tên buổi học",
+    "LT",
+    "TH",
+    "TL",
+    "Thời lượng (phút)",
+    "CLO",
+    "Phương pháp giảng dạy",
+    "Đánh giá",
+  ];
+  const rows = (course.schedule || [])
+    .slice()
+    .sort((a, b) => a.week - b.week || a.order - b.order)
+    .map((s) => [
+      s.week,
+      s.order,
+      s.chapterRef,
+      s.title,
+      s.theory,
+      s.practice,
+      s.discussion,
+      (s.theory + s.practice + s.discussion) * minutesPerPeriod,
+      s.cloCodes.join(", "),
+      s.teachingMethods,
+      s.assessmentNotes,
+    ]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([header, ...rows]), "LichTrinhGiangDay");
+  const out = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  triggerDownload(
+    new Blob([out], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }),
+    `${slugifyVietnamese(course.code)}-lichtrinh-giangday.xlsx`
+  );
+}
+
+export async function exportClassicAssessmentBankXlsx(
+  material: DigitalMaterial,
+  audience: "teacher" | "student" = "teacher"
+): Promise<void> {
+  const XLSX = await import("xlsx");
+  const isStudent = audience === "student";
+  const wb = XLSX.utils.book_new();
+
+  const qHeader = isStudent
+    ? ["STT", "Loại", "CLO", "Nội dung câu hỏi", "Phương án"]
+    : ["STT", "Loại", "CLO", "Nội dung câu hỏi", "Phương án", "Đáp án / Hướng dẫn chấm"];
+  const qRows: Array<Array<string | number>> = [];
+  let stt = 1;
+  material.assessments.mcqQuestions.forEach((q) => {
+    const opts = q.options.map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join(" | ");
+    qRows.push(
+      isStudent
+        ? [stt++, "Trắc nghiệm", q.cloCode, q.question, opts]
+        : [
+            stt++,
+            "Trắc nghiệm",
+            q.cloCode,
+            q.question,
+            opts,
+            `${String.fromCharCode(65 + q.correctIndex)} — ${q.explanation}`,
+          ]
+    );
+  });
+  material.assessments.essayQuestions.forEach((e) => {
+    qRows.push(
+      isStudent
+        ? [stt++, "Tự luận", e.cloCode, e.prompt, ""]
+        : [stt++, "Tự luận", e.cloCode, e.prompt, "", e.gradingGuide]
+    );
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([qHeader, ...qRows]), "NganHangCauHoi");
+
+  if (!isStudent && (material.assessments.assessmentMatrix?.length || 0) > 0) {
+    const rHeader = [
+      "Tiêu chí đánh giá",
+      "CLO",
+      "Trọng số (%)",
+      "Giỏi (85-100%)",
+      "Khá (70-84%)",
+      "Đạt (50-69%)",
+      "Chưa đạt (<50%)",
+    ];
+    const rRows = (material.assessments.assessmentMatrix || []).map((r) => [
+      r.criterion,
+      r.cloCode,
+      r.weightPct,
+      r.excellent,
+      r.good,
+      r.pass,
+      r.fail,
+    ]);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([rHeader, ...rRows]), "MaTranDanhGia");
+  }
+
+  const out = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  triggerDownload(
+    new Blob([out], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }),
+    `${slugifyVietnamese(material.courseCode)}-${slugifyVietnamese(material.lessonTitle)}-nganhang-rubric${isStudent ? "-sv" : ""}.xlsx`
+  );
+}
+
+export async function buildClassicFullPackageZipBytes({
+  material,
+  course,
+  ploData,
+}: {
+  material: DigitalMaterial;
+  course?: CourseItem | null;
+  ploData: PloMatrixData | null;
+}): Promise<{ bytes: Uint8Array; fileName: string }> {
+  const { default: JSZip } = await import("jszip");
+  const XLSX = await import("xlsx");
+  const zip = new JSZip();
+
+  const teacherDocx = await buildClassicLessonDocxBytes(material, "teacher");
+  zip.file(`01_GiaoAn_GiangVien/${teacherDocx.fileName}`, teacherDocx.bytes);
+
+  const studentDocx = await buildClassicLessonDocxBytes(material, "student");
+  zip.file(`02_TaiLieu_SinhVien/${studentDocx.fileName}`, studentDocx.bytes);
+
+  if (course && (course.ploCloMatrix?.length || 0) > 0) {
+    const plos = ploData?.ploItems || [];
+    const header = ["Mã CLO", "Mô tả CLO", "Mức Bloom", ...plos.map((p) => p.code)];
+    const rows = course.clos.map((clo) => [
+      clo.code,
+      clo.description,
+      clo.bloomLevel,
+      ...plos.map(
+        (p) =>
+          course.ploCloMatrix?.find((c) => c.cloCode === clo.code && c.ploCode === p.code)
+            ?.level || ""
+      ),
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([header, ...rows]), "MaTran_PLO_CLO");
+    const out = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+    zip.file(`03_MaTran_PLO_CLO/${slugifyVietnamese(course.code)}-matran.xlsx`, new Uint8Array(out));
+  }
+
+  if (course && (course.schedule?.length || 0) > 0) {
+    const header = ["Tuần", "Buổi", "Chương/Mục", "Tên buổi học", "LT", "TH", "TL", "CLO", "Phương pháp", "Đánh giá"];
+    const rows = (course.schedule || []).map((s) => [
+      s.week,
+      s.order,
+      s.chapterRef,
+      s.title,
+      s.theory,
+      s.practice,
+      s.discussion,
+      s.cloCodes.join(", "),
+      s.teachingMethods,
+      s.assessmentNotes,
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([header, ...rows]), "LichTrinh");
+    const out = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+    zip.file(`04_LichTrinh/${slugifyVietnamese(course.code)}-lichtrinh.xlsx`, new Uint8Array(out));
+  }
+
+  // Ngân hàng câu hỏi & Ma trận đánh giá
+  const qWb = XLSX.utils.book_new();
+  const qRows = [
+    ["Loại", "CLO", "Câu hỏi", "Đáp án / Hướng dẫn chấm"],
+    ...material.assessments.mcqQuestions.map((q) => [
+      "MCQ",
+      q.cloCode,
+      `${q.question} (${q.options.join(" | ")})`,
+      `${String.fromCharCode(65 + q.correctIndex)} — ${q.explanation}`,
+    ]),
+    ...material.assessments.essayQuestions.map((e) => [
+      "Tự luận",
+      e.cloCode,
+      e.prompt,
+      e.gradingGuide,
+    ]),
+  ];
+  XLSX.utils.book_append_sheet(qWb, XLSX.utils.aoa_to_sheet(qRows), "NganHangCauHoi");
+  const qOut = XLSX.write(qWb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  zip.file(`05_NganHangCauHoi_Rubric/${slugifyVietnamese(material.courseCode)}-cauhoi.xlsx`, new Uint8Array(qOut));
+
+  zip.file(
+    "manifest.json",
+    JSON.stringify(
+      {
+        institution: "VUTECH",
+        courseCode: material.courseCode,
+        courseName: material.courseName,
+        lessonTitle: material.lessonTitle,
+        version: material.version,
+        rubricScore: `${material.rubric.totalScore}/${material.rubric.maxScore}`,
+        exportedAt: new Date().toISOString(),
+      },
+      null,
+      2
+    )
+  );
+
+  const zipBytes = await zip.generateAsync({ type: "uint8array" });
+  return {
+    bytes: zipBytes,
+    fileName: `${slugifyVietnamese(material.courseCode)}-${slugifyVietnamese(material.lessonTitle)}-bo-hoso-v${material.version}.zip`,
+  };
+}
+
+export async function exportClassicFullPackageZip(params: {
+  material: DigitalMaterial;
+  course?: CourseItem | null;
+  ploData: PloMatrixData | null;
+}): Promise<void> {
+  const { bytes, fileName } = await buildClassicFullPackageZipBytes(params);
+  triggerDownload(new Blob([bytes.buffer as ArrayBuffer], { type: "application/zip" }), fileName);
 }

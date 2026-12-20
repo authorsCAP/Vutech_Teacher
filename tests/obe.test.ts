@@ -44,9 +44,11 @@ import {
 } from "../src/obe/repository";
 import { searchAuthorizedChunks } from "../src/obe/search";
 import {
-  createDefaultReferenceTemplates,
-  createEmptyObeState,
-} from "../src/obe/storage";
+  buildClassicFullPackageZipBytes,
+  buildClassicLessonDocxBytes,
+} from "../src/utils/exporters";
+import { formatClassicTemplateGuidanceForAi } from "../src/services/geminiService";
+import { createDefaultReferenceTemplates, createEmptyObeState } from "../src/obe/storage";
 import type { ObeActor } from "../src/obe/types";
 import {
   computeCloCoverage,
@@ -736,4 +738,182 @@ test("TC16: Đủ 9 biểu mẫu chuẩn kiến trúc OBE kèm mô tả/quy tắ
   assert.ok(xml.includes("KHUNG BIỂU MẪU ĐỂ ĐIỀN NỘI DUNG"));
   assert.ok(xml.includes("MÔ TẢ CHI TIẾT &amp; QUY TẮC"));
   assert.ok(xml.includes(m3Tpl.sectionRules[0].title));
+});
+
+test("TC17: Quy trình hợp nhất 3 cột bơm mô tả AI đúng form, xuất DOCX GV/SV tách đáp án & gói ZIP trọn bộ", async () => {
+  const guidance = formatClassicTemplateGuidanceForAi({
+    content: "KHUNG MẪU VUTECH",
+    source: "upload",
+    aiInstructions: "Luôn trình bày 4 bước thực hành rõ ràng và bám sát Mẫu 4.",
+    sectionRules: [
+      {
+        id: "r1",
+        title: "I. Mục tiêu bài học",
+        requirement: "Mỗi mục tiêu phải gắn mã CLO cụ thể",
+        example: "CLO1: Giải thích...",
+      },
+    ],
+    updatedAt: Date.now(),
+  });
+  assert.ok(guidance.includes("QUY TẮC TỔNG QUÁT TỪ GIẢNG VIÊN"));
+  assert.ok(guidance.includes("Luôn trình bày 4 bước thực hành rõ ràng"));
+  assert.ok(guidance.includes("Mỗi mục tiêu phải gắn mã CLO cụ thể"));
+
+  const sampleMat = {
+    id: "mat_test_1",
+    courseId: "c1",
+    courseCode: "KTPM101",
+    courseName: "Kiểm thử phần mềm",
+    faculty: "Khoa Công nghệ Thông tin",
+    credits: 3,
+    lessonTitle: "Bài 2: Phân lớp tương đương",
+    sourceText: "Nội dung giáo trình nguồn",
+    version: 1,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    orchestratorSummary: "Sẵn sàng",
+    mappings: [
+      {
+        cloCode: "CLO2",
+        cloDescription: "Thiết kế test case",
+        ploCodes: "PLO2 (R)",
+        bloomLevel: "Vận dụng",
+        contributionNote: "Củng cố kỹ năng thiết kế",
+      },
+    ],
+    pacing: [
+      {
+        phase: "Lý thuyết",
+        durationMinutes: "45 phút",
+        topic: "EP & BVA",
+        pedagogicalActivity: "Thuyết giảng",
+        microVideoBeat: "Video 1 (5p)",
+      },
+    ],
+    grounding: {
+      keyConcepts: [{ term: "EP", definition: "Phân lớp tương đương" }],
+      formulasOrRules: ["Chia miền đầu vào"],
+      practicalExamples: ["Điểm 0..10"],
+      sourceHighlights: "Chương 2",
+    },
+    lessonObjectives: ["Thiết kế bộ test case theo EP (CLO2)"],
+    lessonSections: [
+      {
+        heading: "Kỹ thuật EP",
+        durationMinutes: "45 phút",
+        content: "Phân lớp tương đương chia dữ liệu đầu vào thành lớp hợp lệ và không hợp lệ.",
+      },
+    ],
+    references: ["Giáo trình Kiểm thử phần mềm"],
+    assessments: {
+      warmupQuestions: ["Tại sao cần kiểm thử?"],
+      midLessonQuestions: ["Lớp không hợp lệ là gì?"],
+      mcqQuestions: [
+        {
+          question: "Giá trị biên của [0..10]?",
+          options: ["-1, 0, 10, 11", "0, 5, 10", "1, 2, 3, 4", "5, 6, 7, 8"],
+          correctIndex: 0,
+          explanation: "BVA kiểm tra sát biên",
+          cloCode: "CLO2",
+        },
+      ],
+      essayQuestions: [
+        {
+          prompt: "Thiết kế test case nhập tuổi 18..60",
+          gradingGuide: "Đủ 3 phân lớp đạt tối đa 10đ",
+          cloCode: "CLO2",
+        },
+      ],
+      labExercises: [
+        {
+          title: "Lab thiết kế bảng Test Case",
+          cloCode: "CLO2",
+          objective: "Lập được 8 test case",
+          steps: ["Bước 1: Xác định miền", "Bước 2: Lập bảng"],
+          expectedOutput: "File Excel bảng test case",
+          rubric: "Đủ lớp hợp lệ 5đ, không hợp lệ 5đ",
+        },
+      ],
+      assessmentMatrix: [
+        {
+          criterion: "Thiết kế test case",
+          cloCode: "CLO2",
+          weightPct: 100,
+          excellent: "Đầy đủ",
+          good: "Thiếu 1 biên",
+          pass: "Cơ bản",
+          fail: "Sai phương pháp",
+        },
+      ],
+    },
+    rubric: {
+      totalScore: 26,
+      maxScore: 28,
+      passed: true,
+      overallVerdict: "Đạt chuẩn VUTECH",
+      criteria: [{ name: "Liên kết CLO", score: 4, maxScore: 4, comment: "Tốt" }],
+      actionableRecommendations: [],
+    },
+    generatedFormats: ["docx" as const],
+  };
+
+  const teacherDoc = await buildClassicLessonDocxBytes(sampleMat, "teacher");
+  const teacherZip = await JSZip.loadAsync(teacherDoc.bytes);
+  const teacherXml = await teacherZip.file("word/document.xml")!.async("string");
+  assert.ok(teacherXml.includes("Đáp án đúng:"));
+  assert.ok(teacherXml.includes("Hướng dẫn chấm:"));
+  assert.ok(teacherXml.includes("Rubric chấm điểm (GV):"));
+
+  const studentDoc = await buildClassicLessonDocxBytes(sampleMat, "student");
+  const studentZip = await JSZip.loadAsync(studentDoc.bytes);
+  const studentXml = await studentZip.file("word/document.xml")!.async("string");
+  assert.ok(studentXml.includes("Phân lớp tương đương"));
+  assert.ok(!studentXml.includes("Đáp án đúng:"));
+  assert.ok(!studentXml.includes("Hướng dẫn chấm:"));
+  assert.ok(!studentXml.includes("Rubric chấm điểm (GV):"));
+  assert.ok(!studentXml.includes("THẨM ĐỊNH CHẤT LƯỢNG NỘI BỘ"));
+
+  const fullZip = await buildClassicFullPackageZipBytes({
+    material: sampleMat,
+    course: {
+      id: "c1",
+      code: "KTPM101",
+      name: "Kiểm thử phần mềm",
+      credits: 3,
+      faculty: "Khoa CNTT",
+      syllabusText: "",
+      clos: [{ code: "CLO2", description: "Thiết kế test case", bloomLevel: "Vận dụng" }],
+      chapters: ["Chương 2"],
+      ploCloMatrix: [{ cloCode: "CLO2", ploCode: "PLO2", level: "R", approved: true }],
+      schedule: [
+        {
+          id: "s1",
+          week: 2,
+          order: 2,
+          title: "Bài 2: Phân lớp tương đương",
+          chapterRef: "Chương 2",
+          theory: 2,
+          practice: 1,
+          discussion: 0,
+          cloCodes: ["CLO2"],
+          teachingMethods: "Thực hành",
+          assessmentNotes: "Chấm Lab",
+        },
+      ],
+      createdAt: Date.now(),
+    },
+    ploData: {
+      rawText: "PLO2: Kiểm thử phần mềm",
+      ploItems: [{ code: "PLO2", description: "Kiểm thử phần mềm" }],
+      savedAt: Date.now(),
+    },
+  });
+  const loaded = await JSZip.loadAsync(fullZip.bytes);
+  const files = Object.keys(loaded.files);
+  assert.ok(files.some((f) => f.startsWith("01_GiaoAn_GiangVien/")));
+  assert.ok(files.some((f) => f.startsWith("02_TaiLieu_SinhVien/")));
+  assert.ok(files.some((f) => f.startsWith("03_MaTran_PLO_CLO/")));
+  assert.ok(files.some((f) => f.startsWith("04_LichTrinh/")));
+  assert.ok(files.some((f) => f.startsWith("05_NganHangCauHoi_Rubric/")));
+  assert.ok(files.includes("manifest.json"));
 });

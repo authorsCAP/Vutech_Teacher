@@ -2,12 +2,16 @@ import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Loader2, X } from "lucide-react";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { AuthGateScreen } from "./components/AuthGateScreen";
-import { TopBar, type AppWorkspaceMode } from "./components/TopBar";
+import { TopBar } from "./components/TopBar";
+import {
+  heuristicExtractCourseFromText,
+  heuristicExtractPlosFromText,
+} from "./obe/fileParsers";
+import { createDefaultReferenceTemplates } from "./obe/storage";
 import {
   clearLocalLecturerSession,
   getStoredLocalLecturer,
   signInAsLocalLecturer,
-  updateLocalLecturerRole,
 } from "./services/authService";
 
 const LeftResourcePanel = lazy(() =>
@@ -23,11 +27,6 @@ const CenterWorkbench = lazy(() =>
 const RightMaterialsPanel = lazy(() =>
   import("./components/RightMaterialsPanel").then((m) => ({
     default: m.RightMaterialsPanel,
-  }))
-);
-const ObeStudioShell = lazy(() =>
-  import("./components/obe/ObeStudioShell").then((m) => ({
-    default: m.ObeStudioShell,
   }))
 );
 import {
@@ -57,7 +56,10 @@ import type {
   AgentStepKey,
   AgentStepState,
   AgentStepStatus,
+  CenterWorkspaceTab,
   CourseItem,
+  CoursePeriodBreakdown,
+  CourseScheduleSession,
   DigitalMaterial,
   GoogleLecturerUser,
   LecturerRole,
@@ -67,9 +69,14 @@ import type {
   PendingPipelineGate,
   PreviewFormatTab,
   SelectedOutputsConfig,
+  VutechTemplateData,
   VutechWorkspaceData,
 } from "./types/vutech";
 import {
+  exportClassicAssessmentBankXlsx,
+  exportClassicCourseMatrixXlsx,
+  exportClassicCourseScheduleXlsx,
+  exportClassicFullPackageZip,
   exportLessonToDocx,
   exportSlidesToPptx,
   exportVideoScriptToText,
@@ -158,9 +165,16 @@ export default function App() {
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false);
 
   const [selectedCourseId, setSelectedCourseId] = useState("");
+  const [selectedSessionId, setSelectedSessionId] = useState("");
   const [lessonTitle, setLessonTitle] = useState("");
   const [sourceText, setSourceText] = useState("");
   const [sourceFileName, setSourceFileName] = useState<string | undefined>();
+  const [lecturerNote, setLecturerNote] = useState("");
+  const [requestedTier, setRequestedTier] = useState<{
+    tier: 1 | 2 | 3;
+    nonce: number;
+  } | null>(null);
+  const [centerTab, setCenterTab] = useState<CenterWorkspaceTab>("workbench");
 
   const [selectedOutputs, setSelectedOutputs] =
     useState<SelectedOutputsConfig>(DEFAULT_SELECTED_OUTPUTS);
@@ -186,7 +200,6 @@ export default function App() {
   const [materialActionResult, setMaterialActionResult] =
     useState<MaterialActionResult | null>(null);
 
-  const [workspaceMode, setWorkspaceMode] = useState<AppWorkspaceMode>("agents");
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -237,12 +250,7 @@ export default function App() {
     setCurrentUser(user);
   };
 
-  const handleChangeRole = (role: LecturerRole) => {
-    if (!currentUser) return;
-    setCurrentUser(updateLocalLecturerRole(currentUser, role));
-  };
-
-  const handleObeNotify = (message: string, isError = false) => {
+  const handleNotify = (message: string, isError = false) => {
     if (isError) {
       setInfoMessage(null);
       setErrorMessage(message);
@@ -314,7 +322,7 @@ export default function App() {
     if (outputs.docx) formats.push("docx");
 
     if (outputs.pptx) {
-      const slides = await generateSlidesWithAI(mat);
+      const slides = await generateSlidesWithAI(mat, workspace.templateData);
       mat = { ...mat, slides };
       formats.push("pptx");
     }
@@ -358,19 +366,37 @@ export default function App() {
   };
 
   const handleSavePlo = async (rawText: string, fileName?: string) => {
-    if (!ensureAuthenticated()) return;
     setErrorMessage(null);
+    const hasAi =
+      isValidApiKeyFormat(getStoredPersonalApiKey()) &&
+      Boolean(getStoredActiveModel());
     try {
-      const ploItems = await parsePloItemsWithAI(rawText);
+      let ploItems = hasAi
+        ? await parsePloItemsWithAI(rawText)
+        : heuristicExtractPlosFromText(rawText, fileName).map((p) => ({
+            code: p.code,
+            description: p.description,
+          }));
+      if (ploItems.length === 0) {
+        ploItems = heuristicExtractPlosFromText(rawText, fileName).map((p) => ({
+          code: p.code,
+          description: p.description,
+        }));
+      }
       setWorkspace((prev) => ({
         ...prev,
         ploData: {
+          ...prev.ploData,
           rawText,
           ploItems,
           fileName,
+          mappingScale: prev.ploData?.mappingScale || "IRM",
           savedAt: Date.now(),
         },
       }));
+      handleNotify(
+        `Đã lưu Mẫu 3 với ${ploItems.length} PLO (${hasAi ? "trích xuất AI" : "trích xuất tự động"}).`
+      );
     } catch (err) {
       handleAiError(err);
     }
@@ -380,6 +406,7 @@ export default function App() {
     setWorkspace((prev) => ({
       ...prev,
       templateData: {
+        ...prev.templateData,
         content,
         source: "upload",
         fileName,
@@ -397,6 +424,7 @@ export default function App() {
       setWorkspace((prev) => ({
         ...prev,
         templateData: {
+          ...prev.templateData,
           content,
           source: "ai",
           updatedAt: Date.now(),
@@ -418,25 +446,116 @@ export default function App() {
     }));
   };
 
+  const handleUpdateTemplateInstructions = (aiInstructions: string) => {
+    const defaultLp = createDefaultReferenceTemplates("vutech").find(
+      (t) => t.kind === "lesson_plan"
+    );
+    setWorkspace((prev) => ({
+      ...prev,
+      templateData: prev.templateData
+        ? { ...prev.templateData, aiInstructions, updatedAt: Date.now() }
+        : {
+            content: defaultLp?.content || "",
+            source: "upload",
+            aiInstructions,
+            sectionRules: defaultLp?.sectionRules || [],
+            updatedAt: Date.now(),
+          },
+    }));
+  };
+
+  const handleSaveTemplateData = (next: VutechTemplateData) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      templateData: next,
+    }));
+  };
+
+  const handleUpdateCourse = (updated: CourseItem) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      courses: prev.courses.map((c) => (c.id === updated.id ? updated : c)),
+    }));
+  };
+
+  const handleUpdatePloScale = (scale: "IRM" | "0-3") => {
+    setWorkspace((prev) =>
+      prev.ploData
+        ? { ...prev, ploData: { ...prev.ploData, mappingScale: scale } }
+        : prev
+    );
+  };
+
   const handleAddCourse = async (payload: {
+    id?: string;
     name: string;
     code: string;
     credits: number;
     faculty: string;
     syllabusText: string;
     syllabusFileName?: string;
+    periodBreakdown?: CoursePeriodBreakdown;
   }) => {
-    if (!ensureAuthenticated()) {
-      throw new Error("Cần kết nối Gemini API Key cá nhân trước.");
-    }
     setErrorMessage(null);
     setIsAddingCourse(true);
+    const hasAi =
+      isValidApiKeyFormat(getStoredPersonalApiKey()) &&
+      Boolean(getStoredActiveModel());
     try {
-      const extracted = await extractCourseSyllabusWithAI({
-        courseName: payload.name,
-        courseCode: payload.code,
-        syllabusText: payload.syllabusText,
-      });
+      let extracted: {
+        clos: CourseItem["clos"];
+        chapters: string[];
+        periodBreakdown?: CoursePeriodBreakdown;
+      };
+      if (hasAi) {
+        extracted = await extractCourseSyllabusWithAI({
+          courseName: payload.name,
+          courseCode: payload.code,
+          syllabusText: payload.syllabusText,
+        });
+      } else {
+        const local = heuristicExtractCourseFromText(
+          payload.syllabusText,
+          payload.syllabusFileName
+        );
+        extracted = {
+          clos: local.clos.map((c) => ({
+            code: c.code,
+            description: c.description,
+            bloomLevel: c.bloomLevel || "Vận dụng",
+          })),
+          chapters: local.chapters,
+          periodBreakdown: payload.periodBreakdown,
+        };
+      }
+
+      const finalPeriods = payload.periodBreakdown || extracted.periodBreakdown;
+
+      if (payload.id) {
+        setWorkspace((prev) => ({
+          ...prev,
+          courses: prev.courses.map((c) =>
+            c.id === payload.id
+              ? {
+                  ...c,
+                  name: payload.name,
+                  code: payload.code,
+                  credits: payload.credits,
+                  faculty: payload.faculty,
+                  syllabusText: payload.syllabusText,
+                  syllabusFileName: payload.syllabusFileName,
+                  clos: extracted.clos.length > 0 ? extracted.clos : c.clos,
+                  chapters:
+                    extracted.chapters.length > 0 ? extracted.chapters : c.chapters,
+                  periodBreakdown: finalPeriods || c.periodBreakdown,
+                }
+              : c
+          ),
+        }));
+        setSelectedCourseId(payload.id);
+        handleNotify(`Đã cập nhật học phần ${payload.code} (${extracted.clos.length} CLO).`);
+        return;
+      }
 
       const newCourse: CourseItem = {
         id: `course_${Date.now()}`,
@@ -448,6 +567,10 @@ export default function App() {
         syllabusFileName: payload.syllabusFileName,
         clos: extracted.clos,
         chapters: extracted.chapters,
+        periodBreakdown: finalPeriods,
+        minutesPerPeriod: 50,
+        ploCloMatrix: [],
+        schedule: [],
         createdAt: Date.now(),
       };
 
@@ -456,6 +579,9 @@ export default function App() {
         courses: [newCourse, ...prev.courses],
       }));
       setSelectedCourseId(newCourse.id);
+      handleNotify(
+        `Đã lưu học phần ${newCourse.code} (${newCourse.clos.length} CLO, ${newCourse.chapters.length} chương).`
+      );
     } catch (err) {
       handleAiError(err);
       throw err;
@@ -481,21 +607,34 @@ export default function App() {
 
     if (!workspace.ploData) {
       setErrorMessage(
-        "Tầng 1 chưa có Chuẩn đầu ra PLO. Thầy/Cô vui lòng nạp Danh mục PLO trước khi chạy AI Agents."
+        "Tầng 1 chưa có Chuẩn đầu ra PLO (Mẫu 3). Thầy/Cô vui lòng nạp Mẫu 3 trước khi chạy AI Agents."
       );
+      setRequestedTier({ tier: 1, nonce: Date.now() });
       return;
     }
+    const effectiveTemplate: VutechTemplateData =
+      workspace.templateData ||
+      (() => {
+        const defLp = createDefaultReferenceTemplates("vutech").find(
+          (t) => t.kind === "lesson_plan"
+        );
+        return {
+          content: defLp?.content || "",
+          source: "upload",
+          aiInstructions: defLp?.aiInstructions || "",
+          sectionRules: defLp?.sectionRules || [],
+          updatedAt: Date.now(),
+        };
+      })();
     if (!workspace.templateData) {
-      setErrorMessage(
-        "Tầng 1 chưa có Mẫu bài giảng chuẩn VUTECH. Thầy/Cô vui lòng tải mẫu hoặc bấm 'AI tự thiết kế mẫu chuẩn VUTECH'."
-      );
-      return;
+      setWorkspace((prev) => ({ ...prev, templateData: effectiveTemplate }));
     }
     const course = workspace.courses.find((c) => c.id === selectedCourseId);
     if (!course) {
       setErrorMessage(
-        "Tầng 2 chưa chọn Học phần giảng dạy. Thầy/Cô vui lòng chọn hoặc thêm môn học mới."
+        "Tầng 2 chưa chọn Học phần giảng dạy (Mẫu 4). Thầy/Cô vui lòng chọn hoặc thêm môn học mới."
       );
+      setRequestedTier({ tier: 2, nonce: Date.now() });
       return;
     }
     if (!lessonTitle.trim() || !sourceText.trim()) {
@@ -505,6 +644,22 @@ export default function App() {
       return;
     }
 
+    const activeSession = course.schedule?.find((s) => s.id === selectedSessionId);
+    const sessionRef = activeSession
+      ? {
+          sessionId: activeSession.id,
+          week: activeSession.week,
+          order: activeSession.order,
+          title: activeSession.title,
+          durationMinutes:
+            (activeSession.theory +
+              activeSession.practice +
+              activeSession.discussion) *
+            (course.minutesPerPeriod || 50),
+        }
+      : undefined;
+
+    setCenterTab("workbench");
     setAgentSteps(INITIAL_AGENT_STEPS);
     setPendingGate(null);
     setIsPipelineRunning(true);
@@ -519,10 +674,11 @@ export default function App() {
       updateStepStatus("orchestrator", "running", "Đang kiểm tra 3 tầng...");
       const orchestratorSummary = await runAgent1Orchestrator({
         ploData: workspace.ploData,
-        templateData: workspace.templateData,
+        templateData: effectiveTemplate,
         course,
         lessonTitle: lessonTitle.trim(),
         sourceText: sourceText.trim(),
+        sessionRef,
       });
       updateStepStatus("orchestrator", "done", "Đã đồng bộ 3 tầng");
 
@@ -532,6 +688,8 @@ export default function App() {
         course,
         lessonTitle: lessonTitle.trim(),
         sourceText: sourceText.trim(),
+        sessionRef,
+        targetCloCodes: activeSession?.cloCodes,
       });
       updateStepStatus(
         "obe_mapper",
@@ -555,6 +713,8 @@ export default function App() {
         lessonTitle: lessonTitle.trim(),
         sourceFileName,
         sourceText: sourceText.trim(),
+        sessionRef,
+        lecturerNote: lecturerNote.trim() || undefined,
         orchestratorSummary,
         mappings: obeResult.mappings,
         pacing: obeResult.pacing,
@@ -598,15 +758,16 @@ export default function App() {
         `${builtContent.lessonSections.length} mục nội dung`
       );
 
-      updateStepStatus("assessment_builder", "running", "Đang tạo câu hỏi lượng giá...");
+      updateStepStatus("assessment_builder", "running", "Đang tạo lượng giá, thực hành & Rubric...");
       const assessments = await runAgent5AssessmentBuilder({
         gateData: pendingGate,
         lessonSections: builtContent.lessonSections,
+        templateData: workspace.templateData,
       });
       updateStepStatus(
         "assessment_builder",
         "done",
-        `${assessments.mcqQuestions.length} TN · ${assessments.essayQuestions.length} TL`
+        `${assessments.mcqQuestions.length} TN · ${assessments.essayQuestions.length} TL · ${assessments.labExercises?.length || 0} Lab`
       );
 
       updateStepStatus("quality_gate", "running", "Đang chấm Rubric & xuất tệp...");
@@ -630,6 +791,8 @@ export default function App() {
         lessonTitle: pendingGate.lessonTitle,
         sourceFileName: pendingGate.sourceFileName,
         sourceText: pendingGate.sourceText,
+        sessionRef: pendingGate.sessionRef,
+        lecturerNote: pendingGate.lecturerNote,
         version: 1,
         createdAt: now,
         updatedAt: now,
@@ -700,6 +863,7 @@ export default function App() {
       const updated = await refineMaterialAndRegradeWithAI({
         material: selectedMaterial,
         refinementPrompt: refinementPrompt.trim(),
+        templateData: workspace.templateData,
       });
 
       const upgraded: DigitalMaterial = {
@@ -730,7 +894,10 @@ export default function App() {
     setErrorMessage(null);
     setIsGeneratingSlides(true);
     try {
-      const slides = await generateSlidesWithAI(selectedMaterial);
+      const slides = await generateSlidesWithAI(
+        selectedMaterial,
+        workspace.templateData
+      );
       updateMaterialInWorkspace({
         ...selectedMaterial,
         slides,
@@ -923,6 +1090,7 @@ export default function App() {
           const updated = await refineMaterialAndRegradeWithAI({
             material: mat,
             refinementPrompt: prompt.trim(),
+            templateData: workspace.templateData,
           });
           const upgraded: DigitalMaterial = {
             ...mat,
@@ -1007,15 +1175,26 @@ export default function App() {
     );
   }
 
+  const selectedCourse =
+    workspace.courses.find((c) => c.id === selectedCourseId) || null;
+
+  const handleStartLessonForSession = (session: CourseScheduleSession) => {
+    setSelectedSessionId(session.id);
+    setLessonTitle(session.title);
+    setCenterTab("workbench");
+    setRequestedTier({ tier: 3, nonce: Date.now() });
+    handleNotify(
+      `Đã chọn Buổi ${session.order} (Tuần ${session.week}). Hãy nạp giáo trình nguồn ở Tầng 3 và bấm Khởi chạy 6 AI Agents.`
+    );
+  };
+
   return (
     <div className="min-h-screen lg:h-screen flex flex-col bg-slate-50 text-slate-900 lg:overflow-hidden">
       <TopBar
         currentUser={currentUser}
-        workspaceMode={workspaceMode}
         isGeminiConnected={isGeminiConnected}
         activeModel={activeModel}
         availableModels={availableModels}
-        onChangeWorkspaceMode={setWorkspaceMode}
         onSignOut={handleSignOut}
         onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
         onSelectModel={(model) => {
@@ -1074,24 +1253,18 @@ export default function App() {
           </div>
         }
       >
-        {workspaceMode === "obe" ? (
-          <ObeStudioShell
-            currentUser={currentUser}
-            legacyWorkspace={workspace}
-            onChangeRole={handleChangeRole}
-            onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
-            onNotify={handleObeNotify}
-          />
-        ) : (
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
           <LeftResourcePanel
             ploData={workspace.ploData}
             templateData={workspace.templateData}
             courses={workspace.courses}
             selectedCourseId={selectedCourseId}
+            selectedSessionId={selectedSessionId}
             lessonTitle={lessonTitle}
             sourceText={sourceText}
             sourceFileName={sourceFileName}
+            lecturerNote={lecturerNote}
+            requestedTier={requestedTier}
             isDesigningTemplate={isDesigningTemplate}
             isAddingCourse={isAddingCourse}
             isPipelineRunning={isPipelineRunning}
@@ -1099,14 +1272,21 @@ export default function App() {
             onUploadTemplate={handleUploadTemplate}
             onDesignTemplateWithAI={handleDesignTemplateWithAI}
             onUpdateTemplateText={handleUpdateTemplateText}
+            onUpdateTemplateInstructions={handleUpdateTemplateInstructions}
             onAddCourse={handleAddCourse}
             onDeleteCourse={handleDeleteCourse}
-            onSelectCourseId={setSelectedCourseId}
+            onSelectCourseId={(id) => {
+              setSelectedCourseId(id);
+              setSelectedSessionId("");
+            }}
+            onSelectSessionId={setSelectedSessionId}
             onLessonTitleChange={setLessonTitle}
             onSourceChange={(text, fName) => {
               setSourceText(text);
               setSourceFileName(fName);
             }}
+            onLecturerNoteChange={setLecturerNote}
+            onOpenCenterTab={setCenterTab}
             onLaunchAgents={() => void handleLaunchAgents()}
             onNotifyError={(msg) => setErrorMessage(msg)}
           />
@@ -1114,6 +1294,12 @@ export default function App() {
           <div ref={centerWorkbenchRef} className="flex-1 min-w-0 flex flex-col">
             <CenterWorkbench
               isGeminiConnected={isGeminiConnected}
+              centerTab={centerTab}
+              ploData={workspace.ploData}
+              templateData={workspace.templateData}
+              selectedCourse={selectedCourse}
+              allMaterials={workspace.materials}
+              hasSourceText={Boolean(sourceText.trim())}
               agentSteps={agentSteps}
               isPipelineRunning={isPipelineRunning}
               selectedOutputs={selectedOutputs}
@@ -1129,6 +1315,18 @@ export default function App() {
               isRenderingMp4={isRenderingMp4}
               materialActionResult={materialActionResult}
               isRunningMaterialAction={isRunningMaterialAction}
+              onChangeCenterTab={setCenterTab}
+              onFocusLeftTier={(tier) =>
+                setRequestedTier({ tier, nonce: Date.now() })
+              }
+              onSaveTemplateData={handleSaveTemplateData}
+              onUpdateCourse={handleUpdateCourse}
+              onUpdatePloScale={handleUpdatePloScale}
+              onStartLessonForSession={handleStartLessonForSession}
+              onDownloadAssessmentXlsx={(mat, aud) =>
+                exportClassicAssessmentBankXlsx(mat, aud)
+              }
+              onNotify={handleNotify}
               onToggleOutputFormat={handleToggleOutputFormat}
               onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
               onUpdateGateMappings={(mappings) =>
@@ -1170,6 +1368,7 @@ export default function App() {
             isRenderingMp4={isRenderingMp4}
             onSelectMaterial={(id) => {
               setSelectedMaterialId(id);
+              setCenterTab("workbench");
               setPendingGate(null);
             }}
             onToggleCheckedMaterial={handleToggleCheckedMaterial}
@@ -1185,8 +1384,33 @@ export default function App() {
                 setSelectedMaterialId(null);
               }
             }}
-            onPreviewFormat={setActivePreviewTab}
-            onDownloadDocx={exportLessonToDocx}
+            onPreviewFormat={(tab) => {
+              setCenterTab("workbench");
+              setActivePreviewTab(tab);
+            }}
+            onDownloadDocx={(mat, aud) => exportLessonToDocx(mat, aud)}
+            onDownloadMatrixXlsx={
+              selectedCourse
+                ? () => exportClassicCourseMatrixXlsx(selectedCourse, workspace.ploData)
+                : undefined
+            }
+            onDownloadScheduleXlsx={
+              selectedCourse
+                ? () => exportClassicCourseScheduleXlsx(selectedCourse)
+                : undefined
+            }
+            onDownloadAssessmentXlsx={(mat) =>
+              exportClassicAssessmentBankXlsx(mat, "teacher")
+            }
+            onDownloadFullZip={(mat) =>
+              exportClassicFullPackageZip({
+                material: mat,
+                course:
+                  workspace.courses.find((c) => c.id === mat.courseId) ||
+                  selectedCourse,
+                ploData: workspace.ploData,
+              })
+            }
             onGenerateSlides={handleGenerateSlides}
             onDownloadPptx={async (mat) => {
               if (mat.slides && mat.slides.length > 0) {
@@ -1207,7 +1431,6 @@ export default function App() {
             }}
           />
         </div>
-        )}
       </Suspense>
 
       <ApiKeyModal

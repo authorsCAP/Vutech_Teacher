@@ -1,20 +1,28 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
+  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Download,
   FileText,
+  Grid3X3,
   Layers,
   Loader2,
+  PencilLine,
   Play,
   Plus,
   Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
+import { downloadBlankTemplateFormDocx } from "../obe/exporters";
+import { createDefaultReferenceTemplates } from "../obe/storage";
 import type {
+  CenterWorkspaceTab,
   CourseItem,
+  CoursePeriodBreakdown,
   PloMatrixData,
   VutechTemplateData,
 } from "../types/vutech";
@@ -38,9 +46,12 @@ interface LeftResourcePanelProps {
   templateData: VutechTemplateData | null;
   courses: CourseItem[];
   selectedCourseId: string;
+  selectedSessionId: string;
   lessonTitle: string;
   sourceText: string;
   sourceFileName?: string;
+  lecturerNote: string;
+  requestedTier?: { tier: 1 | 2 | 3; nonce: number } | null;
   isDesigningTemplate: boolean;
   isAddingCourse: boolean;
   isPipelineRunning: boolean;
@@ -48,18 +59,24 @@ interface LeftResourcePanelProps {
   onUploadTemplate: (content: string, fileName?: string) => void;
   onDesignTemplateWithAI: () => Promise<void>;
   onUpdateTemplateText: (content: string) => void;
+  onUpdateTemplateInstructions: (aiInstructions: string) => void;
   onAddCourse: (payload: {
+    id?: string;
     name: string;
     code: string;
     credits: number;
     faculty: string;
     syllabusText: string;
     syllabusFileName?: string;
+    periodBreakdown?: CoursePeriodBreakdown;
   }) => Promise<void>;
   onDeleteCourse: (courseId: string) => void;
   onSelectCourseId: (courseId: string) => void;
+  onSelectSessionId: (sessionId: string) => void;
   onLessonTitleChange: (val: string) => void;
   onSourceChange: (text: string, fileName?: string) => void;
+  onLecturerNoteChange: (val: string) => void;
+  onOpenCenterTab: (tab: CenterWorkspaceTab) => void;
   onLaunchAgents: () => void;
   onNotifyError: (message: string) => void;
 }
@@ -69,9 +86,12 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   templateData,
   courses,
   selectedCourseId,
+  selectedSessionId,
   lessonTitle,
   sourceText,
   sourceFileName,
+  lecturerNote,
+  requestedTier,
   isDesigningTemplate,
   isAddingCourse,
   isPipelineRunning,
@@ -79,25 +99,40 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   onUploadTemplate,
   onDesignTemplateWithAI,
   onUpdateTemplateText,
+  onUpdateTemplateInstructions,
   onAddCourse,
   onDeleteCourse,
   onSelectCourseId,
+  onSelectSessionId,
   onLessonTitleChange,
   onSourceChange,
+  onLecturerNoteChange,
+  onOpenCenterTab,
   onLaunchAgents,
   onNotifyError,
 }) => {
+  const defaultForms = useMemo(() => createDefaultReferenceTemplates("vutech"), []);
+  const m3Template = defaultForms.find((t) => t.kind === "program_m3");
+  const m4Template = defaultForms.find((t) => t.kind === "syllabus_m4");
+  const lpDefaultTemplate = defaultForms.find((t) => t.kind === "lesson_plan");
+
   const [openTier, setOpenTier] = useState<1 | 2 | 3>(1);
   const [ploDraft, setPloDraft] = useState(ploData?.rawText || "");
   const [ploFileDraft, setPloFileDraft] = useState<string | undefined>(ploData?.fileName);
   const [isSavingPlo, setIsSavingPlo] = useState(false);
   const [showTemplatePreview, setShowTemplatePreview] = useState(false);
+  const [showAiGuidanceBox, setShowAiGuidanceBox] = useState(false);
 
   const [showCourseForm, setShowCourseForm] = useState(false);
+  const [editingCourseId, setEditingCourseId] = useState<string | undefined>(undefined);
   const [courseName, setCourseName] = useState("");
   const [courseCode, setCourseCode] = useState("");
   const [courseCredits, setCourseCredits] = useState(3);
   const [courseFaculty, setCourseFaculty] = useState(VUTECH_FACULTIES[0]);
+  const [periodTheory, setPeriodTheory] = useState(30);
+  const [periodPractice, setPeriodPractice] = useState(15);
+  const [periodDiscussion, setPeriodDiscussion] = useState(0);
+  const [periodSelfStudy, setPeriodSelfStudy] = useState(90);
   const [syllabusText, setSyllabusText] = useState("");
   const [syllabusFileName, setSyllabusFileName] = useState<string | undefined>();
 
@@ -109,6 +144,12 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   const sourceFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (requestedTier) {
+      setOpenTier(requestedTier.tier);
+    }
+  }, [requestedTier]);
+
+  useEffect(() => {
     if (ploData?.rawText && !ploDraft) {
       setPloDraft(ploData.rawText);
     }
@@ -118,6 +159,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   }, [ploData, ploDraft, ploFileDraft]);
 
   const selectedCourse = courses.find((c) => c.id === selectedCourseId) || null;
+  const courseSessions = selectedCourse?.schedule || [];
 
   const handleFileRead = async (
     file: File,
@@ -163,29 +205,55 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
     e.preventDefault();
     if (!courseName.trim() || !courseCode.trim() || !syllabusText.trim()) {
       onNotifyError(
-        "Thầy/Cô vui lòng nhập Tên môn, Mã môn và tải/dán Đề cương chi tiết môn học."
+        "Thầy/Cô vui lòng nhập Tên môn, Mã môn và tải/dán Đề cương chi tiết (Mẫu 4)."
       );
       return;
     }
     try {
       await onAddCourse({
+        id: editingCourseId,
         name: courseName.trim(),
         code: courseCode.trim().toUpperCase(),
         credits: Math.max(1, Number(courseCredits) || 2),
         faculty: courseFaculty,
         syllabusText: syllabusText.trim(),
         syllabusFileName,
+        periodBreakdown: {
+          theory: Math.max(0, Number(periodTheory) || 0),
+          practice: Math.max(0, Number(periodPractice) || 0),
+          discussion: Math.max(0, Number(periodDiscussion) || 0),
+          selfStudy: Math.max(0, Number(periodSelfStudy) || 0),
+        },
       });
+      setEditingCourseId(undefined);
       setCourseName("");
       setCourseCode("");
       setCourseCredits(3);
+      setPeriodTheory(30);
+      setPeriodPractice(15);
+      setPeriodDiscussion(0);
+      setPeriodSelfStudy(90);
       setSyllabusText("");
       setSyllabusFileName(undefined);
       setShowCourseForm(false);
-      setOpenTier(3);
     } catch {
       // Error surfaced cleanly by parent handler
     }
+  };
+
+  const handleStartEditCourse = (c: CourseItem) => {
+    setEditingCourseId(c.id);
+    setCourseCode(c.code);
+    setCourseName(c.name);
+    setCourseCredits(c.credits);
+    setCourseFaculty(c.faculty || VUTECH_FACULTIES[0]);
+    setPeriodTheory(c.periodBreakdown?.theory ?? 30);
+    setPeriodPractice(c.periodBreakdown?.practice ?? 15);
+    setPeriodDiscussion(c.periodBreakdown?.discussion ?? 0);
+    setPeriodSelfStudy(c.periodBreakdown?.selfStudy ?? 90);
+    setSyllabusText(c.syllabusText);
+    setSyllabusFileName(c.syllabusFileName);
+    setShowCourseForm(true);
   };
 
   return (
@@ -229,34 +297,58 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
 
         {openTier === 1 && (
           <div className="px-4 pb-4 space-y-4">
-            {/* 1A: PLO */}
+            {/* 1A: PLO - Mẫu 3 */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-800">
-                  1. Chương trình đào tạo (PLO)
+                  1. Chương trình đào tạo – Mẫu 3 (PLO)
                 </span>
                 {ploData && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 bg-emerald-100 border border-emerald-200 rounded">
                     <CheckCircle2 className="w-3 h-3" />
-                    <span>[Đã lưu chuẩn PLO]</span>
+                    <span>{ploData.ploItems.length} PLO</span>
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => ploFileRef.current?.click()}
                   disabled={readingFileTarget === "plo"}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors"
                 >
                   {readingFileTarget === "plo" ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3 h-3 animate-spin" />
                   ) : (
-                    <Upload className="w-3.5 h-3.5" />
+                    <Upload className="w-3 h-3" />
                   )}
-                  <span>Tải file (.pdf, .docx, .txt)</span>
+                  <span>Tải file</span>
                 </button>
+                {m3Template && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void downloadBlankTemplateFormDocx(m3Template)}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md"
+                      title="Tải biểu mẫu trắng Mẫu 3 (.docx) kèm bảng hướng dẫn điền"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Form Mẫu 3</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPloDraft(m3Template.content);
+                        setPloFileDraft("Mau3_CTDT_Chuan.txt");
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md"
+                      title="Chèn sẵn khung Mẫu 3 vào ô nhập để điền nhanh"
+                    >
+                      <span>Chèn khung</span>
+                    </button>
+                  </>
+                )}
                 <input
                   ref={ploFileRef}
                   type="file"
@@ -268,25 +360,25 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                     e.target.value = "";
                   }}
                 />
-                {ploFileDraft && (
-                  <span className="text-[11px] text-slate-500 truncate">
-                    {ploFileDraft}
-                  </span>
-                )}
               </div>
+              {ploFileDraft && (
+                <div className="text-[11px] text-slate-500 truncate">
+                  Tệp: {ploFileDraft}
+                </div>
+              )}
 
               <textarea
                 rows={4}
                 value={ploDraft}
                 onChange={(e) => setPloDraft(e.target.value)}
-                placeholder="Dán Danh mục Chuẩn đầu ra PLO và Ma trận đóng góp học phần tại đây..."
+                placeholder="Tải Mẫu 3 hoặc dán Danh mục Chuẩn đầu ra PLO (PLO1, PLO2...) tại đây..."
                 className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
               />
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-500 tabular-nums">
                   {ploData
-                    ? `${ploData.ploItems.length} PLO đã trích xuất`
+                    ? `${ploData.ploItems.length} PLO · Thang ${ploData.mappingScale || "IRM"}`
                     : "Chưa lưu chuẩn PLO"}
                 </span>
                 <button
@@ -301,25 +393,34 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               </div>
             </div>
 
-            {/* 1B: Mẫu bài giảng VUTECH */}
+            {/* 1B: Mẫu bài giảng VUTECH & Mô tả chi tiết cho AI */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-800">
-                  2. Mẫu bài giảng chuẩn VUTECH
+                  2. Mẫu bài giảng & Quy tắc AI
                 </span>
                 {templateData && (
                   <span className="text-[11px] font-medium text-emerald-700">
-                    {templateData.source === "ai" ? "AI chuẩn hóa" : "Đã tải mẫu"}
+                    {templateData.source === "ai" ? "AI chuẩn hóa" : "Đã cấu hình"}
                   </span>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => onOpenCenterTab("templates")}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-bold text-purple-950 bg-purple-100 hover:bg-purple-200 border border-purple-300 rounded-md transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-purple-700" />
+                <span>Mở Bộ 9 Biểu mẫu & Mô tả chi tiết cho AI</span>
+              </button>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => templateFileRef.current?.click()}
                   disabled={readingFileTarget === "template" || isDesigningTemplate}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors"
                 >
                   {readingFileTarget === "template" ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -346,7 +447,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                     void onDesignTemplateWithAI().then(() => setShowTemplatePreview(true));
                   }}
                   disabled={isDesigningTemplate}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-md transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-md transition-colors"
                 >
                   {isDesigningTemplate ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -354,11 +455,40 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                     <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                   )}
                   <span>
-                    {isDesigningTemplate
-                      ? "Đang thiết kế..."
-                      : "AI tự thiết kế mẫu chuẩn VUTECH"}
+                    {isDesigningTemplate ? "Đang thiết kế..." : "AI tạo mẫu VUTECH"}
                   </span>
                 </button>
+              </div>
+
+              <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => setShowAiGuidanceBox(!showAiGuidanceBox)}
+                  className="text-[11px] font-semibold text-purple-800 hover:underline flex items-center gap-1"
+                >
+                  <span>
+                    {showAiGuidanceBox
+                      ? "Thu gọn Mô tả chi tiết cho AI"
+                      : `Chỉnh nhanh Mô tả cho AI (${
+                          templateData?.aiInstructions?.trim()
+                            ? "Đã có quy tắc"
+                            : "Dùng mặc định"
+                        })`}
+                  </span>
+                </button>
+                {showAiGuidanceBox && (
+                  <textarea
+                    rows={4}
+                    value={
+                      templateData?.aiInstructions ??
+                      lpDefaultTemplate?.aiInstructions ??
+                      ""
+                    }
+                    onChange={(e) => onUpdateTemplateInstructions(e.target.value)}
+                    placeholder="Nhập mô tả chi tiết, bố cục bắt buộc, văn phong hoặc quy định riêng của Khoa để 6 AI Agents hiểu và làm theo..."
+                    className="w-full p-2 text-xs bg-white border border-purple-300 rounded-md text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                )}
               </div>
 
               {templateData && (
@@ -366,15 +496,15 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowTemplatePreview(!showTemplatePreview)}
-                    className="text-xs font-medium text-[#1E3A8A] hover:underline"
+                    className="text-[11px] font-medium text-[#1E3A8A] hover:underline"
                   >
                     {showTemplatePreview
-                      ? "Thu gọn xem mẫu bài giảng VUTECH"
-                      : "Xem / chỉnh sửa mẫu bài giảng VUTECH"}
+                      ? "Thu gọn khung mẫu bài giảng"
+                      : "Xem / sửa nhanh khung mẫu bài giảng"}
                   </button>
                   {showTemplatePreview && (
                     <textarea
-                      rows={6}
+                      rows={5}
                       value={templateData.content}
                       onChange={(e) => onUpdateTemplateText(e.target.value)}
                       className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
@@ -396,10 +526,10 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         >
           <div className="min-w-0">
             <div className="text-xs font-bold text-[#1E3A8A]">
-              Tầng 2: Quản lý Học phần giảng dạy
+              Tầng 2: Học phần – Mẫu 4, Ma trận & Lịch giảng
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
-              Nạp Đề cương chi tiết 1 lần cho mỗi môn dạy
+              Nạp Đề cương Mẫu 4 (CLO), lập Ma trận PLO–CLO & Lịch trình
             </div>
           </div>
           {openTier === 2 ? (
@@ -417,11 +547,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => setShowCourseForm(!showCourseForm)}
+                onClick={() => {
+                  setEditingCourseId(undefined);
+                  setShowCourseForm(!showCourseForm);
+                }}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-md transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>+ Thêm môn học mới</span>
+                <span>+ Thêm môn (Mẫu 4)</span>
               </button>
             </div>
 
@@ -430,6 +563,11 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 onSubmit={(e) => void handleCreateCourseSubmit(e)}
                 className="p-3 bg-blue-50/70 border border-blue-200 rounded-lg space-y-2.5"
               >
+                <div className="text-[11px] font-bold text-[#1E3A8A]">
+                  {editingCourseId
+                    ? "Cập nhật Học phần & Đề cương Mẫu 4"
+                    : "Thêm Học phần mới theo Đề cương Mẫu 4"}
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-700 mb-1">
@@ -488,24 +626,92 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                   </select>
                 </div>
 
+                {/* Phân bổ số tiết theo Mẫu 4 */}
+                <div className="grid grid-cols-4 gap-1.5">
+                  <label className="text-[10px] font-medium text-slate-700">
+                    LT (tiết)
+                    <input
+                      type="number"
+                      min={0}
+                      value={periodTheory}
+                      onChange={(e) => setPeriodTheory(Number(e.target.value))}
+                      className="w-full mt-0.5 px-1.5 py-1 text-xs bg-white border border-slate-300 rounded tabular-nums"
+                    />
+                  </label>
+                  <label className="text-[10px] font-medium text-slate-700">
+                    TH (tiết)
+                    <input
+                      type="number"
+                      min={0}
+                      value={periodPractice}
+                      onChange={(e) => setPeriodPractice(Number(e.target.value))}
+                      className="w-full mt-0.5 px-1.5 py-1 text-xs bg-white border border-slate-300 rounded tabular-nums"
+                    />
+                  </label>
+                  <label className="text-[10px] font-medium text-slate-700">
+                    TL (tiết)
+                    <input
+                      type="number"
+                      min={0}
+                      value={periodDiscussion}
+                      onChange={(e) => setPeriodDiscussion(Number(e.target.value))}
+                      className="w-full mt-0.5 px-1.5 py-1 text-xs bg-white border border-slate-300 rounded tabular-nums"
+                    />
+                  </label>
+                  <label className="text-[10px] font-medium text-slate-700">
+                    Tự học
+                    <input
+                      type="number"
+                      min={0}
+                      value={periodSelfStudy}
+                      onChange={(e) => setPeriodSelfStudy(Number(e.target.value))}
+                      className="w-full mt-0.5 px-1.5 py-1 text-xs bg-white border border-slate-300 rounded tabular-nums"
+                    />
+                  </label>
+                </div>
+
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <label className="text-[11px] font-medium text-slate-700">
-                      Đề cương chi tiết môn học *
+                      Đề cương chi tiết – Mẫu 4 *
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => syllabusFileRef.current?.click()}
-                      disabled={readingFileTarget === "syllabus"}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1E3A8A] bg-white border border-blue-200 hover:bg-blue-50 rounded"
-                    >
-                      {readingFileTarget === "syllabus" ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Upload className="w-3 h-3" />
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => syllabusFileRef.current?.click()}
+                        disabled={readingFileTarget === "syllabus"}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium text-[#1E3A8A] bg-white border border-blue-200 hover:bg-blue-50 rounded"
+                      >
+                        {readingFileTarget === "syllabus" ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Upload className="w-3 h-3" />
+                        )}
+                        <span>Tải file</span>
+                      </button>
+                      {m4Template && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void downloadBlankTemplateFormDocx(m4Template)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-[#1E3A8A] bg-white border border-blue-200 hover:bg-blue-50 rounded"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Form Mẫu 4</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSyllabusText(m4Template.content);
+                              setSyllabusFileName("Mau4_DeCuong_Chuan.txt");
+                            }}
+                            className="px-2 py-0.5 text-[10px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded"
+                          >
+                            Chèn khung
+                          </button>
+                        </>
                       )}
-                      <span>Tải đề cương (.pdf, .docx, .txt)</span>
-                    </button>
+                    </div>
                     <input
                       ref={syllabusFileRef}
                       type="file"
@@ -527,7 +733,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                     rows={4}
                     value={syllabusText}
                     onChange={(e) => setSyllabusText(e.target.value)}
-                    placeholder="Dán nội dung Đề cương chi tiết (gồm các CLO và Danh mục chương/bài) để AI tự trích xuất..."
+                    placeholder="Tải Mẫu 4 hoặc dán Đề cương chi tiết (CLO, phân bổ tiết, chương/bài) để trích xuất..."
                     className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                   />
                 </div>
@@ -535,7 +741,10 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 <div className="flex items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setShowCourseForm(false)}
+                    onClick={() => {
+                      setShowCourseForm(false);
+                      setEditingCourseId(undefined);
+                    }}
                     className="px-3 py-1.5 text-xs text-slate-600 hover:text-slate-900"
                   >
                     Hủy
@@ -548,8 +757,10 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                     {isAddingCourse && <Loader2 className="w-3 h-3 animate-spin" />}
                     <span>
                       {isAddingCourse
-                        ? "AI đang trích xuất CLO..."
-                        : "Lưu & Trích xuất CLO"}
+                        ? "Đang trích xuất CLO..."
+                        : editingCourseId
+                          ? "Cập nhật Học phần"
+                          : "Lưu & Trích xuất CLO"}
                     </span>
                   </button>
                 </div>
@@ -558,16 +769,18 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
 
             {courses.length === 0 ? (
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-500">
-                Chưa có học phần nào. Thầy/Cô bấm <strong>+ Thêm môn học mới</strong> để nạp đề cương chi tiết.
+                Chưa có học phần nào. Thầy/Cô bấm <strong>+ Thêm môn (Mẫu 4)</strong> để nạp đề cương chi tiết.
               </div>
             ) : (
               <div className="space-y-2">
                 {courses.map((c) => {
                   const isSelected = c.id === selectedCourseId;
+                  const matrixCount = c.ploCloMatrix?.length || 0;
+                  const scheduleCount = c.schedule?.length || 0;
                   return (
                     <div
                       key={c.id}
-                      className={`p-2.5 rounded-lg border transition-colors ${
+                      className={`p-2.5 rounded-lg border transition-colors space-y-2 ${
                         isSelected
                           ? "bg-blue-50/70 border-[#1E3A8A]"
                           : "bg-white border-slate-200 hover:border-slate-300"
@@ -576,30 +789,66 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => {
-                            onSelectCourseId(c.id);
-                            setOpenTier(3);
-                          }}
+                          onClick={() => onSelectCourseId(c.id)}
                           className="text-left min-w-0 flex-1"
                         >
                           <div className="text-xs font-bold text-[#1E3A8A] truncate">
                             {c.code} · {c.name}
                           </div>
                           <div className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
-                            {c.credits} TC · {c.clos.length} CLO · {c.chapters.length} bài/chương
+                            {c.credits} TC · {c.clos.length} CLO · {c.chapters.length} chương
+                            {c.periodBreakdown
+                              ? ` · ${c.periodBreakdown.theory}LT/${c.periodBreakdown.practice}TH`
+                              : ""}
                           </div>
                           <div className="text-[11px] text-slate-500 truncate">
                             {c.faculty}
                           </div>
                         </button>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditCourse(c)}
+                            title="Sửa đề cương Mẫu 4"
+                            className="p-1 text-slate-400 hover:text-[#1E3A8A] rounded transition-colors"
+                          >
+                            <PencilLine className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteCourse(c.id)}
+                            title="Xóa môn học"
+                            aria-label={`Xóa môn ${c.name}`}
+                            className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Nút mở nhanh Ma trận PLO-CLO & Lịch giảng dạy ngay trên thẻ học phần */}
+                      <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-200/70">
                         <button
                           type="button"
-                          onClick={() => onDeleteCourse(c.id)}
-                          title="Xóa môn học"
-                          aria-label={`Xóa môn ${c.name}`}
-                          className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors shrink-0"
+                          onClick={() => {
+                            onSelectCourseId(c.id);
+                            onOpenCenterTab("matrix");
+                          }}
+                          className="inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 rounded-md"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Grid3X3 className="w-3 h-3 text-[#1E3A8A]" />
+                          <span>Ma trận ({matrixCount})</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectCourseId(c.id);
+                            onOpenCenterTab("schedule");
+                          }}
+                          className="inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 rounded-md"
+                        >
+                          <Calendar className="w-3 h-3 text-[#1E3A8A]" />
+                          <span>Lịch ({scheduleCount})</span>
                         </button>
                       </div>
                     </div>
@@ -656,6 +905,44 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 ))}
               </select>
             </div>
+
+            {selectedCourse && courseSessions.length > 0 && (
+              <div>
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <label
+                    htmlFor="tier3-session-select"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Chọn Buổi từ Lịch giảng dạy
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => onOpenCenterTab("schedule")}
+                    className="text-[11px] font-semibold text-[#1E3A8A] hover:underline"
+                  >
+                    Sửa lịch
+                  </button>
+                </div>
+                <select
+                  id="tier3-session-select"
+                  value={selectedSessionId}
+                  onChange={(e) => {
+                    const sid = e.target.value;
+                    onSelectSessionId(sid);
+                    const found = courseSessions.find((s) => s.id === sid);
+                    if (found) onLessonTitleChange(found.title);
+                  }}
+                  className="w-full px-2.5 py-2 text-xs bg-blue-50/60 border border-blue-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                >
+                  <option value="">-- Không gắn buổi lịch cụ thể --</option>
+                  {courseSessions.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      T{s.week}·B{s.order} — {s.title} ({s.cloCodes.join(", ") || "CLO"})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {selectedCourse && selectedCourse.chapters.length > 0 && (
               <div>
@@ -738,11 +1025,28 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 </div>
               )}
               <textarea
-                rows={5}
+                rows={4}
                 value={sourceText}
                 onChange={(e) => onSourceChange(e.target.value, sourceFileName)}
                 placeholder="Tải lên file giáo trình, chương sách, slide cũ hoặc dán nội dung bài giảng gốc vào đây..."
                 className="w-full p-2.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="tier3-lecturer-note"
+                className="block text-xs font-medium text-slate-700 mb-1"
+              >
+                Yêu cầu riêng cho buổi học này (tùy chọn)
+              </label>
+              <input
+                id="tier3-lecturer-note"
+                type="text"
+                value={lecturerNote}
+                onChange={(e) => onLecturerNoteChange(e.target.value)}
+                placeholder="VD: Bổ sung ví dụ thực hành công nghiệp, giữ đúng 150 phút..."
+                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
               />
             </div>
 

@@ -1,6 +1,9 @@
 import type {
   CourseClo,
   CourseItem,
+  CoursePeriodBreakdown,
+  CoursePloCloCell,
+  CourseScheduleSession,
   DigitalMaterial,
   GrounderExtract,
   LessonAssessments,
@@ -12,6 +15,7 @@ import type {
   PloMatrixData,
   RubricReport,
   SlideItem,
+  TemplateSectionGuidance,
   VideoSceneItem,
   VutechTemplateData,
 } from "../types/vutech";
@@ -822,6 +826,47 @@ export async function runPersonalGeminiJson<T>({
 const VUTECH_SYSTEM_PROMPT =
   "Bạn là Hệ thống Trợ lý Sư phạm AI của Trường Đại học Công nghệ Kỹ thuật Vinh (VUTECH - vutech.edu.vn). Giao tiếp 100% bằng Tiếng Việt chuẩn mực học thuật đại học, xưng hô 'Trợ lý VUTECH' và 'Thầy/Cô'. Không sử dụng thuật ngữ lập trình phức tạp.";
 
+export function formatClassicTemplateGuidanceForAi(
+  templateData?: VutechTemplateData | null,
+  customKind?: string
+): string {
+  if (!templateData) return "";
+  const override = customKind ? templateData.customTemplates?.[customKind] : undefined;
+  const content = (override?.content || templateData.content || "").trim();
+  const aiInstructions = (
+    override?.aiInstructions ??
+    templateData.aiInstructions ??
+    ""
+  ).trim();
+  const sectionRules: TemplateSectionGuidance[] =
+    override?.sectionRules ?? templateData.sectionRules ?? [];
+
+  if (!content && !aiInstructions && sectionRules.length === 0) return "";
+
+  const lines: string[] = [
+    `=== BIỂU MẪU & MÔ TẢ CHI TIẾT BẮT BUỘC ĐỂ AI LÀM THEO${
+      customKind ? ` (${customKind.toUpperCase()})` : ""
+    } ===`,
+  ];
+  if (aiInstructions) {
+    lines.push(`- QUY TẮC TỔNG QUÁT TỪ GIẢNG VIÊN:\n${aiInstructions}`);
+  }
+  if (sectionRules.length > 0) {
+    lines.push("- ĐẶC TẢ CHI TIẾT TỪNG MỤC TRONG FORM:");
+    sectionRules.forEach((rule, idx) => {
+      lines.push(
+        `  ${idx + 1}. ${rule.title}: ${rule.requirement}${
+          rule.example ? ` (Ví dụ tham khảo: ${rule.example})` : ""
+        }`
+      );
+    });
+  }
+  if (content) {
+    lines.push(`- KHUÔN MẪU CẤU TRÚC THAM CHIẾU:\n${content.slice(0, 3200)}`);
+  }
+  return lines.join("\n");
+}
+
 export async function parsePloItemsWithAI(rawText: string): Promise<PloItem[]> {
   const parsed = await runGeminiJsonPrompt<PloItem[]>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
@@ -861,30 +906,169 @@ export async function extractCourseSyllabusWithAI({
   courseName: string;
   courseCode: string;
   syllabusText: string;
-}): Promise<{ clos: CourseClo[]; chapters: string[] }> {
+}): Promise<{
+  clos: CourseClo[];
+  chapters: string[];
+  periodBreakdown?: CoursePeriodBreakdown;
+}> {
   const parsed = await runGeminiJsonPrompt<{
     clos?: CourseClo[];
     chapters?: string[];
+    periodBreakdown?: Partial<CoursePeriodBreakdown>;
   }>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Hãy phân tích Đề cương chi tiết học phần "${courseCode} - ${courseName}" và trích xuất:
-1. Danh sách Chuẩn đầu ra học phần (CLO) kèm mức độ nhận thức Bloom.
+    prompt: `Hãy phân tích Đề cương chi tiết học phần (Mẫu 4) "${courseCode} - ${courseName}" và trích xuất:
+1. Danh sách Chuẩn đầu ra học phần (CLO) kèm mức độ nhận thức Bloom (giữ nguyên văn mô tả CLO).
 2. Danh mục các Chương / Bài học chính trong đề cương.
+3. Phân bổ số tiết (Lý thuyết, Thực hành, Thảo luận, Tự học) nếu có ghi trong đề cương (không có thì để 0).
 
 Trả về duy nhất JSON hợp lệ (không bọc markdown):
 {
   "clos": [{"code": "CLO1", "description": "...", "bloomLevel": "Vận dụng"}],
-  "chapters": ["Chương 1: ...", "Bài 2: ..."]
+  "chapters": ["Chương 1: ...", "Bài 2: ..."],
+  "periodBreakdown": {"theory": 30, "practice": 15, "discussion": 0, "selfStudy": 90}
 }
 
-NỘI DUNG ĐỀ CƯƠNG:
+NỘI DUNG ĐỀ CƯƠNG (MẪU 4):
 ${syllabusText.slice(0, 22000)}`,
   });
+
+  const pb = parsed.periodBreakdown;
+  const periodBreakdown: CoursePeriodBreakdown | undefined = pb
+    ? {
+        theory: Math.max(0, Number(pb.theory) || 0),
+        practice: Math.max(0, Number(pb.practice) || 0),
+        discussion: Math.max(0, Number(pb.discussion) || 0),
+        selfStudy: Math.max(0, Number(pb.selfStudy) || 0),
+      }
+    : undefined;
 
   return {
     clos: Array.isArray(parsed.clos) ? parsed.clos : [],
     chapters: Array.isArray(parsed.chapters) ? parsed.chapters : [],
+    periodBreakdown,
   };
+}
+
+export async function suggestCoursePloCloMatrixWithAI({
+  ploItems,
+  course,
+  mappingScale = "IRM",
+}: {
+  ploItems: PloItem[];
+  course: CourseItem;
+  mappingScale?: "IRM" | "0-3";
+}): Promise<CoursePloCloCell[]> {
+  const allowed = mappingScale === "IRM" ? ["I", "R", "M"] : ["1", "2", "3"];
+  const validClos = new Set(course.clos.map((c) => c.code.toUpperCase()));
+  const validPlos = new Set(ploItems.map((p) => p.code.toUpperCase()));
+
+  const parsed = await runGeminiJsonPrompt<{
+    cells?: Array<{
+      cloCode?: string;
+      ploCode?: string;
+      level?: string;
+      note?: string;
+      evidence?: string;
+    }>;
+  }>({
+    systemInstruction: VUTECH_SYSTEM_PROMPT,
+    prompt: `Hãy đề xuất Ma trận liên kết PLO – CLO cho học phần "${course.code} - ${course.name}" theo thang mức "${mappingScale}" (chỉ dùng: ${allowed.join(", ")}).
+- Danh sách PLO (Mẫu 3): ${JSON.stringify(ploItems)}
+- Danh sách CLO (Mẫu 4): ${JSON.stringify(course.clos)}
+
+Trả về JSON thuần:
+{
+  "cells": [
+    {"cloCode": "CLO1", "ploCode": "PLO1", "level": "${allowed[0]}", "note": "Lý do đóng góp", "evidence": "Minh chứng dự kiến"}
+  ]
+}`,
+  });
+
+  return (Array.isArray(parsed.cells) ? parsed.cells : [])
+    .map((c) => ({
+      cloCode: String(c.cloCode || "").trim().toUpperCase(),
+      ploCode: String(c.ploCode || "").trim().toUpperCase(),
+      level: String(c.level || "").trim().toUpperCase(),
+      note: String(c.note || "").trim(),
+      evidence: String(c.evidence || "").trim(),
+      origin: "ai_suggested" as const,
+      approved: false,
+    }))
+    .filter(
+      (c) =>
+        validClos.has(c.cloCode) &&
+        validPlos.has(c.ploCode) &&
+        allowed.includes(c.level)
+    );
+}
+
+export async function suggestCourseScheduleWithAI({
+  course,
+  totalWeeks = 10,
+  minutesPerPeriod = 50,
+  templateData,
+}: {
+  course: CourseItem;
+  totalWeeks?: number;
+  minutesPerPeriod?: number;
+  templateData?: VutechTemplateData | null;
+}): Promise<CourseScheduleSession[]> {
+  const pb = course.periodBreakdown || {
+    theory: course.credits * 10,
+    practice: course.credits * 5,
+    discussion: 0,
+    selfStudy: 0,
+  };
+  const validCloCodes = new Set(course.clos.map((c) => c.code.toUpperCase()));
+  const guidance = formatClassicTemplateGuidanceForAi(templateData, "schedule");
+
+  const parsed = await runGeminiJsonPrompt<{
+    sessions?: Array<Record<string, unknown>>;
+  }>({
+    systemInstruction: VUTECH_SYSTEM_PROMPT,
+    prompt: `Hãy lập Lịch trình giảng dạy cho học phần "${course.code} - ${course.name}" (${course.credits} TC).
+RÀNG BUỘC BẮT BUỘC:
+- Tổng tiết của tất cả các buổi PHẢI KHỚP phân bổ Mẫu 4: Lý thuyết=${pb.theory}, Thực hành=${pb.practice}, Thảo luận=${pb.discussion} (${minutesPerPeriod} phút/tiết, tối đa ${totalWeeks} tuần).
+- Các chương/bài từ Mẫu 4: ${JSON.stringify(course.chapters)}
+- Danh sách CLO: ${JSON.stringify(course.clos)}
+${guidance}
+
+Trả về JSON thuần:
+{
+  "sessions": [
+    {
+      "week": 1,
+      "order": 1,
+      "title": "Buổi 1: ...",
+      "chapterRef": "Chương 1",
+      "theory": 3,
+      "practice": 0,
+      "discussion": 0,
+      "cloCodes": ["CLO1"],
+      "teachingMethods": "Thuyết giảng + thảo luận",
+      "assessmentNotes": "Câu hỏi ngắn đầu/cuối buổi"
+    }
+  ]
+}`,
+  });
+
+  const now = Date.now();
+  return (Array.isArray(parsed.sessions) ? parsed.sessions : []).map((s, idx) => ({
+    id: `sch_${now}_${idx + 1}`,
+    week: Math.max(1, Number(s.week) || idx + 1),
+    order: Math.max(1, Number(s.order) || idx + 1),
+    title: String(s.title || `Buổi ${idx + 1}`).trim(),
+    chapterRef: String(s.chapterRef || "").trim(),
+    theory: Math.max(0, Number(s.theory) || 0),
+    practice: Math.max(0, Number(s.practice) || 0),
+    discussion: Math.max(0, Number(s.discussion) || 0),
+    cloCodes: (Array.isArray(s.cloCodes) ? s.cloCodes : [])
+      .map((c) => String(c).trim().toUpperCase())
+      .filter((c) => validCloCodes.size === 0 || validCloCodes.has(c)),
+    teachingMethods: String(s.teachingMethods || "Thuyết giảng tương tác").trim(),
+    assessmentNotes: String(s.assessmentNotes || "").trim(),
+  }));
 }
 
 export async function runAgent1Orchestrator({
@@ -893,20 +1077,26 @@ export async function runAgent1Orchestrator({
   course,
   lessonTitle,
   sourceText,
+  sessionRef,
 }: {
   ploData: PloMatrixData;
   templateData: VutechTemplateData;
   course: CourseItem;
   lessonTitle: string;
   sourceText: string;
+  sessionRef?: PendingPipelineGate["sessionRef"];
 }): Promise<string> {
+  const matrixCount = course.ploCloMatrix?.length || 0;
+  const rulesCount = templateData.sectionRules?.length || 0;
   return runGeminiPrompt({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Vai trò: Agent 1 - Orchestrator (Kiểm tra và đồng bộ dữ liệu 3 tầng trước khi soạn bài giảng VUTECH).
+    prompt: `Vai trò: Agent 1 - Orchestrator (Kiểm tra và đồng bộ dữ liệu theo kiến trúc OBE VUTECH trước khi soạn bài giảng).
 Hãy kiểm tra nhanh sự đầy đủ và tính nhất quán giữa:
-- Tầng 1: ${ploData.ploItems.length} PLO đã nạp; Mẫu bài giảng VUTECH (${templateData.source === "ai" ? "AI thiết kế" : "Mẫu tải lên"}).
-- Tầng 2: Học phần ${course.code} - ${course.name} (${course.credits} TC, ${course.faculty}), ${course.clos.length} CLO.
-- Tầng 3: Bài học "${lessonTitle}", độ dài tài liệu nguồn ${sourceText.length} ký tự.
+- Mẫu 3 (CTĐT/PLO): ${ploData.ploItems.length} PLO đã nạp (thang ${ploData.mappingScale || "IRM"}).
+- Mẫu 4 (Đề cương học phần): ${course.code} - ${course.name} (${course.credits} TC, ${course.faculty}), ${course.clos.length} CLO.
+- Ma trận PLO–CLO học phần: ${matrixCount > 0 ? `đã lập ${matrixCount} ô liên kết` : "chưa lập riêng (Agent 2 sẽ đề xuất)"}.
+- Mẫu bài giảng & Quy tắc AI: ${templateData.source === "ai" ? "AI thiết kế" : "Mẫu chuẩn hóa"}${templateData.aiInstructions?.trim() ? `, có mô tả quy tắc chi tiết cho AI (${rulesCount} đặc tả mục)` : ""}.
+- Buổi học / Bài giảng: "${lessonTitle}"${sessionRef ? ` (Tuần ${sessionRef.week} · Buổi ${sessionRef.order} · ${sessionRef.durationMinutes} phút)` : ""}, độ dài giáo trình nguồn ${sourceText.length} ký tự.
 
 Viết 2-3 câu tóm tắt kiểm định sẵn sàng bằng Tiếng Việt (xưng hô "Trợ lý VUTECH – Thầy/Cô").`,
   });
@@ -917,20 +1107,38 @@ export async function runAgent2ObeMapper({
   course,
   lessonTitle,
   sourceText,
+  sessionRef,
+  targetCloCodes,
 }: {
   ploData: PloMatrixData;
   course: CourseItem;
   lessonTitle: string;
   sourceText: string;
+  sessionRef?: PendingPipelineGate["sessionRef"];
+  targetCloCodes?: string[];
 }): Promise<{ mappings: PloCloMappingRow[]; pacing: PacingSegment[] }> {
+  const confirmedMatrix =
+    course.ploCloMatrix && course.ploCloMatrix.length > 0
+      ? `\nMa trận liên kết PLO–CLO ĐÃ LẬP của học phần (ƯU TIÊN TUÂN THỦ CHÍNH XÁC các mức ${ploData.mappingScale || "IRM"} này):\n${JSON.stringify(
+          course.ploCloMatrix
+        )}`
+      : "";
+  const sessionContext = sessionRef
+    ? `\nBuổi học từ Lịch giảng dạy: Tuần ${sessionRef.week} · Buổi ${sessionRef.order} · Tổng thời lượng bắt buộc = ${sessionRef.durationMinutes} phút${
+        targetCloCodes && targetCloCodes.length > 0
+          ? ` · CLO mục tiêu buổi này: ${targetCloCodes.join(", ")}`
+          : ""
+      }. Tổng thời lượng các nhịp pacing PHẢI cộng đúng ${sessionRef.durationMinutes} phút.`
+    : "";
+
   const parsed = await runGeminiJsonPrompt<{
     mappings?: PloCloMappingRow[];
     pacing?: PacingSegment[];
   }>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
     prompt: `Vai trò: Agent 2 - OBE Mapper (Ánh xạ PLO – CLO – Bloom & Chia nhịp nhận thức 15–20 phút trên lớp / 3–7 phút video vi mô).
-Dữ liệu PLO: ${JSON.stringify(ploData.ploItems)}
-Dữ liệu CLO học phần ${course.code}: ${JSON.stringify(course.clos)}
+Dữ liệu PLO (Mẫu 3): ${JSON.stringify(ploData.ploItems)}
+Dữ liệu CLO học phần ${course.code} (Mẫu 4): ${JSON.stringify(course.clos)}${confirmedMatrix}${sessionContext}
 Tên bài giảng: ${lessonTitle}
 Trích đoạn nguồn: ${sourceText.slice(0, 7000)}
 
@@ -940,7 +1148,7 @@ Trả về JSON hợp lệ (không bọc markdown):
     {
       "cloCode": "CLO1",
       "cloDescription": "...",
-      "ploCodes": "PLO1, PLO3",
+      "ploCodes": "PLO1 (I), PLO3 (R)",
       "bloomLevel": "Hiểu / Vận dụng",
       "contributionNote": "Giải thích ngắn gọn mức đóng góp"
     }
@@ -955,7 +1163,7 @@ Trả về JSON hợp lệ (không bọc markdown):
     }
   ]
 }
-Tạo tối thiểu 3 dòng mappings (hoặc theo CLO liên quan) và 3–5 nhịp pacing phân bổ hợp lý theo bài học.`,
+Tạo tối thiểu 2–3 dòng mappings (ưu tiên bám sát Ma trận PLO–CLO và CLO của buổi học) và 3–5 nhịp pacing phân bổ hợp lý.`,
   });
 
   return {
@@ -1008,6 +1216,10 @@ export async function runAgent4ContentBuilder({
   lessonSections: LessonSection[];
   references: string[];
 }> {
+  const templateGuidance = formatClassicTemplateGuidanceForAi(
+    templateData,
+    "lesson_plan"
+  );
   const parsed = await runGeminiJsonPrompt<{
     lessonObjectives?: string[];
     lessonSections?: LessonSection[];
@@ -1017,14 +1229,18 @@ export async function runAgent4ContentBuilder({
     prompt: `Vai trò: Agent 4 - Content Builder (Chuyên gia chuyên môn & Sư phạm biên soạn bài giảng chuẩn Mẫu VUTECH).
 Giảng viên đã duyệt Khung ánh xạ & Tiến trình:
 - Học phần: ${gateData.course.code} - ${gateData.course.name} (${gateData.course.credits} TC, ${gateData.course.faculty})
-- Bài học: ${gateData.lessonTitle}
+- Bài học: ${gateData.lessonTitle}${gateData.sessionRef ? ` (Tuần ${gateData.sessionRef.week} · Buổi ${gateData.sessionRef.order} · ${gateData.sessionRef.durationMinutes} phút)` : ""}
 - Ánh xạ PLO-CLO đã duyệt: ${JSON.stringify(gateData.mappings)}
 - Tiến trình phân nhịp đã duyệt: ${JSON.stringify(gateData.pacing)}
-- Tri thức nguồn đã trích xuất: ${JSON.stringify(gateData.grounding)}
-- Khuôn mẫu VUTECH tham chiếu: ${templateData.content.slice(0, 4000)}
+- Tri thức nguồn đã trích xuất: ${JSON.stringify(gateData.grounding)}${
+      gateData.lecturerNote?.trim()
+        ? `\n- Yêu cầu bổ sung của Giảng viên cho buổi này: ${gateData.lecturerNote.trim()}`
+        : ""
+    }
+${templateGuidance}
 - Trích tài liệu nguồn gốc: ${gateData.sourceText.slice(0, 12000)}
 
-Hãy biên soạn nội dung bài giảng chi tiết, sâu sắc về chuyên môn và chuẩn sư phạm đại học.
+Hãy biên soạn nội dung bài giảng chi tiết, sâu sắc về chuyên môn, TUÂN THỦ NGHIÊM NGẶT phần "BIỂU MẪU & MÔ TẢ CHI TIẾT BẮT BUỘC ĐỂ AI LÀM THEO" ở trên và chỉ bám sát tài liệu nguồn (không bịa số liệu/tác giả).
 Trả về JSON hợp lệ (không bọc markdown):
 {
   "lessonObjectives": ["Mục tiêu 1 theo Bloom...", "Mục tiêu 2..."],
@@ -1053,19 +1269,25 @@ Trả về JSON hợp lệ (không bọc markdown):
 export async function runAgent5AssessmentBuilder({
   gateData,
   lessonSections,
+  templateData,
 }: {
   gateData: PendingPipelineGate;
   lessonSections: LessonSection[];
+  templateData?: VutechTemplateData | null;
 }): Promise<LessonAssessments> {
+  const labGuidance = formatClassicTemplateGuidanceForAi(templateData, "lab");
+  const rubricGuidance = formatClassicTemplateGuidanceForAi(templateData, "rubric");
   const parsed = await runGeminiJsonPrompt<Partial<LessonAssessments>>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Vai trò: Agent 5 - Assessment Builder (Thiết kế hệ thống câu hỏi lượng giá gắn với CLO).
+    prompt: `Vai trò: Agent 5 - Assessment Builder (Thiết kế trọn bộ Câu hỏi lượng giá, Bài tập thực hành/Lab và Ma trận đánh giá/Rubric gắn chặt CLO).
 Học phần: ${gateData.course.code} - ${gateData.course.name}
 Bài học: ${gateData.lessonTitle}
 Ánh xạ CLO: ${JSON.stringify(gateData.mappings)}
 Tóm tắt các phần bài giảng: ${JSON.stringify(
       lessonSections.map((s) => ({ heading: s.heading, keyTakeaways: s.keyTakeaways }))
     )}
+${labGuidance ? `\n${labGuidance}` : ""}
+${rubricGuidance ? `\n${rubricGuidance}` : ""}
 
 Trả về JSON hợp lệ (không bọc markdown):
 {
@@ -1086,9 +1308,30 @@ Trả về JSON hợp lệ (không bọc markdown):
       "gradingGuide": "Gợi ý đáp án & tiêu chí chấm điểm",
       "cloCode": "CLO2"
     }
+  ],
+  "labExercises": [
+    {
+      "title": "Bài thực hành 1: ...",
+      "cloCode": "CLO2",
+      "objective": "Mục tiêu thực hành đo lường được",
+      "steps": ["Bước 1: ...", "Bước 2: ...", "Bước 3: ..."],
+      "expectedOutput": "Sản phẩm / kết quả sinh viên cần nộp",
+      "rubric": "Tiêu chí chấm điểm bài thực hành (tổng 10 điểm)"
+    }
+  ],
+  "assessmentMatrix": [
+    {
+      "criterion": "Tiêu chí đánh giá cụ thể",
+      "cloCode": "CLO1",
+      "weightPct": 50,
+      "excellent": "Giỏi (85-100%): ...",
+      "good": "Khá (70-84%): ...",
+      "pass": "Đạt (50-69%): ...",
+      "fail": "Chưa đạt (<50%): ..."
+    }
   ]
 }
-Tạo 2 câu đầu giờ, 2 câu giữa giờ, 4 câu trắc nghiệm và 2 câu tự luận.`,
+Tạo 2 câu đầu giờ, 2 câu giữa giờ, 4 câu trắc nghiệm, 2 câu tự luận, 1-2 bài tập thực hành/Lab và 2-3 dòng Ma trận đánh giá (tổng weightPct = 100).`,
   });
 
   return {
@@ -1100,6 +1343,10 @@ Tạo 2 câu đầu giờ, 2 câu giữa giờ, 4 câu trắc nghiệm và 2 câ
       : [],
     mcqQuestions: Array.isArray(parsed.mcqQuestions) ? parsed.mcqQuestions : [],
     essayQuestions: Array.isArray(parsed.essayQuestions) ? parsed.essayQuestions : [],
+    labExercises: Array.isArray(parsed.labExercises) ? parsed.labExercises : [],
+    assessmentMatrix: Array.isArray(parsed.assessmentMatrix)
+      ? parsed.assessmentMatrix
+      : [],
   };
 }
 
@@ -1184,9 +1431,11 @@ Hãy chấm điểm khách quan, công tâm. Trả về JSON hợp lệ (không 
 export async function refineMaterialAndRegradeWithAI({
   material,
   refinementPrompt,
+  templateData,
 }: {
   material: DigitalMaterial;
   refinementPrompt: string;
+  templateData?: VutechTemplateData | null;
 }): Promise<{
   lessonObjectives: string[];
   lessonSections: LessonSection[];
@@ -1194,6 +1443,7 @@ export async function refineMaterialAndRegradeWithAI({
   references: string[];
   rubric: RubricReport;
 }> {
+  const guidance = formatClassicTemplateGuidanceForAi(templateData, "lesson_plan");
   const updated = await runGeminiJsonPrompt<{
     lessonObjectives?: string[];
     lessonSections?: LessonSection[];
@@ -1205,7 +1455,7 @@ export async function refineMaterialAndRegradeWithAI({
 
 YÊU CẦU CỦA GIẢNG VIÊN:
 ${refinementPrompt}
-
+${guidance ? `\n${guidance}\n` : ""}
 ĐÁNH GIÁ RUBRIC HIỆN TẠI (${material.rubric.totalScore}/${material.rubric.maxScore}):
 ${JSON.stringify(material.rubric)}
 
@@ -1215,7 +1465,7 @@ NỘI DUNG HIỆN TẠI:
 - Lượng giá: ${JSON.stringify(material.assessments)}
 - Tài liệu tham khảo: ${JSON.stringify(material.references)}
 
-Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đã cập nhật hoàn chỉnh:
+Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đã cập nhật hoàn chỉnh (giữ đầy đủ labExercises và assessmentMatrix nếu có):
 {
   "lessonObjectives": ["..."],
   "lessonSections": [
@@ -1235,7 +1485,9 @@ Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đ�
     ],
     "essayQuestions": [
       {"prompt":"...","gradingGuide":"...","cloCode":"CLO2"}
-    ]
+    ],
+    "labExercises": [],
+    "assessmentMatrix": []
   },
   "references": ["..."]
 }`,
@@ -1247,7 +1499,19 @@ Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đ�
   const nextSections = Array.isArray(updated.lessonSections)
     ? updated.lessonSections
     : material.lessonSections;
-  const nextAssessments = updated.assessments || material.assessments;
+  const nextAssessments: LessonAssessments = updated.assessments
+    ? {
+        ...updated.assessments,
+        labExercises:
+          updated.assessments.labExercises?.length
+            ? updated.assessments.labExercises
+            : material.assessments.labExercises,
+        assessmentMatrix:
+          updated.assessments.assessmentMatrix?.length
+            ? updated.assessments.assessmentMatrix
+            : material.assessments.assessmentMatrix,
+      }
+    : material.assessments;
   const nextReferences = Array.isArray(updated.references)
     ? updated.references
     : material.references;
@@ -1271,8 +1535,10 @@ Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đ�
 }
 
 export async function generateSlidesWithAI(
-  material: DigitalMaterial
+  material: DigitalMaterial,
+  templateData?: VutechTemplateData | null
 ): Promise<SlideItem[]> {
+  const slideGuidance = formatClassicTemplateGuidanceForAi(templateData, "slide");
   const parsed = await runGeminiJsonPrompt<SlideItem[]>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
     prompt: `Hãy chuyển hóa bài giảng "${material.lessonTitle}" (${material.courseCode} - ${material.courseName}) thành bộ Slide thuyết trình sư phạm (6–10 slide) bằng Tiếng Việt.
@@ -1281,7 +1547,7 @@ Mỗi slide gồm:
 - 3–4 gạch đầu dòng súc tích (không viết thành đoạn văn dài trên slide)
 - Gợi ý sơ đồ / hình ảnh minh họa (chỉ mô tả bằng văn bản, tuyệt đối không tạo URL ảnh)
 - Ghi chú lời giảng (Speaker Notes) chi tiết để giảng viên trình bày trên lớp.
-
+${slideGuidance ? `\n${slideGuidance}\n` : ""}
 DỮ LIỆU BÀI GIẢNG:
 - Mục tiêu: ${JSON.stringify(material.lessonObjectives)}
 - Ánh xạ: ${JSON.stringify(material.mappings)}

@@ -18,13 +18,38 @@ export interface PloMatrixData {
   rawText: string;
   ploItems: PloItem[];
   fileName?: string;
+  programCode?: string;
+  programName?: string;
+  managingUnit?: string;
+  effectiveYear?: string;
+  mappingScale?: "IRM" | "0-3";
   savedAt: number;
+}
+
+export interface TemplateSectionGuidance {
+  id: string;
+  title: string;
+  requirement: string;
+  example?: string;
+}
+
+export interface CustomFormTemplateOverride {
+  content: string;
+  aiInstructions: string;
+  sectionRules: TemplateSectionGuidance[];
+  updatedAt: number;
 }
 
 export interface VutechTemplateData {
   content: string;
   source: "upload" | "ai";
   fileName?: string;
+  /** Mô tả chi tiết & quy tắc bắt buộc để AI hiểu và làm theo khi soạn bài giảng */
+  aiInstructions?: string;
+  /** Đặc tả từng phần cụ thể trong form mẫu */
+  sectionRules?: TemplateSectionGuidance[];
+  /** Tùy chỉnh riêng cho từng mẫu trong bộ 9 biểu mẫu chuẩn (key theo TemplateKind) */
+  customTemplates?: Record<string, CustomFormTemplateOverride>;
   updatedAt: number;
 }
 
@@ -32,6 +57,39 @@ export interface CourseClo {
   code: string;
   description: string;
   bloomLevel: string;
+}
+
+export interface CoursePeriodBreakdown {
+  theory: number;
+  practice: number;
+  discussion: number;
+  selfStudy: number;
+}
+
+export interface CoursePloCloCell {
+  cloCode: string;
+  ploCode: string;
+  level: string; // I, R, M hoặc 1, 2, 3
+  note?: string;
+  evidence?: string;
+  origin?: "manual" | "ai_suggested";
+  approved?: boolean;
+}
+
+export interface CourseScheduleSession {
+  id: string;
+  week: number;
+  order: number;
+  date?: string;
+  title: string;
+  chapterRef: string;
+  theory: number;
+  practice: number;
+  discussion: number;
+  selfStudy?: number;
+  cloCodes: string[];
+  teachingMethods: string;
+  assessmentNotes: string;
 }
 
 export interface CourseItem {
@@ -44,6 +102,10 @@ export interface CourseItem {
   syllabusFileName?: string;
   clos: CourseClo[];
   chapters: string[];
+  periodBreakdown?: CoursePeriodBreakdown;
+  minutesPerPeriod?: number;
+  ploCloMatrix?: CoursePloCloCell[];
+  schedule?: CourseScheduleSession[];
   createdAt: number;
 }
 
@@ -116,11 +178,32 @@ export interface EssayQuestion {
   cloCode: string;
 }
 
+export interface LabExerciseItem {
+  title: string;
+  cloCode: string;
+  objective: string;
+  steps: string[];
+  expectedOutput: string;
+  rubric: string;
+}
+
+export interface AssessmentRubricRow {
+  criterion: string;
+  cloCode: string;
+  weightPct: number;
+  excellent: string;
+  good: string;
+  pass: string;
+  fail: string;
+}
+
 export interface LessonAssessments {
   warmupQuestions: string[];
   midLessonQuestions: string[];
   mcqQuestions: McqQuestion[];
   essayQuestions: EssayQuestion[];
+  labExercises?: LabExerciseItem[];
+  assessmentMatrix?: AssessmentRubricRow[];
 }
 
 export interface RubricCriterion {
@@ -183,6 +266,14 @@ export interface DigitalMaterial {
   lessonTitle: string;
   sourceFileName?: string;
   sourceText: string;
+  sessionRef?: {
+    sessionId: string;
+    week: number;
+    order: number;
+    title: string;
+    durationMinutes: number;
+  };
+  lecturerNote?: string;
   version: number;
   createdAt: number;
   updatedAt: number;
@@ -211,6 +302,14 @@ export interface PendingPipelineGate {
   lessonTitle: string;
   sourceFileName?: string;
   sourceText: string;
+  sessionRef?: {
+    sessionId: string;
+    week: number;
+    order: number;
+    title: string;
+    durationMinutes: number;
+  };
+  lecturerNote?: string;
   orchestratorSummary: string;
   mappings: PloCloMappingRow[];
   pacing: PacingSegment[];
@@ -218,7 +317,19 @@ export interface PendingPipelineGate {
   selectedOutputs: SelectedOutputsConfig;
 }
 
-export type PreviewFormatTab = "docx" | "slides" | "pdf" | "audio" | "video";
+export type PreviewFormatTab =
+  | "docx"
+  | "slides"
+  | "practice"
+  | "pdf"
+  | "audio"
+  | "video";
+
+export type CenterWorkspaceTab =
+  | "workbench"
+  | "templates"
+  | "matrix"
+  | "schedule";
 
 export type MaterialActionMode = "ask" | "read" | "check" | "edit";
 

@@ -1,3 +1,4 @@
+import { createDefaultReferenceTemplates } from "../obe/storage";
 import type {
   CourseClo,
   CourseItem,
@@ -830,16 +831,36 @@ export function formatClassicTemplateGuidanceForAi(
   templateData?: VutechTemplateData | null,
   customKind?: string
 ): string {
-  if (!templateData) return "";
-  const override = customKind ? templateData.customTemplates?.[customKind] : undefined;
-  const content = (override?.content || templateData.content || "").trim();
+  const targetKind = customKind || "lesson_plan";
+  const builtInDefault = createDefaultReferenceTemplates("vutech").find(
+    (t) => t.kind === targetKind
+  );
+  const override = customKind
+    ? templateData?.customTemplates?.[customKind]
+    : undefined;
+  const content = (
+    override?.content ||
+    (!customKind || customKind === "lesson_plan" ? templateData?.content : "") ||
+    builtInDefault?.content ||
+    ""
+  ).trim();
   const aiInstructions = (
-    override?.aiInstructions ??
-    templateData.aiInstructions ??
+    override?.aiInstructions?.trim() ||
+    (!customKind || customKind === "lesson_plan"
+      ? templateData?.aiInstructions?.trim()
+      : "") ||
+    builtInDefault?.aiInstructions ||
     ""
   ).trim();
   const sectionRules: TemplateSectionGuidance[] =
-    override?.sectionRules ?? templateData.sectionRules ?? [];
+    (override?.sectionRules?.length ? override.sectionRules : undefined) ??
+    (!customKind || customKind === "lesson_plan"
+      ? templateData?.sectionRules?.length
+        ? templateData.sectionRules
+        : undefined
+      : undefined) ??
+    builtInDefault?.sectionRules ??
+    [];
 
   if (!content && !aiInstructions && sectionRules.length === 0) return "";
 

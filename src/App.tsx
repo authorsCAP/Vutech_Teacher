@@ -598,7 +598,7 @@ export default function App() {
         return {
           content: defLp?.content || "",
           source: "upload",
-          aiInstructions: defLp?.aiInstructions || "",
+          aiInstructions: "",
           sectionRules: defLp?.sectionRules || [],
           updatedAt: Date.now(),
         };

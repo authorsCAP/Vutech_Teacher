@@ -4,8 +4,8 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
-  RotateCcw,
   Sparkles,
+  Wand2,
   X,
 } from "lucide-react";
 import {
@@ -37,7 +37,7 @@ const COMPACT_FORMS: Array<{
     shortLabel: "Ma trận PLO–CLO",
     xlsxKind: "plo_clo_matrix",
   },
-  { kind: "lesson_plan", shortLabel: "Mẫu Bài giảng / Giáo án" },
+  { kind: "lesson_plan", shortLabel: "Mẫu Giáo án" },
   { kind: "slide", shortLabel: "Mẫu Slide" },
   { kind: "schedule", shortLabel: "Lịch giảng dạy", xlsxKind: "schedule" },
   { kind: "lab", shortLabel: "Bài tập thực hành" },
@@ -76,7 +76,6 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    const def = defaults.find((d) => d.kind === selectedKind) || defaults[0];
     const custom = templateData?.customTemplates?.[selectedKind];
     if (custom) {
       setAiInstructions(custom.aiInstructions);
@@ -84,13 +83,14 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({
       return;
     }
     if (selectedKind === "lesson_plan" && templateData) {
-      setAiInstructions(templateData.aiInstructions ?? def.aiInstructions);
-      setContent(templateData.content || def.content);
+      setAiInstructions(templateData.aiInstructions || "");
+      setContent(templateData.content || "");
       return;
     }
-    setAiInstructions(def.aiInstructions);
-    setContent(def.content);
-  }, [isOpen, selectedKind, defaults, templateData]);
+    // Giữ ô trống sạch để giảng viên đặt chuột vào là gõ ngay (hệ thống tự dùng quy tắc chuẩn nếu bỏ trống)
+    setAiInstructions("");
+    setContent("");
+  }, [isOpen, selectedKind, templateData]);
 
   if (!isOpen) return null;
 
@@ -110,14 +110,14 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({
     const next: VutechTemplateData = {
       content:
         selectedKind === "lesson_plan"
-          ? content.trim()
+          ? content.trim() || templateData?.content || defLp.content
           : templateData?.content || defLp.content,
       source: templateData?.source || "upload",
       fileName: templateData?.fileName,
       aiInstructions:
         selectedKind === "lesson_plan"
           ? aiInstructions.trim()
-          : templateData?.aiInstructions || defLp.aiInstructions,
+          : templateData?.aiInstructions || "",
       sectionRules:
         selectedKind === "lesson_plan"
           ? activeDefault.sectionRules
@@ -127,7 +127,8 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({
     };
 
     onSaveTemplateData(next);
-    onNotify(`Đã lưu mô tả AI cho "${activeMeta.shortLabel}".`);
+    onNotify(`Đã lưu cấu hình cho "${activeMeta.shortLabel}".`);
+    onClose();
   };
 
   return (
@@ -135,31 +136,31 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Biểu mẫu chuẩn và mô tả cho AI"
-      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[1px] flex items-center justify-center p-4"
     >
       <div className="w-full max-w-3xl max-h-[90vh] bg-white rounded-2xl shadow-xl border border-slate-200 flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-3.5 bg-[#1E3A8A] text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-            <h2 className="font-display text-sm sm:text-base font-bold truncate">
-              Biểu mẫu chuẩn & Mô tả cho AI
+        <div className="px-6 py-4 bg-[#1E3A8A] text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Sparkles className="w-5 h-5 text-amber-300 shrink-0" />
+            <h2 className="font-display text-base font-bold truncate">
+              Biểu mẫu chuẩn &amp; Mô tả cho AI
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="p-1 text-blue-200 hover:text-white rounded"
+            className="w-8 h-8 inline-flex items-center justify-center text-blue-100 hover:text-white hover:bg-blue-800 rounded-lg"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
-          {/* Chọn mẫu gọn */}
-          <div className="flex flex-wrap gap-1.5">
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-5">
+          {/* Chọn biểu mẫu */}
+          <div className="flex flex-wrap gap-2">
             {COMPACT_FORMS.map((f) => {
               const active = f.kind === selectedKind;
               return (
@@ -167,10 +168,10 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({
                   key={f.kind}
                   type="button"
                   onClick={() => setSelectedKind(f.kind)}
-                  className={`px-2.5 py-1.5 rounded-lg border font-semibold transition-colors ${
+                  className={`h-9 px-3.5 rounded-lg border text-[13px] font-semibold transition-colors ${
                     active
                       ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
-                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:text-[#1E3A8A]"
                   }`}
                 >
                   {f.shortLabel}
@@ -179,22 +180,25 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({
             })}
           </div>
 
-          {/* Tải file mẫu trắng */}
-          <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl">
-            <div className="font-bold text-slate-900">{activeMeta.shortLabel}</div>
-            <div className="flex items-center gap-2">
+          {/* Tải biểu mẫu */}
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+            <div className="text-sm font-bold text-slate-900">
+              {activeMeta.shortLabel}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() =>
                   void downloadBlankTemplateFormDocx({
                     ...activeDefault,
-                    content,
-                    aiInstructions,
+                    content: content.trim() || activeDefault.content,
+                    aiInstructions:
+                      aiInstructions.trim() || activeDefault.aiInstructions,
                   }).then((f) => onNotify(`Đã tải mẫu: ${f}`))
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-[#1E3A8A] bg-white hover:bg-blue-50 border border-blue-200 rounded-lg"
+                className="h-9 inline-flex items-center gap-1.5 px-3.5 text-[13px] font-semibold text-[#1E3A8A] bg-white hover:bg-blue-50 border border-blue-200 rounded-lg"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-4 h-4" />
                 <span>Tải .docx</span>
               </button>
               {activeMeta.xlsxKind && (
@@ -205,34 +209,31 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({
                       (f) => onNotify(`Đã tải mẫu: ${f}`)
                     )
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+                  className="h-9 inline-flex items-center gap-1.5 px-3.5 text-[13px] font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <FileSpreadsheet className="w-4 h-4" />
                   <span>Tải .xlsx</span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* 1 ô Mô tả chi tiết cho AI — sạch sẽ, trọng tâm */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
+          {/* Ô Mô tả cho AI — trống mặc định, đặt chuột vào là placeholder tự ẩn */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="ai-template-instructions"
-                className="font-bold text-[#1E3A8A]"
+                className="text-sm font-bold text-[#1E3A8A]"
               >
                 Lời mô tả / Quy tắc cho AI bám theo mẫu này
               </label>
               <button
                 type="button"
-                onClick={() => {
-                  setAiInstructions(activeDefault.aiInstructions);
-                  setContent(activeDefault.content);
-                }}
-                className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800"
+                onClick={() => setAiInstructions(activeDefault.aiInstructions)}
+                className="inline-flex items-center gap-1 text-[13px] font-medium text-[#1E3A8A] hover:underline"
               >
-                <RotateCcw className="w-3 h-3" />
-                <span>Mặc định</span>
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>Chèn gợi ý chuẩn</span>
               </button>
             </div>
             <textarea
@@ -240,50 +241,62 @@ export const TemplateGuideModal: React.FC<TemplateGuideModalProps> = ({
               rows={5}
               value={aiInstructions}
               onChange={(e) => setAiInstructions(e.target.value)}
-              placeholder="Mô tả ngắn gọn bố cục, văn phong, cách gắn CLO/PLO hoặc yêu cầu bắt buộc để AI chạy ổn định theo đúng form..."
-              className="w-full p-3 bg-white border border-slate-300 rounded-xl text-slate-900 leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+              placeholder="Nhập mô tả chi tiết cho AI (bố cục bắt buộc, văn phong, cách gắn CLO/PLO...). Nếu để trống, AI sẽ tự chạy theo quy tắc chuẩn mặc định."
+              className="w-full p-3.5 text-sm bg-white border border-slate-300 rounded-xl text-slate-900 leading-relaxed focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-500/20"
             />
           </div>
 
-          {/* Xem / sửa khung form (thu gọn mặc định cho đỡ rối) */}
-          <div className="space-y-1.5">
-            <button
-              type="button"
-              onClick={() => setShowRawTemplate(!showRawTemplate)}
-              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 hover:text-[#1E3A8A]"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>
-                {showRawTemplate ? "Ẩn khung văn bản mẫu" : "Xem / sửa khung văn bản mẫu"}
-              </span>
-            </button>
+          {/* Xem / chỉnh khung mẫu (tùy chọn) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRawTemplate(!showRawTemplate)}
+                className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-slate-600 hover:text-[#1E3A8A]"
+              >
+                <FileText className="w-4 h-4" />
+                <span>
+                  {showRawTemplate ? "Ẩn khung mẫu" : "Xem / sửa khung văn bản mẫu"}
+                </span>
+              </button>
+              {showRawTemplate && !content && (
+                <button
+                  type="button"
+                  onClick={() => setContent(activeDefault.content)}
+                  className="text-[13px] font-medium text-[#1E3A8A] hover:underline"
+                >
+                  Chèn khung mẫu gốc
+                </button>
+              )}
+            </div>
             {showRawTemplate && (
               <textarea
                 rows={7}
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                className="w-full p-2.5 font-mono text-[11px] bg-slate-50 border border-slate-300 rounded-xl text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                placeholder="Dán khung văn bản mẫu riêng của Khoa/Trường tại đây (để trống nếu dùng mẫu chuẩn sẵn có)..."
+                className="w-full p-3.5 font-mono text-[13px] bg-slate-50 border border-slate-300 rounded-xl text-slate-800 leading-relaxed focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-500/20"
               />
             )}
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900"
+            className="h-10 px-4 text-sm font-medium text-slate-600 hover:text-slate-900 rounded-lg"
           >
             Đóng
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg"
+            className="h-10 inline-flex items-center gap-2 px-5 text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg"
           >
-            <Check className="w-3.5 h-3.5" />
-            <span>Lưu mô tả cho AI</span>
+            <Check className="w-4 h-4" />
+            <span>Lưu cấu hình</span>
           </button>
         </div>
       </div>

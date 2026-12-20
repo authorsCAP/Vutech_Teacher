@@ -129,20 +129,20 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
     }
   };
 
-  const handleZipExport = async (mat: DigitalMaterial) => {
-    if (!onDownloadFullZip) return;
-    setExportingType("zip");
+  const handlePptxExport = async (mat: DigitalMaterial) => {
+    setExportingType("pptx");
     try {
-      await onDownloadFullZip(mat);
+      await onDownloadPptx(mat);
     } finally {
       setExportingType(null);
     }
   };
 
-  const handlePptxExport = async (mat: DigitalMaterial) => {
-    setExportingType("pptx");
+  const handleZipExport = async (mat: DigitalMaterial) => {
+    if (!onDownloadFullZip) return;
+    setExportingType("zip");
     try {
-      await onDownloadPptx(mat);
+      await onDownloadFullZip(mat);
     } finally {
       setExportingType(null);
     }
@@ -161,46 +161,46 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
   return (
     <aside
       aria-label="Danh mục học liệu số và xuất đa định dạng"
-      className="w-full lg:w-[340px] xl:w-[375px] shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col overflow-hidden"
+      className="w-full lg:w-[360px] xl:w-[390px] shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col overflow-hidden"
     >
-      <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">
           <FolderArchive className="w-4 h-4 text-[#1E3A8A]" />
-          <h2 className="font-display text-sm font-bold text-slate-900">
-            Học liệu số & Xuất bản
+          <h2 className="font-display text-[15px] font-bold text-slate-900">
+            Học liệu số &amp; Xuất bản
           </h2>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {materials.length > 0 && (
             <button
               type="button"
               onClick={onToggleCheckAll}
-              className="text-[11px] font-semibold text-[#1E3A8A] hover:underline"
+              className="text-[13px] font-semibold text-[#1E3A8A] hover:underline"
             >
               {allChecked ? "Bỏ chọn" : "Chọn tất cả"}
             </button>
           )}
-          <span className="text-xs text-slate-500 tabular-nums">
+          <span className="text-xs font-medium text-slate-500 tabular-nums">
             {materials.length} bài
           </span>
         </div>
       </div>
 
-      {/* DANH MỤC HỌC LIỆU NHÓM THEO MÔN (CÓ TÍCH CHỌN) */}
-      <div className="p-3 space-y-4 flex-1 overflow-y-auto">
+      {/* DANH MỤC HỌC LIỆU */}
+      <div className="p-4 space-y-4 flex-1 overflow-y-auto">
         {materials.length === 0 ? (
-          <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg text-center space-y-1.5">
-            <p className="text-xs font-semibold text-slate-700">
-              Chưa có học liệu nào được tạo
+          <div className="p-5 bg-slate-50 border border-slate-200 rounded-xl text-center space-y-2">
+            <p className="text-sm font-semibold text-slate-800">
+              Chưa có học liệu nào
             </p>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Sau khi hoàn thành 6 AI Agents, bài giảng chuẩn PLO/CLO sẽ hiển thị tại đây để tích chọn Hỏi · Đọc · Kiểm · Sửa và xuất đa định dạng.
+            <p className="text-[13px] text-slate-500 leading-relaxed">
+              Sau khi chạy 6 AI Agents, bài giảng sẽ xuất hiện tại đây để Hỏi · Đọc · Kiểm · Sửa và xuất tệp.
             </p>
           </div>
         ) : (
           Object.entries(groupedByCourse).map(([groupKey, group]) => (
             <div key={groupKey} className="space-y-2">
-              <div className="px-1 text-[11px] font-bold text-[#1E3A8A] uppercase tracking-wide truncate">
+              <div className="px-1 text-xs font-bold text-[#1E3A8A] uppercase tracking-wide truncate">
                 {group.label}
               </div>
               <div className="space-y-2">
@@ -211,7 +211,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className={`p-2.5 rounded-lg border transition-colors ${
+                      className={`p-3 rounded-xl border transition-colors ${
                         active
                           ? "bg-blue-50/70 border-[#1E3A8A]"
                           : checked
@@ -219,13 +219,13 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                             : "bg-white border-slate-200 hover:border-slate-300"
                       }`}
                     >
-                      <div className="flex items-start gap-2">
+                      <div className="flex items-start gap-2.5">
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => onToggleCheckedMaterial(item.id)}
-                          aria-label={`Tích chọn học liệu ${item.lessonTitle}`}
-                          className="mt-0.5 accent-[#1E3A8A] w-4 h-4 shrink-0 cursor-pointer"
+                          aria-label={`Tích chọn ${item.lessonTitle}`}
+                          className="mt-1 accent-[#1E3A8A] w-4 h-4 shrink-0 cursor-pointer"
                         />
 
                         <button
@@ -233,12 +233,12 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                           onClick={() => onSelectMaterial(item.id)}
                           className="text-left min-w-0 flex-1"
                         >
-                          <div className="text-xs font-bold text-slate-900 line-clamp-2">
+                          <div className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
                             {item.lessonTitle}
                           </div>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                             <span
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-semibold tabular-nums ${
+                              className={`px-2 py-0.5 rounded-md font-semibold tabular-nums ${
                                 passed
                                   ? "bg-emerald-100 text-emerald-800"
                                   : "bg-amber-100 text-amber-900"
@@ -252,7 +252,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                             {(item.generatedFormats || ["docx"]).map((fmt) => (
                               <span
                                 key={fmt}
-                                className="px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded text-[10px] font-mono text-slate-700"
+                                className="px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded text-xs font-mono text-slate-700"
                               >
                                 {FORMAT_BADGE[fmt]}
                               </span>
@@ -268,14 +268,14 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                                 onDeleteMaterial(item.id);
                                 setConfirmDeleteId(null);
                               }}
-                              className="px-2 py-1 text-[11px] font-semibold text-white bg-red-600 rounded"
+                              className="h-8 px-2.5 text-xs font-semibold text-white bg-red-600 rounded-lg"
                             >
                               Xóa
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="px-1.5 py-1 text-[11px] text-slate-600"
+                              className="h-8 px-2 text-xs text-slate-600"
                             >
                               Hủy
                             </button>
@@ -285,9 +285,9 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                             type="button"
                             onClick={() => setConfirmDeleteId(item.id)}
                             title="Xóa học liệu"
-                            className="p-1 text-slate-400 hover:text-red-600 rounded shrink-0"
+                            className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-white rounded-lg shrink-0"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         )}
                       </div>
@@ -300,14 +300,14 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
         )}
       </div>
 
-      {/* BẢNG TÁC VỤ AI: HỎI · ĐỌC · KIỂM · SỬA CHO HỌC LIỆU ĐÃ TÍCH CHỌN */}
+      {/* TÁC VỤ AI: HỎI · ĐỌC · KIỂM · SỬA */}
       {materials.length > 0 && (
-        <div className="p-3 border-t border-slate-200 bg-blue-50/50 space-y-2 shrink-0">
+        <div className="p-4 border-t border-slate-200 bg-blue-50/50 space-y-2.5 shrink-0">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#1E3A8A]">
-              Tác vụ AI trên Học liệu đã tích chọn
+            <span className="text-[13px] font-bold text-[#1E3A8A]">
+              Tác vụ AI trên bài đã tích chọn
             </span>
-            <span className="text-[11px] font-semibold text-slate-600 tabular-nums">
+            <span className="text-xs font-semibold text-slate-600 tabular-nums">
               {checkedMaterialIds.length} đã chọn
             </span>
           </div>
@@ -333,13 +333,13 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                       void handleTriggerAction(key);
                     }
                   }}
-                  className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-md text-xs font-semibold border transition-colors disabled:opacity-45 ${
+                  className={`h-9 inline-flex items-center justify-center gap-1 px-2 rounded-lg text-[13px] font-semibold border transition-colors disabled:opacity-45 ${
                     isSelectedMode
                       ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
                       : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-4 h-4 shrink-0" />
                   <span>{label}</span>
                 </button>
               );
@@ -347,23 +347,27 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
           </div>
 
           {(actionMode === "ask" || actionMode === "edit") && (
-            <div className="flex gap-1.5">
+            <div className="flex gap-2">
               <input
                 type="text"
                 value={actionPrompt}
                 onChange={(e) => setActionPrompt(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && actionPrompt.trim() && checkedMaterialIds.length > 0) {
+                  if (
+                    e.key === "Enter" &&
+                    actionPrompt.trim() &&
+                    checkedMaterialIds.length > 0
+                  ) {
                     void handleTriggerAction(actionMode);
                   }
                 }}
                 disabled={isRunningMaterialAction || checkedMaterialIds.length === 0}
                 placeholder={
                   actionMode === "ask"
-                    ? "Nhập câu hỏi về các học liệu đã tích..."
-                    : "Nhập yêu cầu Sửa nội dung học liệu..."
+                    ? "Nhập câu hỏi về bài đã tích..."
+                    : "Nhập yêu cầu sửa nội dung..."
                 }
-                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                className="flex-1 min-w-0 h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-500/20"
               />
               <button
                 type="button"
@@ -373,71 +377,66 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                   !actionPrompt.trim()
                 }
                 onClick={() => void handleTriggerAction(actionMode)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-45 rounded-md shrink-0"
+                className="h-10 inline-flex items-center gap-1.5 px-3.5 text-sm font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-45 rounded-lg shrink-0"
               >
                 {isRunningMaterialAction ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-4 h-4" />
                 )}
                 <span>Gửi</span>
               </button>
             </div>
           )}
-
-          {checkedMaterialIds.length === 0 && (
-            <p className="text-[11px] text-slate-500">
-              Tích vào ô kiểm của một hoặc nhiều học liệu phía trên để kích hoạt Hỏi · Đọc · Kiểm · Sửa.
-            </p>
-          )}
         </div>
       )}
 
-      {/* XUẤT BẢN & TẢI ĐA ĐỊNH DẠNG (.DOCX, .PPTX, .PDF JPG, .MP3, .MP4) */}
+      {/* XUẤT BẢN ĐA ĐỊNH DẠNG */}
       {selectedMaterial && (
-        <div className="p-3 border-t border-slate-200 bg-slate-50 space-y-2 shrink-0 max-h-[42vh] overflow-y-auto">
-          <div className="text-xs font-bold text-[#1E3A8A]">
-            Xuất bản Đa định dạng ({selectedMaterial.courseCode} · v{selectedMaterial.version})
+        <div className="p-4 border-t border-slate-200 bg-slate-50 space-y-2.5 shrink-0 max-h-[44vh] overflow-y-auto">
+          <div className="text-[13px] font-bold text-[#1E3A8A]">
+            Xuất bản ({selectedMaterial.courseCode} · v{selectedMaterial.version})
           </div>
 
-          {/* 1. DOCX */}
-          <div className="p-2 bg-white border border-slate-200 rounded-lg flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          {/* 1. Word */}
+          <div className="p-2.5 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>1. Word (.docx)</span>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onPreviewFormat("docx")}
-                className="px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded"
+                title="Xem trước"
+                className="w-8 h-8 inline-flex items-center justify-center text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
               >
-                <Eye className="w-3 h-3 inline" />
+                <Eye className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => void handleDocxExport(selectedMaterial, "teacher")}
                 disabled={exportingType === "docx"}
-                className="px-2 py-1 text-[11px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded disabled:opacity-50"
+                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg disabled:opacity-50"
               >
-                {exportingType === "docx" ? "..." : "GV"}
+                {exportingType === "docx" ? "..." : "Bản GV"}
               </button>
               <button
                 type="button"
                 onClick={() => void handleDocxExport(selectedMaterial, "student")}
                 disabled={exportingType === "docx_sv"}
                 title="Bản Sinh viên (ẩn đáp án)"
-                className="px-2 py-1 text-[11px] font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded disabled:opacity-50"
+                className="h-8 px-2.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg disabled:opacity-50"
               >
-                {exportingType === "docx_sv" ? "..." : "SV"}
+                {exportingType === "docx_sv" ? "..." : "Bản SV"}
               </button>
             </div>
           </div>
 
-          {/* 2. PPTX */}
-          <div className="p-2 bg-white border border-slate-200 rounded-lg flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-              <Presentation className="w-3.5 h-3.5 text-[#1E3A8A] shrink-0" />
+          {/* 2. Slide */}
+          <div className="p-2.5 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+              <Presentation className="w-4 h-4 text-[#1E3A8A] shrink-0" />
               <span>
                 2. Slide (.pptx)
                 {selectedMaterial.slides?.length
@@ -455,31 +454,26 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                   }
                 }}
                 disabled={isGeneratingSlides}
-                className="px-2 py-1 text-[11px] font-medium text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded disabled:opacity-50"
+                className="h-8 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg disabled:opacity-50"
               >
-                {isGeneratingSlides ? "Đang tạo..." : selectedMaterial.slides?.length ? "Xem" : "Tạo"}
+                {isGeneratingSlides ? "..." : selectedMaterial.slides?.length ? "Xem" : "Tạo"}
               </button>
               <button
                 type="button"
                 onClick={() => void handlePptxExport(selectedMaterial)}
                 disabled={exportingType === "pptx" || !selectedMaterial.slides?.length}
-                className="px-2 py-1 text-[11px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded disabled:opacity-45"
+                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg disabled:opacity-45"
               >
                 Tải .pptx
               </button>
             </div>
           </div>
 
-          {/* 3. PDF (JPG pages) */}
-          <div className="p-2 bg-white border border-slate-200 rounded-lg flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-              <FileImage className="w-3.5 h-3.5 text-[#1E3A8A] shrink-0" />
-              <span>
-                3. PDF ảnh JPG
-                {selectedMaterial.pdfJpgPages?.length
-                  ? ` (${selectedMaterial.pdfJpgPages.length}tr)`
-                  : ""}
-              </span>
+          {/* 3. PDF */}
+          <div className="p-2.5 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+              <FileImage className="w-4 h-4 text-[#1E3A8A] shrink-0" />
+              <span>3. PDF ảnh JPG</span>
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -491,24 +485,24 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                   }
                 }}
                 disabled={isGeneratingPdfJpg}
-                className="px-2 py-1 text-[11px] font-medium text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded disabled:opacity-50"
+                className="h-8 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg disabled:opacity-50"
               >
-                {isGeneratingPdfJpg ? "Đang xuất..." : selectedMaterial.pdfJpgPages?.length ? "Xem JPG" : "Tạo JPG"}
+                {isGeneratingPdfJpg ? "..." : selectedMaterial.pdfJpgPages?.length ? "Xem" : "Tạo"}
               </button>
               <button
                 type="button"
                 onClick={() => onDownloadPdf(selectedMaterial)}
-                className="px-2 py-1 text-[11px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded"
+                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg"
               >
                 Tải .pdf
               </button>
             </div>
           </div>
 
-          {/* 4. Audio (.mp3 / .wav) */}
-          <div className="p-2 bg-white border border-slate-200 rounded-lg flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-              <Volume2 className="w-3.5 h-3.5 text-[#1E3A8A] shrink-0" />
+          {/* 4. Audio */}
+          <div className="p-2.5 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+              <Volume2 className="w-4 h-4 text-[#1E3A8A] shrink-0" />
               <span>4. Audio (.mp3)</span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -521,29 +515,29 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                   }
                 }}
                 disabled={isGeneratingAudio}
-                className="px-2 py-1 text-[11px] font-medium text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded disabled:opacity-50"
+                className="h-8 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg disabled:opacity-50"
               >
-                {isGeneratingAudio ? "Đang tạo..." : selectedMaterial.audioDataUrl ? "Nghe" : "Tạo"}
+                {isGeneratingAudio ? "..." : selectedMaterial.audioDataUrl ? "Nghe" : "Tạo"}
               </button>
               <button
                 type="button"
                 onClick={() => onDownloadAudio(selectedMaterial)}
                 disabled={!selectedMaterial.audioDataUrl}
-                className="px-2 py-1 text-[11px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded disabled:opacity-45"
+                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg disabled:opacity-45"
               >
                 Tải Audio
               </button>
             </div>
           </div>
 
-          {/* 5. Video 3C (.mp4) */}
-          <div className="p-2 bg-white border border-slate-200 rounded-lg space-y-1.5">
+          {/* 5. Video 3C */}
+          <div className="p-2.5 bg-white border border-slate-200 rounded-xl space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                <Film className="w-3.5 h-3.5 text-[#1E3A8A] shrink-0" />
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+                <Film className="w-4 h-4 text-[#1E3A8A] shrink-0" />
                 <span>5. Video 3C (.mp4)</span>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -553,9 +547,9 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                     }
                   }}
                   disabled={isGeneratingVideo}
-                  className="px-2 py-1 text-[11px] font-medium text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded disabled:opacity-50"
+                  className="h-8 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg disabled:opacity-50"
                 >
-                  {isGeneratingVideo ? "Kịch bản..." : "Kịch bản"}
+                  {isGeneratingVideo ? "..." : "Kịch bản"}
                 </button>
                 <button
                   type="button"
@@ -564,21 +558,21 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                     void onRenderMp4();
                   }}
                   disabled={isRenderingMp4}
-                  className="px-2 py-1 text-[11px] font-medium text-slate-900 bg-amber-100 border border-amber-300 hover:bg-amber-200 rounded disabled:opacity-50"
+                  className="h-8 px-2.5 text-xs font-semibold text-slate-900 bg-amber-100 border border-amber-300 hover:bg-amber-200 rounded-lg disabled:opacity-50"
                 >
-                  {isRenderingMp4 ? "Đang dựng..." : "Dựng .mp4"}
+                  {isRenderingMp4 ? "..." : "Dựng .mp4"}
                 </button>
               </div>
             </div>
             {(selectedMaterial.videoDataUrl || selectedMaterial.videoScenes?.length) && (
-              <div className="flex items-center justify-end gap-1.5 pt-0.5">
+              <div className="flex items-center justify-end gap-1.5">
                 {selectedMaterial.videoScenes?.length ? (
                   <button
                     type="button"
                     onClick={() => onDownloadVideoScript(selectedMaterial)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] text-slate-600 hover:text-slate-900 bg-slate-100 rounded"
+                    className="h-8 inline-flex items-center gap-1 px-2.5 text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
                   >
-                    <Download className="w-3 h-3" />
+                    <Download className="w-3.5 h-3.5" />
                     <span>Kịch bản .txt</span>
                   </button>
                 ) : null}
@@ -586,9 +580,9 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onDownloadMp4(selectedMaterial)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded"
+                    className="h-8 inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg"
                   >
-                    <Download className="w-3 h-3" />
+                    <Download className="w-3.5 h-3.5" />
                     <span>Tải Video</span>
                   </button>
                 ) : null}
@@ -601,9 +595,9 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
               type="button"
               disabled={exportingType === "zip"}
               onClick={() => void handleZipExport(selectedMaterial)}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg"
+              className="w-full h-10 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl"
             >
-              <FolderArchive className="w-3.5 h-3.5" />
+              <FolderArchive className="w-4 h-4" />
               <span>
                 {exportingType === "zip" ? "Đang nén..." : "Tải trọn bộ hồ sơ (.zip)"}
               </span>

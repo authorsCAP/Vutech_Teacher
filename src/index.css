@@ -9,6 +9,7 @@
 @layer base {
   html {
     font-family: var(--font-sans);
+    font-size: 16px;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     color: #0f172a;
@@ -21,5 +22,28 @@
 
   code, pre, .font-mono {
     font-family: var(--font-mono);
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* Chữ hướng dẫn (placeholder) trong mọi ô nhập tự ẩn ngay khi đặt chuột vào để gõ */
+  input::placeholder,
+  textarea::placeholder {
+    color: #94a3b8;
+    opacity: 1;
+    transition: opacity 120ms ease;
+  }
+
+  input:focus::placeholder,
+  textarea:focus::placeholder {
+    opacity: 0;
+  }
+
+  /* Thanh cuộn tinh gọn, dễ nhìn */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
   }
 }

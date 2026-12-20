@@ -40,23 +40,23 @@ export const TopBar: React.FC<TopBarProps> = ({
   const isTestSite = isTestDeploymentSite();
 
   return (
-    <header className="shrink-0 bg-[#1E3A8A] text-white border-b border-blue-950 px-4 sm:px-6 py-2.5">
-      <div className="max-w-[1680px] mx-auto flex flex-wrap items-center justify-between gap-3">
+    <header className="shrink-0 bg-[#1E3A8A] text-white border-b border-blue-950 px-4 sm:px-6 py-3">
+      <div className="max-w-[1720px] mx-auto flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <VutechLogo className="w-10 h-10 shrink-0 shadow-xs" />
           <div className="min-w-0">
             <h1 className="font-display text-sm sm:text-base font-bold tracking-tight text-white truncate flex items-center gap-2">
               <span className="truncate">
-                TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH - VUTECH | AI AGENT CHUYỂN ĐỔI SỐ HỌC LIỆU
+                VUTECH | AI Agent Chuyển đổi số Học liệu
               </span>
               {isTestSite && (
-                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-400 text-slate-950 rounded shrink-0">
+                <span className="px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-amber-400 text-slate-950 rounded shrink-0">
                   TEST · dev
                 </span>
               )}
             </h1>
-            <p className="text-xs text-blue-100 truncate">
-              Hệ thống AI Agents soạn học liệu số đa định dạng chuẩn PLO/CLO · vutech.edu.vn
+            <p className="text-xs text-blue-100/90 truncate">
+              Trường Đại học Công nghệ Kỹ thuật Vinh · Chuẩn đầu ra PLO/CLO
             </p>
           </div>
         </div>
@@ -65,30 +65,29 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenTemplateModal}
-            title="Tải biểu mẫu chuẩn (Mẫu 3, Mẫu 4, Giáo án, Slide...) và viết mô tả cho AI"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-blue-50 bg-blue-800/80 hover:bg-blue-700 border border-blue-500/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="h-9 inline-flex items-center gap-1.5 px-3 text-[13px] font-semibold text-white bg-blue-800 hover:bg-blue-700 border border-blue-500/80 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            <FileText className="w-3.5 h-3.5 text-amber-300" />
-            <span>Mẫu & Mô tả AI</span>
+            <FileText className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>Mẫu &amp; Mô tả AI</span>
           </button>
 
           <button
             type="button"
             onClick={onExportBackup}
-            title="Sao lưu toàn bộ PLO, Mẫu, Học phần và Học liệu ra tệp .json"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-50 bg-blue-900/60 hover:bg-blue-800 border border-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            title="Sao lưu toàn bộ dữ liệu ra tệp .json"
+            className="h-9 inline-flex items-center gap-1.5 px-3 text-[13px] font-medium text-blue-50 bg-blue-900/70 hover:bg-blue-800 border border-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-4 h-4 shrink-0" />
             <span>Sao lưu</span>
           </button>
 
           <button
             type="button"
             onClick={() => backupInputRef.current?.click()}
-            title="Khôi phục dữ liệu từ tệp sao lưu .json"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-50 bg-blue-900/60 hover:bg-blue-800 border border-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            title="Khôi phục dữ liệu từ tệp .json"
+            className="h-9 inline-flex items-center gap-1.5 px-3 text-[13px] font-medium text-blue-50 bg-blue-900/70 hover:bg-blue-800 border border-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            <Upload className="w-3.5 h-3.5" />
+            <Upload className="w-4 h-4 shrink-0" />
             <span>Khôi phục</span>
           </button>
 
@@ -109,7 +108,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               value={activeModel}
               onChange={(e) => onSelectModel(e.target.value)}
               aria-label="Mô hình Gemini đang hoạt động"
-              className="max-w-[170px] px-2 py-1.5 text-xs font-mono text-slate-900 bg-white border border-blue-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+              className="h-9 max-w-[185px] px-2.5 text-[13px] font-mono text-slate-900 bg-white border border-blue-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
             >
               {availableModels.map((modelId) => (
                 <option key={modelId} value={modelId}>
@@ -122,7 +121,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenAuthModal}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            className={`h-9 inline-flex items-center gap-1.5 px-3.5 text-[13px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
               isGeminiConnected
                 ? "bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100"
                 : "bg-amber-400 text-slate-950 hover:bg-amber-300"
@@ -130,19 +129,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             {isGeminiConnected ? (
               <>
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                <span>Gemini ({activeModel})</span>
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>Gemini</span>
               </>
             ) : (
               <>
-                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                <KeyRound className="w-4 h-4 shrink-0" />
                 <span>Kết nối Gemini Key</span>
               </>
             )}
           </button>
 
-          {/* Phiên làm việc Giảng viên */}
-          <div className="inline-flex items-center gap-2 pl-2 pr-1.5 py-1 bg-blue-950/70 border border-blue-700/80 rounded-lg">
+          <div className="h-9 inline-flex items-center gap-2 pl-2 pr-1.5 bg-blue-950/75 border border-blue-700/80 rounded-lg">
             {currentUser.photoURL ? (
               <img
                 src={currentUser.photoURL}
@@ -152,25 +150,22 @@ export const TopBar: React.FC<TopBarProps> = ({
               />
             ) : (
               <div className="w-6 h-6 rounded-full bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center shrink-0">
-                {(currentUser.displayName || currentUser.email || "G").charAt(0).toUpperCase()}
+                {(currentUser.displayName || currentUser.email || "G")
+                  .charAt(0)
+                  .toUpperCase()}
               </div>
             )}
-            <div className="hidden xl:block text-left leading-tight max-w-[160px]">
-              <div className="text-[11px] font-semibold text-white truncate">
-                {currentUser.displayName}
-              </div>
-              <div className="text-[10px] text-blue-200 truncate">
-                {currentUser.email}
-              </div>
-            </div>
+            <span className="hidden xl:inline text-[13px] font-medium text-white max-w-[140px] truncate">
+              {currentUser.displayName}
+            </span>
             <button
               type="button"
               onClick={onSignOut}
               title={`Đăng xuất (${currentUser.email})`}
-              aria-label="Đăng xuất phiên làm việc"
-              className="p-1 text-blue-200 hover:text-white hover:bg-blue-800 rounded transition-colors shrink-0"
+              aria-label="Đăng xuất"
+              className="w-7 h-7 inline-flex items-center justify-center text-blue-200 hover:text-white hover:bg-blue-800 rounded-md transition-colors shrink-0"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>

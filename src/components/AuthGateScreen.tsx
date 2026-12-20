@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, KeyRound, Play, ShieldCheck } from "lucide-react";
 import type { LecturerRole } from "../types/vutech";
+import { isTestDeploymentSite } from "../utils/envBadge";
 import { VutechLogo } from "./VutechLogo";
 
 interface AuthGateScreenProps {
@@ -23,6 +24,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<LecturerRole>("lecturer");
+  const isTestSite = isTestDeploymentSite();
 
   const handleLocalSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -39,8 +41,13 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
         <div className="bg-[#1E3A8A] text-white p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center gap-5">
           <VutechLogo className="w-16 h-16 shrink-0" />
           <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight">
-              TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH - VUTECH
+            <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight flex flex-wrap items-center gap-2">
+              <span>TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH - VUTECH</span>
+              {isTestSite && (
+                <span className="px-2 py-0.5 text-xs font-bold uppercase tracking-wider bg-amber-400 text-slate-950 rounded">
+                  TEST · dev
+                </span>
+              )}
             </h1>
             <p className="text-sm text-amber-300 font-semibold mt-1">
               AI AGENT CHUYỂN ĐỔI SỐ HỌC LIỆU · SOẠN HỌC LIỆU ĐA ĐỊNH DẠNG CHUẨN PLO/CLO

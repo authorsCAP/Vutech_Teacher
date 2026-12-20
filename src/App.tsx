@@ -89,6 +89,7 @@ import {
   parseWorkspaceBackupFile,
   saveWorkspaceData,
 } from "./utils/storage";
+import { isTestDeploymentSite } from "./utils/envBadge";
 
 const INITIAL_AGENT_STEPS: AgentStepState[] = [
   {
@@ -199,6 +200,12 @@ export default function App() {
   const [availableModels, setAvailableModels] = useState<string[]>(() =>
     getStoredAvailableModels()
   );
+
+  useEffect(() => {
+    if (isTestDeploymentSite() && !document.title.endsWith("[TEST]")) {
+      document.title = `${document.title} [TEST]`;
+    }
+  }, []);
 
   useEffect(() => {
     void loadWorkspaceData().then((loaded) => {

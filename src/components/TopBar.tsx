@@ -9,6 +9,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { GoogleLecturerUser } from "../types/vutech";
+import { isTestDeploymentSite } from "../utils/envBadge";
 import { VutechLogo } from "./VutechLogo";
 
 export type AppWorkspaceMode = "agents" | "obe";
@@ -41,6 +42,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onImportBackup,
 }) => {
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const isTestSite = isTestDeploymentSite();
 
   return (
     <header className="shrink-0 bg-[#1E3A8A] text-white border-b border-blue-950 px-4 sm:px-6 py-2.5">
@@ -48,8 +50,15 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="flex items-center gap-3 min-w-0">
           <VutechLogo className="w-10 h-10 shrink-0 shadow-xs" />
           <div className="min-w-0">
-            <h1 className="font-display text-sm sm:text-base font-bold tracking-tight text-white truncate">
-              TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH - VUTECH | AI AGENT CHUYỂN ĐỔI SỐ HỌC LIỆU
+            <h1 className="font-display text-sm sm:text-base font-bold tracking-tight text-white truncate flex items-center gap-2">
+              <span className="truncate">
+                TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH - VUTECH | AI AGENT CHUYỂN ĐỔI SỐ HỌC LIỆU
+              </span>
+              {isTestSite && (
+                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-400 text-slate-950 rounded shrink-0">
+                  TEST · dev
+                </span>
+              )}
             </h1>
             <p className="text-xs text-blue-100 truncate">
               Hệ thống AI Agents soạn học liệu số đa định dạng chuẩn PLO/CLO · vutech.edu.vn

@@ -786,6 +786,39 @@ async function runGeminiJsonPrompt<T>({
   }
 }
 
+export async function runPersonalGeminiRaw({
+  prompt,
+  systemInstruction,
+  responseMimeType,
+  maxOutputTokens = 8192,
+}: {
+  prompt: string;
+  systemInstruction: string;
+  responseMimeType?: "application/json" | "text/plain";
+  maxOutputTokens?: number;
+}): Promise<string> {
+  return runGeminiPrompt({
+    prompt,
+    systemInstruction,
+    responseMimeType,
+    maxOutputTokens,
+  });
+}
+
+export function parseGeminiJsonSafe<T>(rawText: string): T {
+  return parseJsonSafe<T>(rawText);
+}
+
+export async function runPersonalGeminiJson<T>({
+  prompt,
+  systemInstruction,
+}: {
+  prompt: string;
+  systemInstruction: string;
+}): Promise<T> {
+  return runGeminiJsonPrompt<T>({ prompt, systemInstruction });
+}
+
 const VUTECH_SYSTEM_PROMPT =
   "Bạn là Hệ thống Trợ lý Sư phạm AI của Trường Đại học Công nghệ Kỹ thuật Vinh (VUTECH - vutech.edu.vn). Giao tiếp 100% bằng Tiếng Việt chuẩn mực học thuật đại học, xưng hô 'Trợ lý VUTECH' và 'Thầy/Cô'. Không sử dụng thuật ngữ lập trình phức tạp.";
 

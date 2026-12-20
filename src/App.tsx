@@ -1,12 +1,13 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { AlertCircle, Loader2, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2, X } from "lucide-react";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { AuthGateScreen } from "./components/AuthGateScreen";
-import { TopBar } from "./components/TopBar";
+import { TopBar, type AppWorkspaceMode } from "./components/TopBar";
 import {
   clearLocalLecturerSession,
   getStoredLocalLecturer,
   signInAsLocalLecturer,
+  updateLocalLecturerRole,
 } from "./services/authService";
 
 const LeftResourcePanel = lazy(() =>
@@ -22,6 +23,11 @@ const CenterWorkbench = lazy(() =>
 const RightMaterialsPanel = lazy(() =>
   import("./components/RightMaterialsPanel").then((m) => ({
     default: m.RightMaterialsPanel,
+  }))
+);
+const ObeStudioShell = lazy(() =>
+  import("./components/obe/ObeStudioShell").then((m) => ({
+    default: m.ObeStudioShell,
   }))
 );
 import {
@@ -54,6 +60,7 @@ import type {
   CourseItem,
   DigitalMaterial,
   GoogleLecturerUser,
+  LecturerRole,
   MaterialActionMode,
   MaterialActionResult,
   OutputFormatKey,
@@ -178,6 +185,8 @@ export default function App() {
   const [materialActionResult, setMaterialActionResult] =
     useState<MaterialActionResult | null>(null);
 
+  const [workspaceMode, setWorkspaceMode] = useState<AppWorkspaceMode>("agents");
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
@@ -212,9 +221,28 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [workspace, workspaceLoaded]);
 
-  const handleLocalSignIn = (profile: { displayName: string; email?: string }) => {
+  const handleLocalSignIn = (profile: {
+    displayName: string;
+    email?: string;
+    role?: LecturerRole;
+  }) => {
     const user = signInAsLocalLecturer(profile);
     setCurrentUser(user);
+  };
+
+  const handleChangeRole = (role: LecturerRole) => {
+    if (!currentUser) return;
+    setCurrentUser(updateLocalLecturerRole(currentUser, role));
+  };
+
+  const handleObeNotify = (message: string, isError = false) => {
+    if (isError) {
+      setInfoMessage(null);
+      setErrorMessage(message);
+    } else {
+      setErrorMessage(null);
+      setInfoMessage(message);
+    }
   };
 
   const handleSignOut = () => {
@@ -976,9 +1004,11 @@ export default function App() {
     <div className="min-h-screen lg:h-screen flex flex-col bg-slate-50 text-slate-900 lg:overflow-hidden">
       <TopBar
         currentUser={currentUser}
+        workspaceMode={workspaceMode}
         isGeminiConnected={isGeminiConnected}
         activeModel={activeModel}
         availableModels={availableModels}
+        onChangeWorkspaceMode={setWorkspaceMode}
         onSignOut={handleSignOut}
         onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
         onSelectModel={(model) => {
@@ -988,6 +1018,26 @@ export default function App() {
         onExportBackup={() => downloadWorkspaceBackup(workspace)}
         onImportBackup={(f) => void handleImportBackup(f)}
       />
+
+      {infoMessage && (
+        <div
+          role="status"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,680px)] shadow-lg rounded-xl bg-emerald-50 border border-emerald-300 px-4 py-3 flex items-start justify-between gap-3 text-xs text-emerald-900"
+        >
+          <div className="flex items-start gap-2.5 leading-relaxed">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+            <span>{infoMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInfoMessage(null)}
+            aria-label="Đóng thông báo"
+            className="text-emerald-600 hover:text-emerald-900 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {errorMessage && (
         <div
@@ -1017,6 +1067,15 @@ export default function App() {
           </div>
         }
       >
+        {workspaceMode === "obe" ? (
+          <ObeStudioShell
+            currentUser={currentUser}
+            legacyWorkspace={workspace}
+            onChangeRole={handleChangeRole}
+            onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+            onNotify={handleObeNotify}
+          />
+        ) : (
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
           <LeftResourcePanel
             ploData={workspace.ploData}
@@ -1141,6 +1200,7 @@ export default function App() {
             }}
           />
         </div>
+        )}
       </Suspense>
 
       <ApiKeyModal

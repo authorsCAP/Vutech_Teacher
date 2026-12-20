@@ -1,13 +1,25 @@
 import React, { useRef } from "react";
-import { CheckCircle2, Download, KeyRound, LogOut, Upload } from "lucide-react";
+import {
+  CheckCircle2,
+  Download,
+  GraduationCap,
+  KeyRound,
+  LogOut,
+  Sparkles,
+  Upload,
+} from "lucide-react";
 import type { GoogleLecturerUser } from "../types/vutech";
 import { VutechLogo } from "./VutechLogo";
 
+export type AppWorkspaceMode = "agents" | "obe";
+
 interface TopBarProps {
   currentUser: GoogleLecturerUser;
+  workspaceMode: AppWorkspaceMode;
   isGeminiConnected: boolean;
   activeModel: string;
   availableModels: string[];
+  onChangeWorkspaceMode: (mode: AppWorkspaceMode) => void;
   onSignOut: () => void;
   onOpenAuthModal: () => void;
   onSelectModel: (model: string) => void;
@@ -17,9 +29,11 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({
   currentUser,
+  workspaceMode,
   isGeminiConnected,
   activeModel,
   availableModels,
+  onChangeWorkspaceMode,
   onSignOut,
   onOpenAuthModal,
   onSelectModel,
@@ -44,6 +58,34 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Chuyển đổi không gian làm việc: 6 AI Agents <-> Xây dựng bài giảng OBE */}
+          <div className="inline-flex items-center p-0.5 bg-blue-950/75 border border-blue-700 rounded-lg">
+            <button
+              type="button"
+              onClick={() => onChangeWorkspaceMode("agents")}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                workspaceMode === "agents"
+                  ? "bg-white text-[#1E3A8A]"
+                  : "text-blue-100 hover:text-white"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>6 AI Agents</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeWorkspaceMode("obe")}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                workspaceMode === "obe"
+                  ? "bg-amber-400 text-slate-950"
+                  : "text-blue-100 hover:text-white"
+              }`}
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              <span>Xây dựng bài giảng OBE</span>
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={onExportBackup}

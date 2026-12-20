@@ -1,8 +1,9 @@
 import type { VutechBackupFile, VutechWorkspaceData } from "../types/vutech";
 
 const DB_NAME = "vutech_digital_materials_db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = "workspace_store";
+const OBE_STORE_NAME = "obe_studio_store";
 const RECORD_KEY = "vutech_workspace_v1";
 const LOCAL_FALLBACK_KEY = "vutech_workspace_fallback_v1";
 
@@ -24,6 +25,9 @@ function openWorkspaceDb(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME);
+      }
+      if (!db.objectStoreNames.contains(OBE_STORE_NAME)) {
+        db.createObjectStore(OBE_STORE_NAME);
       }
     };
     request.onsuccess = () => resolve(request.result);

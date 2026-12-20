@@ -1,11 +1,16 @@
 import React, { useState } from "react";
 import { CheckCircle2, KeyRound, Play, ShieldCheck } from "lucide-react";
+import type { LecturerRole } from "../types/vutech";
 import { VutechLogo } from "./VutechLogo";
 
 interface AuthGateScreenProps {
   isGeminiConnected: boolean;
   activeModel: string;
-  onLocalSignIn: (profile: { displayName: string; email?: string }) => void;
+  onLocalSignIn: (profile: {
+    displayName: string;
+    email?: string;
+    role?: LecturerRole;
+  }) => void;
   onOpenGeminiKeyModal: () => void;
 }
 
@@ -17,12 +22,14 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
 }) => {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
+  const [role, setRole] = useState<LecturerRole>("lecturer");
 
   const handleLocalSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     onLocalSignIn({
       displayName: displayName.trim(),
       email: email.trim(),
+      role,
     });
   };
 
@@ -56,7 +63,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
           </div>
 
           <form onSubmit={handleLocalSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label
                   htmlFor="lecturer-name-input"
@@ -80,7 +87,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                   htmlFor="lecturer-email-input"
                   className="block text-xs font-semibold text-slate-700 mb-1.5"
                 >
-                  Email hoặc Khoa / Bộ môn{" "}
+                  Email / Khoa{" "}
                   <span className="font-normal text-slate-400">(tùy chọn)</span>
                 </label>
                 <input
@@ -91,6 +98,26 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                   placeholder="VD: giangvien@vutech.edu.vn"
                   className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/30 focus:border-[#1E3A8A]"
                 />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="lecturer-role-select"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Vai trò làm việc
+                </label>
+                <select
+                  id="lecturer-role-select"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as LecturerRole)}
+                  className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/30 focus:border-[#1E3A8A]"
+                >
+                  <option value="lecturer">Giảng viên</option>
+                  <option value="reviewer">Người duyệt (Khoa/BM)</option>
+                  <option value="admin">Quản trị đào tạo</option>
+                  <option value="student">Sinh viên (Chỉ xem)</option>
+                </select>
               </div>
             </div>
 

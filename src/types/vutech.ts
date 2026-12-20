@@ -1,8 +1,12 @@
+export type LecturerRole = "admin" | "lecturer" | "reviewer" | "student";
+
 export interface GoogleLecturerUser {
   uid: string;
   email: string;
   displayName: string;
   photoURL: string | null;
+  role?: LecturerRole;
+  orgUnit?: string;
 }
 
 export interface PloItem {

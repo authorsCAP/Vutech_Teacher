@@ -9,17 +9,20 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "node -e \"import('fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\"",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test tests/obe.test.ts"
   },
   "dependencies": {
     "docx": "^9.17.0",
     "jspdf": "^4.2.1",
+    "jszip": "^3.10.2",
     "lucide-react": "^0.546.0",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
     "pptxgenjs": "^4.0.1",
     "react": "^19.0.1",
-    "react-dom": "^19.0.1"
+    "react-dom": "^19.0.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

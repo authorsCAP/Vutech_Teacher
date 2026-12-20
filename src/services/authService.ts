@@ -1,6 +1,15 @@
-import type { GoogleLecturerUser } from "../types/vutech";
+import type { GoogleLecturerUser, LecturerRole } from "../types/vutech";
 
 const LOCAL_LECTURER_SESSION_KEY = "vutech_local_lecturer_session_v1";
+
+const VALID_ROLES: LecturerRole[] = ["admin", "lecturer", "reviewer", "student"];
+
+function normalizeRole(role: unknown): LecturerRole {
+  if (typeof role === "string" && VALID_ROLES.includes(role as LecturerRole)) {
+    return role as LecturerRole;
+  }
+  return "lecturer";
+}
 
 export function getStoredLocalLecturer(): GoogleLecturerUser | null {
   try {
@@ -16,6 +25,11 @@ export function getStoredLocalLecturer(): GoogleLecturerUser | null {
             ? parsed.email.trim()
             : "giangvien@vutech.edu.vn",
         photoURL: typeof parsed.photoURL === "string" ? parsed.photoURL : null,
+        role: normalizeRole(parsed.role),
+        orgUnit:
+          typeof parsed.orgUnit === "string" && parsed.orgUnit.trim()
+            ? parsed.orgUnit.trim()
+            : "Khoa Công nghệ Thông tin",
       };
     }
     return null;
@@ -27,6 +41,8 @@ export function getStoredLocalLecturer(): GoogleLecturerUser | null {
 export function signInAsLocalLecturer(profile: {
   displayName: string;
   email?: string;
+  role?: LecturerRole;
+  orgUnit?: string;
 }): GoogleLecturerUser {
   const cleanEmail = (profile.email || "").trim();
   const fallbackName = cleanEmail.includes("@")
@@ -39,6 +55,8 @@ export function signInAsLocalLecturer(profile: {
     displayName: cleanName,
     email: cleanEmail || "giangvien@vutech.edu.vn",
     photoURL: null,
+    role: normalizeRole(profile.role),
+    orgUnit: (profile.orgUnit || "").trim() || "Khoa Công nghệ Thông tin",
   };
 
   try {
@@ -47,6 +65,22 @@ export function signInAsLocalLecturer(profile: {
     // Ignore storage quota errors
   }
   return user;
+}
+
+export function updateLocalLecturerRole(
+  current: GoogleLecturerUser,
+  role: LecturerRole
+): GoogleLecturerUser {
+  const next: GoogleLecturerUser = {
+    ...current,
+    role: normalizeRole(role),
+  };
+  try {
+    localStorage.setItem(LOCAL_LECTURER_SESSION_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+  return next;
 }
 
 export function clearLocalLecturerSession(): void {

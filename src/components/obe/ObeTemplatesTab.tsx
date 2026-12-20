@@ -1,5 +1,19 @@
 import React, { useMemo, useRef, useState } from "react";
-import { AlertTriangle, Eye, FileCode2, Loader2, Plus, Upload } from "lucide-react";
+import {
+  AlertTriangle,
+  Bot,
+  Download,
+  Eye,
+  FileCode2,
+  Loader2,
+  Plus,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import {
+  downloadBlankTemplateFormDocx,
+  downloadBlankTemplateFormXlsx,
+} from "../../obe/exporters";
 import { parseObeDocumentFile } from "../../obe/fileParsers";
 import { canPerform } from "../../obe/permissions";
 import { saveTeachingTemplate } from "../../obe/repository";
@@ -7,6 +21,7 @@ import type {
   ObeActor,
   ObeStudioState,
   TemplateKind,
+  TemplateSectionRule,
 } from "../../obe/types";
 import {
   extractTemplatePlaceholders,
@@ -21,16 +36,32 @@ interface ObeTemplatesTabProps {
 }
 
 const TEMPLATE_KIND_LABELS: Record<TemplateKind, string> = {
+  program_m3: "Mẫu 3 · CTĐT & PLO",
+  syllabus_m4: "Mẫu 4 · Đề cương & CLO",
+  plo_clo_matrix: "Ma trận liên kết PLO–CLO",
   schedule: "Lịch trình giảng dạy",
-  lesson_plan: "Giáo án theo buổi",
+  lesson_plan: "Giáo án từng buổi",
   lecture: "Bài giảng lý thuyết",
-  slide: "Slide thuyết trình",
-  rubric: "Rubric đánh giá",
+  slide: "Slide bài giảng (PPTX)",
+  lab: "Bài tập thực hành / Lab",
+  question_bank: "Ngân hàng câu hỏi",
+  rubric: "Ma trận đánh giá & Rubric",
   exam: "Đề kiểm tra / Đề thi",
   answer_key: "Đáp án & Hướng dẫn chấm",
 };
 
+const EXCEL_SUPPORTED_KINDS = new Set<TemplateKind>([
+  "plo_clo_matrix",
+  "schedule",
+  "question_bank",
+  "rubric",
+]);
+
 const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
+  PROGRAM_CODE: "7480201",
+  PROGRAM_NAME: "Công nghệ Thông tin",
+  PROGRAM_VERSION: "v2026",
+  FACULTY: "Khoa Công nghệ Thông tin",
   COURSE_CODE: "KTPM101",
   COURSE_NAME: "Kiểm thử phần mềm (Minh họa)",
   CREDITS: "3",
@@ -56,19 +87,36 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
 }) => {
   const canEdit = canPerform(actor, "manage_templates");
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const initialTpl = state.templates[0];
 
-  const [editingId, setEditingId] = useState<string | undefined>(undefined);
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<TemplateKind>("lesson_plan");
-  const [content, setContent] = useState(
-    "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH (VUTECH)\nHọc phần: {{COURSE_CODE}} — {{COURSE_NAME}}\nTuần {{WEEK}} · Buổi {{SESSION_ORDER}} · {{DURATION_MINUTES}} phút\nMục tiêu & CLO: {{CLO_LIST}}\nTiến trình hoạt động:\n{{ACTIVITIES}}\nĐánh giá:\n{{ASSESSMENTS}}\nNguồn trích dẫn:\n{{SOURCES}}"
+  const [editingId, setEditingId] = useState<string | undefined>(initialTpl?.id);
+  const [name, setName] = useState(initialTpl?.name || "");
+  const [kind, setKind] = useState<TemplateKind>(initialTpl?.kind || "lesson_plan");
+  const [description, setDescription] = useState(initialTpl?.description || "");
+  const [aiInstructions, setAiInstructions] = useState(
+    initialTpl?.aiInstructions || ""
   );
-  const [fontFamily, setFontFamily] = useState("Times New Roman");
-  const [fontSizePt, setFontSizePt] = useState(13);
-  const [fileName, setFileName] = useState<string | undefined>(undefined);
-  const [isOfficial, setIsOfficial] = useState(false);
+  const [sectionRules, setSectionRules] = useState<TemplateSectionRule[]>(
+    initialTpl?.sectionRules || []
+  );
+  const [content, setContent] = useState(
+    initialTpl?.content ||
+      "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH (VUTECH)\nHọc phần: {{COURSE_CODE}} — {{COURSE_NAME}}\nTuần {{WEEK}} · Buổi {{SESSION_ORDER}} · {{DURATION_MINUTES}} phút\nMục tiêu & CLO: {{CLO_LIST}}\nTiến trình hoạt động:\n{{ACTIVITIES}}\nĐánh giá:\n{{ASSESSMENTS}}\nNguồn trích dẫn:\n{{SOURCES}}"
+  );
+  const [fontFamily, setFontFamily] = useState(
+    initialTpl?.fontFamily || "Times New Roman"
+  );
+  const [fontSizePt, setFontSizePt] = useState(initialTpl?.fontSizePt || 13);
+  const [fileName, setFileName] = useState<string | undefined>(initialTpl?.fileName);
+  const [isOfficial, setIsOfficial] = useState(
+    initialTpl ? !initialTpl.isReferenceDefault : false
+  );
   const [isParsing, setIsParsing] = useState(false);
-  const [showPreview, setShowPreview] = useState(true);
+  const [showPreview, setShowPreview] = useState(false);
+
+  const [newRuleTitle, setNewRuleTitle] = useState("");
+  const [newRuleReq, setNewRuleReq] = useState("");
+  const [newRuleExample, setNewRuleExample] = useState("");
 
   const detectedPlaceholders = useMemo(
     () => extractTemplatePlaceholders(content),
@@ -80,6 +128,10 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
     [content]
   );
 
+  const selectedTemplateObj = editingId
+    ? state.templates.find((t) => t.id === editingId)
+    : undefined;
+
   const handleUploadTemplateFile = async (file: File) => {
     setIsParsing(true);
     try {
@@ -88,13 +140,29 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
       if (!name.trim()) setName(parsed.fileName.replace(/\.[^.]+$/, ""));
       setContent(parsed.rawText);
       onNotify(
-        `Đã đọc nội dung biểu mẫu "${parsed.fileName}". Lưu ý: với mẫu DOCX/PPTX bố cục đồ họa phức tạp, hệ thống ưu tiên giữ cấu trúc sạch có thể chỉnh sửa và cảnh báo nếu có khác biệt nhỏ.`
+        `Đã đọc nội dung biểu mẫu "${parsed.fileName}". Hãy bổ sung phần "Mô tả chi tiết để AI hiểu và làm theo" bên dưới để AI sinh đúng chuẩn mẫu này.`
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : String(err), true);
     } finally {
       setIsParsing(false);
     }
+  };
+
+  const handleAddSectionRule = () => {
+    if (!newRuleTitle.trim() || !newRuleReq.trim()) return;
+    setSectionRules((prev) => [
+      ...prev,
+      {
+        id: `sr_${Date.now().toString(36)}`,
+        title: newRuleTitle.trim(),
+        requirement: newRuleReq.trim(),
+        example: newRuleExample.trim() || undefined,
+      },
+    ]);
+    setNewRuleTitle("");
+    setNewRuleReq("");
+    setNewRuleExample("");
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -104,6 +172,9 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
         id: editingId,
         name,
         kind,
+        description,
+        aiInstructions,
+        sectionRules,
         content,
         fileName,
         isReferenceDefault: !isOfficial,
@@ -116,7 +187,7 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
       onChangeState(res.state);
       setEditingId(res.template.id);
       onNotify(
-        `Đã lưu biểu mẫu "${res.template.name}" v${res.template.version} (không tự thay đổi các hồ sơ đã duyệt trước đó).`
+        `Đã lưu biểu mẫu "${res.template.name}" v${res.template.version} kèm mô tả chi tiết cho AI (không làm đổi hồ sơ đã duyệt trước đó).`
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : String(err), true);
@@ -129,6 +200,9 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
     setEditingId(tpl.id);
     setName(tpl.name);
     setKind(tpl.kind);
+    setDescription(tpl.description || "");
+    setAiInstructions(tpl.aiInstructions || "");
+    setSectionRules(tpl.sectionRules || []);
     setContent(tpl.content);
     setFontFamily(tpl.fontFamily);
     setFontSizePt(tpl.fontSizePt);
@@ -136,12 +210,37 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
     setIsOfficial(!tpl.isReferenceDefault);
   };
 
+  const handleDownloadFormDocx = async () => {
+    const target = selectedTemplateObj || {
+      id: "draft_tpl",
+      name: name || "Bieu_Mau_OBE",
+      kind,
+      version: 1,
+      status: "draft" as const,
+      isReferenceDefault: !isOfficial,
+      noticeLabel: isOfficial
+        ? "Biểu mẫu chính thức của đơn vị"
+        : "Mẫu tham khảo – cần đơn vị xác nhận",
+      description,
+      aiInstructions,
+      sectionRules,
+      content,
+      placeholders: detectedPlaceholders,
+      fontFamily,
+      fontSizePt,
+      ownerId: actor.uid,
+      updatedAt: Date.now(),
+    };
+    const file = await downloadBlankTemplateFormDocx(target);
+    onNotify(`Đã tải form mẫu Word (.docx) kèm bảng đặc tả AI: ${file}`);
+  };
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Danh sách biểu mẫu */}
+        {/* Danh sách bộ 9+ biểu mẫu chuẩn */}
         <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-[#1E3A8A]">
               M04 · Kho Biểu mẫu ({state.templates.length})
             </h3>
@@ -151,6 +250,9 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
                 onClick={() => {
                   setEditingId(undefined);
                   setName("");
+                  setDescription("");
+                  setAiInstructions("");
+                  setSectionRules([]);
                   setFileName(undefined);
                 }}
                 className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-[#1E3A8A] rounded-md"
@@ -161,7 +263,11 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
             )}
           </div>
 
-          <div className="space-y-2 max-h-[480px] overflow-y-auto">
+          <p className="text-[11px] text-slate-500 leading-relaxed">
+            Chọn từng biểu mẫu bên dưới để tải file form trắng (.docx/.xlsx) hoặc chỉnh sửa <strong>Mô tả chi tiết để AI hiểu và làm theo</strong>.
+          </p>
+
+          <div className="space-y-2 max-h-[600px] overflow-y-auto pr-0.5">
             {state.templates.map((tpl) => (
               <button
                 key={tpl.id}
@@ -175,35 +281,65 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-slate-900 truncate">{tpl.name}</span>
-                  <span className="font-mono text-[10px] px-1.5 py-0.5 bg-slate-100 rounded">
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 bg-slate-100 rounded shrink-0">
                     v{tpl.version}
                   </span>
                 </div>
                 <div className="text-[11px] text-[#1E3A8A] mt-0.5">
-                  {TEMPLATE_KIND_LABELS[tpl.kind]} · {tpl.fontFamily} {tpl.fontSizePt}pt
+                  {TEMPLATE_KIND_LABELS[tpl.kind] || tpl.kind} · {tpl.fontFamily} {tpl.fontSizePt}pt
                 </div>
-                <div
-                  className={`text-[10px] mt-1 inline-block px-1.5 py-0.5 rounded font-medium ${
-                    tpl.isReferenceDefault
-                      ? "bg-amber-100 text-amber-900"
-                      : "bg-emerald-100 text-emerald-800"
-                  }`}
-                >
-                  {tpl.noticeLabel}
+                <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                      tpl.isReferenceDefault
+                        ? "bg-amber-100 text-amber-900"
+                        : "bg-emerald-100 text-emerald-800"
+                    }`}
+                  >
+                    {tpl.isReferenceDefault ? "Mẫu tham khảo" : "Chính thức"}
+                  </span>
+                  {(tpl.aiInstructions || tpl.sectionRules.length > 0) && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 font-semibold">
+                      <Bot className="w-2.5 h-2.5" />
+                      <span>Có mô tả AI ({tpl.sectionRules.length} mục)</span>
+                    </span>
+                  )}
                 </div>
               </button>
             ))}
           </div>
         </div>
 
-        {/* Trình biên tập biểu mẫu + Placeholder + Preview */}
+        {/* Trình biên tập Biểu mẫu + Mô tả chi tiết cho AI + Đặc tả từng mục */}
         <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-[#1E3A8A] flex items-center gap-1.5">
               <FileCode2 className="w-4 h-4" />
-              <span>{editingId ? "Chỉnh sửa (tạo phiên bản mới)" : "Tạo Biểu mẫu mới"}</span>
+              <span>{editingId ? "Chi tiết Biểu mẫu & Quy tắc cho AI" : "Tạo Biểu mẫu mới"}</span>
             </h3>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleDownloadFormDocx()}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Tải form .docx</span>
+              </button>
+              {EXCEL_SUPPORTED_KINDS.has(kind) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadBlankTemplateFormXlsx(
+                      kind as "plo_clo_matrix" | "schedule" | "question_bank" | "rubric"
+                    ).then((f) => onNotify(`Đã tải form mẫu Excel: ${f}`))
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Tải form .xlsx</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={!canEdit || isParsing}
@@ -211,12 +347,12 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg"
               >
                 {isParsing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                <span>Tải mẫu (.docx/.pptx/.txt)</span>
+                <span>Tải mẫu lên</span>
               </button>
               <input
                 ref={fileRef}
                 type="file"
-                accept=".docx,.pptx,.txt,.md"
+                accept=".docx,.pptx,.xlsx,.txt,.md"
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -230,12 +366,12 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 rounded-lg"
               >
                 <Eye className="w-3.5 h-3.5" />
-                <span>{showPreview ? "Ẩn xem thử" : "Xem thử dữ liệu mẫu"}</span>
+                <span>{showPreview ? "Ẩn xem thử" : "Xem thử"}</span>
               </button>
             </div>
           </div>
 
-          <form onSubmit={handleSave} className="space-y-3 text-xs">
+          <form onSubmit={handleSave} className="space-y-4 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div className="sm:col-span-2">
                 <label className="block font-semibold text-slate-700 mb-1">Tên biểu mẫu *</label>
@@ -249,7 +385,7 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Phân loại</label>
+                <label className="block font-semibold text-slate-700 mb-1">Loại biểu mẫu</label>
                 <select
                   value={kind}
                   onChange={(e) => setKind(e.target.value as TemplateKind)}
@@ -262,6 +398,114 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Mô tả ngắn mục đích của biểu mẫu
+              </label>
+              <input
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="VD: Dùng cho giảng viên soạn giáo án từng buổi theo chuẩn đầu ra CLO..."
+                disabled={!canEdit}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            {/* KHU VỰC MÔ TẢ CHI TIẾT CHO AI HIỂU VÀ LÀM THEO */}
+            <div className="p-3.5 bg-purple-50/70 border border-purple-200 rounded-xl space-y-3">
+              <div className="flex items-center gap-1.5 font-bold text-purple-950">
+                <Bot className="w-4 h-4 text-purple-700 shrink-0" />
+                <span>Mô tả chi tiết &amp; Quy tắc bắt buộc để AI hiểu và làm theo</span>
+              </div>
+
+              <textarea
+                rows={3}
+                value={aiInstructions}
+                onChange={(e) => setAiInstructions(e.target.value)}
+                disabled={!canEdit}
+                placeholder="Nhập hướng dẫn chi tiết cho AI: văn phong, quy tắc chia thời lượng, cách trích dẫn nguồn, yêu cầu bắt buộc và điều không được làm khi sinh theo biểu mẫu này..."
+                className="w-full p-2.5 bg-white border border-purple-200 rounded-lg text-slate-800 leading-relaxed"
+              />
+
+              {/* Đặc tả từng mục trong Form */}
+              <div className="space-y-2">
+                <div className="font-semibold text-purple-950">
+                  Đặc tả chi tiết từng phần trong Form ({sectionRules.length} mục — AI sẽ viết bám sát từng dòng):
+                </div>
+
+                {sectionRules.length > 0 && (
+                  <div className="space-y-1.5">
+                    {sectionRules.map((rule, idx) => (
+                      <div
+                        key={rule.id}
+                        className="p-2.5 bg-white border border-purple-200/80 rounded-lg flex items-start justify-between gap-2"
+                      >
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="font-bold text-[#1E3A8A]">
+                            {idx + 1}. {rule.title}
+                          </div>
+                          <div className="text-slate-700">{rule.requirement}</div>
+                          {rule.example && (
+                            <div className="text-[11px] text-slate-500 italic">
+                              Ví dụ: {rule.example}
+                            </div>
+                          )}
+                        </div>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSectionRules((prev) =>
+                                prev.filter((r) => r.id !== rule.id)
+                              )
+                            }
+                            className="p-1 text-slate-400 hover:text-red-600 shrink-0"
+                            title="Xóa quy tắc mục này"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {canEdit && (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 pt-1">
+                    <input
+                      type="text"
+                      value={newRuleTitle}
+                      onChange={(e) => setNewRuleTitle(e.target.value)}
+                      placeholder="Tên mục (VD: 1. Mục tiêu)"
+                      className="sm:col-span-3 px-2 py-1.5 bg-white border border-purple-200 rounded-md"
+                    />
+                    <input
+                      type="text"
+                      value={newRuleReq}
+                      onChange={(e) => setNewRuleReq(e.target.value)}
+                      placeholder="Yêu cầu AI viết gì trong mục này..."
+                      className="sm:col-span-5 px-2 py-1.5 bg-white border border-purple-200 rounded-md"
+                    />
+                    <input
+                      type="text"
+                      value={newRuleExample}
+                      onChange={(e) => setNewRuleExample(e.target.value)}
+                      placeholder="Ví dụ minh họa (tùy chọn)"
+                      className="sm:col-span-3 px-2 py-1.5 bg-white border border-purple-200 rounded-md"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddSectionRule}
+                      className="sm:col-span-1 px-2 py-1.5 font-semibold text-white bg-purple-700 hover:bg-purple-800 rounded-md"
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -298,7 +542,7 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
                     className="accent-[#1E3A8A]"
                   />
                   <span className="font-semibold text-slate-700">
-                    Đánh dấu là mẫu chính thức của đơn vị
+                    Mẫu chính thức của đơn vị
                   </span>
                 </label>
               </div>
@@ -307,7 +551,7 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                 <label className="font-semibold text-slate-700">
-                  Nội dung cấu trúc & Placeholder (nhấp thẻ để chèn)
+                  Khung cấu trúc &amp; Placeholder (nhấp thẻ để chèn)
                 </label>
                 <span className="text-[11px] text-slate-500">
                   Phát hiện {detectedPlaceholders.length} placeholder
@@ -341,7 +585,7 @@ export const ObeTemplatesTab: React.FC<ObeTemplatesTabProps> = ({
                 disabled={!canEdit}
                 className="px-4 py-2 font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-45 rounded-lg"
               >
-                Lưu biểu mẫu (tăng phiên bản an toàn)
+                Lưu biểu mẫu &amp; Quy tắc AI (tăng phiên bản an toàn)
               </button>
             </div>
           </form>

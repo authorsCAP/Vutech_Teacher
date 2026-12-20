@@ -39,6 +39,33 @@ const OBE_SYSTEM_PROMPT = [
   "6. Trả về đúng định dạng JSON thuần theo yêu cầu (tiếng Việt học thuật chuẩn mực), không viết markdown thừa ngoài JSON.",
 ].join("\n");
 
+export function formatTemplateGuidanceForAi(template?: TeachingTemplate): string {
+  if (!template) return "";
+  const lines: string[] = [
+    `=== BIỂU MẪU BẮT BUỘC ÁP DỤNG: ${template.name} (v${template.version}) ===`,
+  ];
+  if (template.description?.trim()) {
+    lines.push(`- Mục đích biểu mẫu: ${template.description.trim()}`);
+  }
+  if (template.aiInstructions?.trim()) {
+    lines.push(
+      `- MÔ TẢ CHI TIẾT & QUY TẮC BẮT BUỘC CHO AI LÀM THEO:\n${template.aiInstructions.trim()}`
+    );
+  }
+  if (template.sectionRules && template.sectionRules.length > 0) {
+    lines.push("- ĐẶC TẢ CHI TIẾT TỪNG PHẦN TRONG FORM:");
+    template.sectionRules.forEach((rule, idx) => {
+      lines.push(
+        `  ${idx + 1}. ${rule.title}: ${rule.requirement}${
+          rule.example ? ` (Ví dụ tham khảo: ${rule.example})` : ""
+        }`
+      );
+    });
+  }
+  lines.push(`- Khuôn mẫu cấu trúc & placeholder:\n${template.content.slice(0, 1800)}`);
+  return lines.join("\n");
+}
+
 export function isAiConfigured(): boolean {
   return (
     isValidApiKeyFormat(getStoredPersonalApiKey()) &&
@@ -305,10 +332,12 @@ export async function aiSuggestTeachingSchedule({
   courseVersion,
   clos,
   plan,
+  template,
 }: {
   courseVersion: CourseVersion;
   clos: CourseOutcome[];
   plan: TeachingPlan;
+  template?: TeachingTemplate;
 }): Promise<
   Array<{
     week: number;
@@ -337,6 +366,7 @@ RÀNG BUỘC BẮT BUỘC:
 - Số tuần tối đa: ${plan.totalWeeks}, mỗi buổi trung bình ${plan.defaultPeriodsPerSession} tiết (${plan.minutesPerPeriod} phút/tiết).
 - Các chương/mục: ${JSON.stringify(courseVersion.chapters)}
 - Danh sách CLO (chỉ dùng đúng cloId): ${JSON.stringify(clos.map((c) => ({ cloId: c.id, code: c.code, description: c.description })))}
+${formatTemplateGuidanceForAi(template)}
 
 Trả về JSON:
 {
@@ -488,6 +518,7 @@ export async function aiGenerateStudioOutline(
 - Tổng thời lượng buổi: ${params.session.durationMinutes} phút (${params.plan.minutesPerPeriod} phút/tiết)
 - CLO áp dụng (bắt buộc giữ nguyên ID): ${JSON.stringify(effectiveClos.map((c) => ({ cloId: c.id, code: c.code, description: c.description, bloomLevel: c.bloomLevel })))}
 - Yêu cầu giảng viên: Đối tượng=${params.lecturerRequest.targetAudience}, Phương pháp=${params.lecturerRequest.teachingMethod}, Độ sâu=${params.lecturerRequest.depth}, Ví dụ mong muốn=${params.lecturerRequest.examplesHint}, Ghi chú=${params.lecturerRequest.customNotes}
+${formatTemplateGuidanceForAi(params.template)}
 
 HỌC LIỆU ĐƯỢC PHÉP DÙNG (nếu rỗng, ghi rõ vào missingInputs và không bịa nguồn):
 ${contextText}
@@ -566,7 +597,7 @@ export async function aiGenerateStructuredArtifact(
 - CLO hợp lệ (chỉ dùng đúng cloId): ${JSON.stringify(effectiveClos.map((c) => ({ cloId: c.id, code: c.code, description: c.description, bloomLevel: c.bloomLevel })))}
 - Dàn ý giảng viên đã duyệt: ${approvedOutline ? JSON.stringify(approvedOutline.sections) : "Theo nội dung buổi học"}
 - Yêu cầu giảng viên: Đối tượng=${params.lecturerRequest.targetAudience}, Phong cách=${params.lecturerRequest.style}, Phương pháp=${params.lecturerRequest.teachingMethod}, Số slide=${params.lecturerRequest.slideCount}, Độ sâu=${params.lecturerRequest.depth}, Ví dụ=${params.lecturerRequest.examplesHint}, Ghi chú=${params.lecturerRequest.customNotes}
-${params.template ? `- Biểu mẫu tham chiếu (${params.template.name} v${params.template.version}):\n${params.template.content.slice(0, 1500)}` : ""}
+${formatTemplateGuidanceForAi(params.template)}
 
 HỌC LIỆU NGUỒN ĐƯỢC PHÉP TRÍCH DẪN (chỉ dùng đúng sourceId bên dưới, KHÔNG BỊA nguồn mới):
 ${contextText}

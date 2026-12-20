@@ -1186,3 +1186,234 @@ export async function downloadObeCourseBundleZip(
   triggerBrowserDownload(bytes, "application/zip", fileName);
   return fileName;
 }
+
+/**
+ * Tạo và tải file biểu mẫu trắng (.docx) kèm bảng đặc tả từng mục để giảng viên điền theo đúng form
+ * hoặc làm tài liệu chuẩn hướng dẫn cho AI (M01, M02, M04).
+ */
+export async function buildBlankTemplateFormDocxBytes(
+  template: TeachingTemplate
+): Promise<{ bytes: Uint8Array; fileName: string }> {
+  const {
+    AlignmentType,
+    BorderStyle,
+    Document,
+    HeadingLevel,
+    Packer,
+    Paragraph,
+    Table,
+    TableCell,
+    TableRow,
+    TextRun,
+    WidthType,
+  } = await import("docx");
+
+  const font = template.fontFamily || "Times New Roman";
+  const halfPt = Math.round((template.fontSizePt || 13) * 2);
+  const borderLight = {
+    top: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
+    bottom: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
+    left: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
+    right: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
+  };
+  const cell = (text: string, bold = false, fill?: string) =>
+    new TableCell({
+      borders: borderLight,
+      shading: fill ? { fill } : undefined,
+      margins: { top: 80, bottom: 80, left: 120, right: 120 },
+      children: [
+        new Paragraph({
+          children: [
+            new TextRun({
+              text,
+              bold,
+              font,
+              size: Math.max(18, halfPt - 2),
+              color: bold ? "1E3A8A" : "0F172A",
+            }),
+          ],
+        }),
+      ],
+    });
+
+  const children: Array<InstanceType<typeof Paragraph> | InstanceType<typeof Table>> = [
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      children: [
+        new TextRun({
+          text: "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH (VUTECH)",
+          bold: true,
+          color: "1E3A8A",
+          font,
+          size: halfPt,
+        }),
+      ],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 100, after: 80 },
+      children: [
+        new TextRun({
+          text: template.name.toUpperCase(),
+          bold: true,
+          font,
+          size: halfPt + 4,
+        }),
+      ],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 180 },
+      children: [
+        new TextRun({
+          text: `Phiên bản v${template.version} · ${template.noticeLabel}`,
+          italics: true,
+          color: "64748B",
+          font,
+          size: Math.max(18, halfPt - 4),
+        }),
+      ],
+    }),
+    new Paragraph({
+      heading: HeadingLevel.HEADING_2,
+      spacing: { before: 140, after: 80 },
+      children: [
+        new TextRun({
+          text: "I. KHUNG BIỂU MẪU ĐỂ ĐIỀN NỘI DUNG",
+          bold: true,
+          color: "1E3A8A",
+          font,
+          size: halfPt + 2,
+        }),
+      ],
+    }),
+    ...template.content.split(/\n/).map(
+      (line) =>
+        new Paragraph({
+          spacing: { after: 80, line: 276 },
+          children: [new TextRun({ text: line, font, size: halfPt })],
+        })
+    ),
+  ];
+
+  if (template.aiInstructions?.trim() || template.sectionRules.length > 0) {
+    children.push(
+      new Paragraph({
+        heading: HeadingLevel.HEADING_2,
+        spacing: { before: 240, after: 100 },
+        children: [
+          new TextRun({
+            text: "II. MÔ TẢ CHI TIẾT & QUY TẮC CHO GIẢNG VIÊN / AI LÀM THEO",
+            bold: true,
+            color: "1E3A8A",
+            font,
+            size: halfPt + 2,
+          }),
+        ],
+      })
+    );
+
+    if (template.aiInstructions?.trim()) {
+      children.push(
+        new Paragraph({
+          spacing: { after: 120, line: 276 },
+          children: [
+            new TextRun({ text: "Quy tắc chung: ", bold: true, font, size: halfPt }),
+            new TextRun({ text: template.aiInstructions.trim(), font, size: halfPt }),
+          ],
+        })
+      );
+    }
+
+    if (template.sectionRules.length > 0) {
+      children.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [
+            new TableRow({
+              children: [
+                cell("Phần / Mục trong Form", true, "EFF6FF"),
+                cell("Yêu cầu chi tiết (để AI hiểu & làm theo)", true, "EFF6FF"),
+                cell("Ví dụ minh họa", true, "EFF6FF"),
+              ],
+            }),
+            ...template.sectionRules.map(
+              (r) =>
+                new TableRow({
+                  children: [
+                    cell(r.title, true),
+                    cell(r.requirement),
+                    cell(r.example || "-"),
+                  ],
+                })
+            ),
+          ],
+        })
+      );
+    }
+  }
+
+  const doc = new Document({ sections: [{ children }] });
+  const rawBuffer = await Packer.toBuffer(doc);
+  const fileName = `MAU_${cleanToken(template.kind)}_v${template.version}.docx`;
+  return { bytes: new Uint8Array(rawBuffer), fileName };
+}
+
+export async function downloadBlankTemplateFormDocx(
+  template: TeachingTemplate
+): Promise<string> {
+  const { bytes, fileName } = await buildBlankTemplateFormDocxBytes(template);
+  triggerBrowserDownload(
+    bytes,
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    fileName
+  );
+  return fileName;
+}
+
+export async function downloadBlankTemplateFormXlsx(
+  kind: "plo_clo_matrix" | "schedule" | "question_bank" | "rubric"
+): Promise<string> {
+  const XLSX = await import("xlsx");
+  const wb = XLSX.utils.book_new();
+  let fileName = "MAU_OBE.xlsx";
+
+  if (kind === "plo_clo_matrix") {
+    const rows = [
+      ["Mã CLO", "Mô tả nguyên văn CLO", "Mức Bloom", "PLO1", "PLO2", "PLO3", "PLO4", "Minh chứng"],
+      ["CLO1", "Giải thích nguyên lý...", "Hiểu", "I", "", "", "", "Bài kiểm tra ngắn tuần 1"],
+      ["CLO2", "Thiết kế...", "Vận dụng", "", "R", "", "", "Bài thực hành tuần 2"],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), "Mau_MaTran_PLO_CLO");
+    fileName = "MAU_MATRAN_PLO_CLO.xlsx";
+  } else if (kind === "schedule") {
+    const rows = [
+      ["Tuần", "Buổi", "Ngày", "Chương/Mục", "Tên buổi học", "LT", "TH", "TL", "Tự học", "CLO", "Nội dung chính", "Phương pháp", "Đánh giá"],
+      [1, 1, "2026-09-07", "Chương 1", "Tên buổi 1", 3, 0, 0, 0, "CLO1", "Nội dung trọng tâm...", "Thuyết giảng", "Câu hỏi đầu giờ"],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), "Mau_LichTrinh");
+    fileName = "MAU_LICHTRINH_GIANGDAY.xlsx";
+  } else if (kind === "question_bank") {
+    const rows = [
+      ["STT", "Mã CLO", "Loại (MCQ/ESSAY/LAB)", "Mức Bloom", "Độ khó", "Điểm", "Đề bài / Câu hỏi", "Phương án A|B|C|D", "Đáp án đúng", "Giải thích", "Rubric chấm điểm", "Nguồn (Trang/Mục)"],
+      [1, "CLO1", "MCQ", "Hiểu", "easy", 2, "Nội dung câu hỏi...", "A. ... | B. ... | C. ... | D. ...", "A", "Giải thích ngắn...", "Đúng đáp án A đạt 2đ", "Trang 1"],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), "Mau_NganHangCauHoi");
+    fileName = "MAU_NGANHANG_CAUHOI.xlsx";
+  } else {
+    const rows = [
+      ["Tiêu chí đánh giá", "CLO", "Trọng số (%)", "Giỏi (85-100%)", "Khá (70-84%)", "Đạt (50-69%)", "Chưa đạt (<50%)"],
+      ["Thiết kế phương án / bài tập", "CLO2", 50, "Đầy đủ, tối ưu, đúng chuẩn", "Đúng cơ bản, thiếu 1-2 biên", "Đạt yêu cầu tối thiểu", "Sai phương pháp hoặc thiếu"],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), "Mau_Rubric_DanhGia");
+    fileName = "MAU_MATRAN_DANHGIA_RUBRIC.xlsx";
+  }
+
+  const out = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  triggerBrowserDownload(
+    new Uint8Array(out),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    fileName
+  );
+  return fileName;
+}

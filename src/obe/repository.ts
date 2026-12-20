@@ -33,6 +33,7 @@ import type {
   TeachingSession,
   TeachingTemplate,
   TemplateKind,
+  TemplateSectionRule,
 } from "./types";
 import {
   extractTemplatePlaceholders,
@@ -511,6 +512,9 @@ export function saveTeachingTemplate(
     name: string;
     kind: TemplateKind;
     content: string;
+    description?: string;
+    aiInstructions?: string;
+    sectionRules?: TemplateSectionRule[];
     fileName?: string;
     isReferenceDefault?: boolean;
     noticeLabel?: string;
@@ -537,6 +541,9 @@ export function saveTeachingTemplate(
       (input.isReferenceDefault
         ? "Mẫu tham khảo – cần đơn vị xác nhận"
         : "Biểu mẫu đơn vị"),
+    description: (input.description ?? prev?.description ?? "").trim(),
+    aiInstructions: (input.aiInstructions ?? prev?.aiInstructions ?? "").trim(),
+    sectionRules: input.sectionRules ?? prev?.sectionRules ?? [],
     fileName: input.fileName ?? prev?.fileName,
     content: input.content,
     placeholders,

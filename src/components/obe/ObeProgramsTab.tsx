@@ -10,6 +10,7 @@ import {
   Upload,
 } from "lucide-react";
 import { aiExtractProgramPlos, isAiConfigured } from "../../obe/aiService";
+import { downloadBlankTemplateFormDocx } from "../../obe/exporters";
 import {
   heuristicExtractPlosFromText,
   parseObeDocumentFile,
@@ -57,6 +58,7 @@ export const ObeProgramsTab: React.FC<ObeProgramsTabProps> = ({
   onNotify,
 }) => {
   const canEdit = canPerform(actor, "manage_programs");
+  const tplM3 = state.templates.find((t) => t.kind === "program_m3");
   const [selectedPvId, setSelectedPvId] = useState(
     () => state.programVersions[0]?.id || ""
   );
@@ -393,6 +395,34 @@ export const ObeProgramsTab: React.FC<ObeProgramsTabProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {tplM3 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadBlankTemplateFormDocx(tplM3).then((f) =>
+                        onNotify(`Đã tải form Mẫu 3 chuẩn (.docx): ${f}`)
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Tải form Mẫu 3</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => {
+                      setPreviewFileName("Mau3_Form_ThamKhao.txt");
+                      setPreviewRawText(tplM3.content);
+                      onNotify("Đã chèn khung Mẫu 3 chuẩn vào ô nguồn — Thầy/Cô có thể điền trực tiếp theo form.");
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg"
+                  >
+                    Chèn khung Mẫu 3
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 disabled={!canEdit || isParsing}

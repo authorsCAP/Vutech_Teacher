@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   Loader2,
   Plus,
   Sparkles,
@@ -9,6 +10,7 @@ import {
   Upload,
 } from "lucide-react";
 import { aiExtractCourseSyllabus, isAiConfigured } from "../../obe/aiService";
+import { downloadBlankTemplateFormDocx } from "../../obe/exporters";
 import {
   heuristicExtractCourseFromText,
   parseObeDocumentFile,
@@ -45,6 +47,7 @@ export const ObeCoursesTab: React.FC<ObeCoursesTabProps> = ({
   onNotify,
 }) => {
   const canEdit = canPerform(actor, "manage_courses");
+  const tplM4 = state.templates.find((t) => t.kind === "syllabus_m4");
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const [programVersionId, setProgramVersionId] = useState(
@@ -524,7 +527,35 @@ export const ObeCoursesTab: React.FC<ObeCoursesTabProps> = ({
                 Thiếu dữ liệu sẽ được đánh dấu cần bổ sung; hệ thống không tự bịa số tiết hoặc trọng số.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {tplM4 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadBlankTemplateFormDocx(tplM4).then((f) =>
+                        onNotify(`Đã tải form Mẫu 4 chuẩn (.docx): ${f}`)
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Form Mẫu 4</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => {
+                      setSyllabusFileName("Mau4_DeCuong_ThamKhao.txt");
+                      setRawSyllabus(tplM4.content);
+                      onNotify("Đã chèn khung Mẫu 4 chuẩn vào ô Đề cương.");
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg"
+                  >
+                    Chèn khung
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 disabled={!canEdit || isParsing}

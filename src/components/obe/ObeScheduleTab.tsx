@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { aiSuggestTeachingSchedule, isAiConfigured } from "../../obe/aiService";
 import {
+  downloadBlankTemplateFormXlsx,
   downloadObeScheduleDocx,
   downloadObeScheduleXlsx,
 } from "../../obe/exporters";
@@ -222,10 +223,14 @@ export const ObeScheduleTab: React.FC<ObeScheduleTabProps> = ({
     }
     setIsAiBuilding(true);
     try {
+      const scheduleTemplate = state.templates.find(
+        (t) => t.kind === "schedule"
+      );
       const suggested = await aiSuggestTeachingSchedule({
         courseVersion: activeCourse,
         clos: courseClos,
         plan: activePlan,
+        template: scheduleTemplate,
       });
       let next = state;
       for (const s of suggested) {
@@ -311,6 +316,14 @@ export const ObeScheduleTab: React.FC<ObeScheduleTabProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void downloadBlankTemplateFormXlsx("schedule")}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Form lịch mẫu (.xlsx)</span>
+            </button>
             {activePlan && (
               <>
                 <button

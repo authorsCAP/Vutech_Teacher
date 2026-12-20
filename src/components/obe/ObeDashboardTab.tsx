@@ -18,6 +18,7 @@ import {
   validateAssessmentWeights,
   validateTeachingPlan,
 } from "../../obe/validation";
+import { ObeArchitectureFlow } from "./ObeArchitectureFlow";
 
 export type ObeTabKey =
   | "dashboard"
@@ -344,6 +345,13 @@ export const ObeDashboardTab: React.FC<ObeDashboardTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Sơ đồ Kiến trúc OBE 6 tầng trực quan & tương tác */}
+      <ObeArchitectureFlow
+        state={state}
+        activeCourse={activeCourse}
+        onNavigateTab={onNavigateTab}
+      />
 
       {/* Empty State */}
       {!activeCourse ? (

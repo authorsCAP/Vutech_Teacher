@@ -125,7 +125,13 @@ export const ObeStudioTab: React.FC<ObeStudioTabProps> = ({
   const [selectedSessionIds, setSelectedSessionIds] = useState<string[]>([]);
   const [selectedKinds, setSelectedKinds] = useState<ArtifactKind[]>(["lesson_plan"]);
   const [selectedTemplateId, setSelectedTemplateId] = useState(
-    () => state.templates[0]?.id || ""
+    () =>
+      state.templates.find((t) => t.kind === "lesson_plan")?.id ||
+      state.templates[0]?.id ||
+      ""
+  );
+  const selectedTemplateObj = state.templates.find(
+    (t) => t.id === selectedTemplateId
   );
   const [selectedResourceIds, setSelectedResourceIds] = useState<string[]>([]);
   const [targetAudience, setTargetAudience] = useState("Sinh viên đại học chính quy");
@@ -622,6 +628,19 @@ export const ObeStudioTab: React.FC<ObeStudioTabProps> = ({
                   </option>
                 ))}
               </select>
+
+              {selectedTemplateObj && (selectedTemplateObj.aiInstructions || selectedTemplateObj.sectionRules.length > 0) && (
+                <div className="p-2 bg-purple-50 border border-purple-200 rounded text-[11px] text-purple-950 space-y-1">
+                  <div className="font-bold">
+                    Quy tắc AI sẽ tuân thủ theo mẫu này ({selectedTemplateObj.sectionRules.length} mục):
+                  </div>
+                  {selectedTemplateObj.aiInstructions && (
+                    <p className="line-clamp-3 text-purple-900">
+                      {selectedTemplateObj.aiInstructions}
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="text-[11px] text-slate-600">
                 Phạm vi tài liệu được phép dùng ({effectiveResources.length}):

@@ -37,6 +37,8 @@ export function buildSoftwareTestingDemoState(actor: ObeActor): ObeStudioState {
   );
 
   const templates = createDefaultReferenceTemplates(actor.uid);
+  const lessonPlanTpl =
+    templates.find((t) => t.kind === "lesson_plan") || templates[0];
 
   const artifactId = "demo_art_session2_lp";
   const revisionId = "demo_rev_session2_lp_v1";
@@ -404,7 +406,7 @@ export function buildSoftwareTestingDemoState(actor: ObeActor): ObeStudioState {
         sessionId: "demo_sess_2",
         kind: "lesson_plan",
         title: "Giáo án Buổi 2: Thiết kế ca kiểm thử bằng phân lớp tương đương (Minh họa)",
-        templateId: templates[0].id,
+        templateId: lessonPlanTpl.id,
         ownerId: actor.uid,
         publishedToStudents: false,
         currentRevisionId: revisionId,
@@ -619,8 +621,8 @@ export function buildSoftwareTestingDemoState(actor: ObeActor): ObeStudioState {
           courseVersionId,
           planId,
           sessionId: "demo_sess_2",
-          templateId: templates[0].id,
-          templateVersion: templates[0].version,
+          templateId: lessonPlanTpl.id,
+          templateVersion: lessonPlanTpl.version,
           resourceVersions: [
             {
               resourceId,

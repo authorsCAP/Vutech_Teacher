@@ -3,9 +3,13 @@ import test from "node:test";
 import JSZip from "jszip";
 import * as XLSX from "xlsx";
 import { runServerObeValidation } from "../lib/obeServerValidate.js";
-import { buildManualDraftArtifactContent } from "../src/obe/aiService";
+import {
+  buildManualDraftArtifactContent,
+  formatTemplateGuidanceForAi,
+} from "../src/obe/aiService";
 import { buildSoftwareTestingDemoState } from "../src/obe/demoFixture";
 import {
+  buildBlankTemplateFormDocxBytes,
   buildObeArtifactDocxBytes,
   buildObeCourseBundleZipBytes,
   buildObeMatrixXlsxBytes,
@@ -39,7 +43,10 @@ import {
   upsertTeachingSession,
 } from "../src/obe/repository";
 import { searchAuthorizedChunks } from "../src/obe/search";
-import { createEmptyObeState } from "../src/obe/storage";
+import {
+  createDefaultReferenceTemplates,
+  createEmptyObeState,
+} from "../src/obe/storage";
 import type { ObeActor } from "../src/obe/types";
 import {
   computeCloCoverage,
@@ -262,13 +269,14 @@ test("TC05 & TC06: Sinh giáo án Buổi 2 đúng CLO/thời lượng/phạm vi 
   const rev2 = st.revisions[0];
 
   // Kiểm tra giáo án demo Buổi 2 hợp lệ 100% (0 lỗi chặn duyệt)
+  const lessonPlanTpl = st.templates.find((t) => t.kind === "lesson_plan")!;
   const issues = validateArtifactRevision({
     revision: rev2,
     courseVersion: cv,
     clos: st.courseOutcomes,
     session: session2,
     resources: st.resources,
-    template: st.templates[0],
+    template: lessonPlanTpl,
   });
   assert.equal(issues.filter((i) => i.blockingApproval).length, 0);
   assert.equal(rev2.structuredContent.durationMinutes, 150);
@@ -518,13 +526,14 @@ test("TC12 & TC13: Export DOCX/PPTX/XLSX/ZIP mở được, tiếng Việt chu�
   const publishedArt = { ...art, publishedToStudents: true };
 
   // 1. DOCX Bản Giảng viên & Bản Sinh viên
+  const lessonPlanTpl = st.templates.find((t) => t.kind === "lesson_plan")!;
   const teacherDocx = await buildObeArtifactDocxBytes({
     artifact: publishedArt,
     revision: approvedRev,
     courseVersion: cv,
     clos: st.courseOutcomes,
     session: sess2,
-    template: st.templates[0],
+    template: lessonPlanTpl,
     audience: "teacher",
   });
   assert.match(teacherDocx.fileName, /^KTPM101_GIAOAN_T2-B2_v1\.docx$/);
@@ -542,7 +551,7 @@ test("TC12 & TC13: Export DOCX/PPTX/XLSX/ZIP mở được, tiếng Việt chu�
     courseVersion: cv,
     clos: st.courseOutcomes,
     session: sess2,
-    template: st.templates[0],
+    template: lessonPlanTpl,
     audience: "student",
   });
   assert.match(studentDocx.fileName, /^KTPM101_GIAOAN_T2-B2_v1_SINHVIEN\.docx$/);
@@ -688,4 +697,43 @@ test("TC15: Đồng bộ dữ liệu 3 tầng cũ không phá hủy & validator 
   });
   assert.ok(issues.some((i) => i.rule === "INVALID_CLO_REF" && i.blockingApproval));
   assert.ok(issues.some((i) => i.rule === "UNFILLED_PLACEHOLDER" && i.blockingApproval));
+});
+
+test("TC16: Đủ 9 biểu mẫu chuẩn kiến trúc OBE kèm mô tả/quy tắc AI và xuất được form trắng .docx", async () => {
+  const defaults = createDefaultReferenceTemplates(LECTURER.uid);
+  const expectedKinds = [
+    "program_m3",
+    "syllabus_m4",
+    "plo_clo_matrix",
+    "lesson_plan",
+    "slide",
+    "schedule",
+    "lab",
+    "question_bank",
+    "rubric",
+  ];
+  for (const kind of expectedKinds) {
+    const tpl = defaults.find((t) => t.kind === kind);
+    assert.ok(tpl, `Thiếu biểu mẫu mặc định cho loại: ${kind}`);
+    assert.ok(tpl.description.trim().length > 10, `Thiếu description cho ${kind}`);
+    assert.ok(tpl.aiInstructions.trim().length > 20, `Thiếu aiInstructions cho ${kind}`);
+    assert.ok(tpl.sectionRules.length >= 2, `Cần ít nhất 2 sectionRules cho ${kind}`);
+  }
+
+  const lpTpl = defaults.find((t) => t.kind === "lesson_plan")!;
+  const aiGuidance = formatTemplateGuidanceForAi(lpTpl);
+  assert.ok(aiGuidance.includes(lpTpl.name));
+  assert.ok(aiGuidance.includes("MÔ TẢ CHI TIẾT & QUY TẮC BẮT BUỘC CHO AI LÀM THEO"));
+  assert.ok(aiGuidance.includes("ĐẶC TẢ CHI TIẾT TỪNG PHẦN TRONG FORM"));
+  assert.ok(aiGuidance.includes(lpTpl.sectionRules[0].title));
+  assert.ok(aiGuidance.includes(lpTpl.sectionRules[0].requirement));
+
+  const m3Tpl = defaults.find((t) => t.kind === "program_m3")!;
+  const formDocx = await buildBlankTemplateFormDocxBytes(m3Tpl);
+  assert.match(formDocx.fileName, /^MAU_PROGRAMM3_v1\.docx$/);
+  const zip = await JSZip.loadAsync(formDocx.bytes);
+  const xml = await zip.file("word/document.xml")!.async("string");
+  assert.ok(xml.includes("KHUNG BIỂU MẪU ĐỂ ĐIỀN NỘI DUNG"));
+  assert.ok(xml.includes("MÔ TẢ CHI TIẾT &amp; QUY TẮC"));
+  assert.ok(xml.includes(m3Tpl.sectionRules[0].title));
 });

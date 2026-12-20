@@ -8,13 +8,25 @@ export type ResourceKind = "primary" | "reference" | "supplementary";
 export type ParseStatus = "parsed" | "error" | "manual";
 
 export type TemplateKind =
+  | "program_m3"
+  | "syllabus_m4"
+  | "plo_clo_matrix"
   | "schedule"
   | "lesson_plan"
   | "lecture"
   | "slide"
+  | "lab"
+  | "question_bank"
   | "rubric"
   | "exam"
   | "answer_key";
+
+export interface TemplateSectionRule {
+  id: string;
+  title: string;
+  requirement: string;
+  example?: string;
+}
 
 export type ArtifactKind =
   | "lesson_plan"
@@ -157,6 +169,9 @@ export interface TeachingTemplate {
   status: ObeStatus;
   isReferenceDefault: boolean;
   noticeLabel: string;
+  description: string;
+  aiInstructions: string;
+  sectionRules: TemplateSectionRule[];
   fileName?: string;
   content: string;
   placeholders: string[];

@@ -1,5 +1,17 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, ExternalLink, KeyRound, Loader2, LogOut, X } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  KeyRound,
+  Loader2,
+  LogOut,
+  X,
+} from "lucide-react";
 import {
   clearPersonalGeminiSession,
   getStoredActiveModel,
@@ -24,6 +36,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
   onDisconnected,
 }) => {
   const [apiKeyInput, setApiKeyInput] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [showGuide, setShowGuide] = useState(true);
   const [isValidating, setIsValidating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -32,9 +46,13 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setApiKeyInput(getStoredPersonalApiKey());
+      const savedKey = getStoredPersonalApiKey();
+      setApiKeyInput(savedKey);
       setActiveModel(getStoredActiveModel());
       setAvailableModels(getStoredAvailableModels());
+      setShowKey(false);
+      // Mở sẵn hướng dẫn nếu giảng viên chưa lưu API Key
+      setShowGuide(!isValidApiKeyFormat(savedKey));
       setErrorMessage(null);
       setStatusMessage(null);
     }
@@ -64,6 +82,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
       const result = await verifyAndDiscoverModels(trimmed);
       setActiveModel(result.activeModel);
       setAvailableModels(result.availableModels);
+      setShowGuide(false);
       setStatusMessage(
         `Xác thực thành công! Mô hình đang hoạt động: ${result.activeModel}`
       );
@@ -81,6 +100,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     setApiKeyInput("");
     setActiveModel("");
     setAvailableModels([]);
+    setShowGuide(true);
     setErrorMessage(null);
     setStatusMessage("Đã đăng xuất và xóa mã API Key cá nhân khỏi trình duyệt.");
     onDisconnected();
@@ -101,8 +121,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
       aria-modal="true"
       aria-labelledby="vutech-auth-modal-title"
     >
-      <div className="w-full max-w-lg bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
-        <div className="px-5 py-4 bg-[#1E3A8A] text-white flex items-center justify-between gap-4">
+      <div className="w-full max-w-xl max-h-[90vh] flex flex-col bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
+        <div className="px-5 py-4 bg-[#1E3A8A] text-white flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <KeyRound className="w-4 h-4 text-amber-300 shrink-0" />
             <h2
@@ -122,7 +142,10 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleVerifyAndSave(e)} className="p-5 space-y-4">
+        <form
+          onSubmit={(e) => void handleVerifyAndSave(e)}
+          className="p-5 space-y-4 overflow-y-auto"
+        >
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label
@@ -135,28 +158,126 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                 href="https://aistudio.google.com/apikey"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#1E3A8A] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#1E3A8A] hover:underline"
               >
-                <span>Lấy mã miễn phí</span>
+                <span>Mở Google AI Studio (miễn phí)</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
             </div>
 
-            <input
-              id="vutech-personal-key-input"
-              type="password"
-              value={apiKeyInput}
-              onChange={(e) => {
-                setApiKeyInput(e.target.value);
-                if (errorMessage) setErrorMessage(null);
-              }}
-              placeholder="Dán mã API Key cá nhân (bắt đầu bằng AIza... hoặc AQ....) lấy từ Google AI Studio"
-              autoComplete="off"
-              className="w-full px-3 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-            />
+            <div className="relative">
+              <input
+                id="vutech-personal-key-input"
+                type={showKey ? "text" : "password"}
+                value={apiKeyInput}
+                onChange={(e) => {
+                  setApiKeyInput(e.target.value);
+                  if (errorMessage) setErrorMessage(null);
+                }}
+                placeholder="Dán mã API Key (bắt đầu bằng AIza...) tại đây"
+                autoComplete="off"
+                className="w-full pl-3 pr-10 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowKey((prev) => !prev)}
+                aria-label={showKey ? "Ẩn mã API Key" : "Hiện mã API Key"}
+                title={showKey ? "Ẩn mã API Key" : "Hiện mã API Key"}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded"
+              >
+                {showKey ? (
+                  <EyeOff className="w-4 h-4" />
+                ) : (
+                  <Eye className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+
             <p className="text-xs text-slate-500 leading-relaxed">
               Mã khóa được lưu cục bộ trong trình duyệt của Thầy/Cô (<code className="font-mono">localStorage</code>) và kết nối trực tiếp tới Google Gemini API (tự động dùng máy chủ dự phòng nếu mạng nội bộ chặn). Chỉ nhập khóa cá nhân trên thiết bị tin cậy.
             </p>
+          </div>
+
+          {/* HƯỚNG DẪN 4 BƯỚC LẤY API KEY MIỄN PHÍ CHO NGƯỜI MỚI */}
+          <div className="bg-blue-50/70 border border-blue-200 rounded-xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowGuide((prev) => !prev)}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-blue-100/60 transition-colors"
+            >
+              <span className="inline-flex items-center gap-2 text-xs font-bold text-[#1E3A8A]">
+                <HelpCircle className="w-4 h-4 shrink-0" />
+                <span>Chưa có mã? Xem hướng dẫn lấy API Key miễn phí (4 bước · ~1 phút)</span>
+              </span>
+              {showGuide ? (
+                <ChevronUp className="w-4 h-4 text-[#1E3A8A] shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#1E3A8A] shrink-0" />
+              )}
+            </button>
+
+            {showGuide && (
+              <div className="px-3.5 pb-3.5 pt-1 space-y-2.5 text-xs text-slate-700 border-t border-blue-200/70">
+                <ol className="space-y-2">
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#1E3A8A] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      1
+                    </span>
+                    <div className="leading-relaxed">
+                      Mở trang lấy khóa chính thức của Google:{" "}
+                      <a
+                        href="https://aistudio.google.com/apikey"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#1E3A8A] underline"
+                      >
+                        <span>aistudio.google.com/apikey</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  </li>
+
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#1E3A8A] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      2
+                    </span>
+                    <div className="leading-relaxed">
+                      Đăng nhập bằng <strong>Gmail cá nhân (<code className="font-mono">@gmail.com</code>)</strong>.{" "}
+                      <span className="text-slate-500">
+                        (Nên dùng Gmail cá nhân vì email cơ quan/trường học <code className="font-mono">.edu.vn</code> thường bị Google tắt gói miễn phí).
+                      </span>{" "}
+                      Nếu hiện bảng điều khoản lần đầu, tích đồng ý rồi bấm <strong>Continue</strong>.
+                    </div>
+                  </li>
+
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#1E3A8A] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      3
+                    </span>
+                    <div className="leading-relaxed">
+                      Bấm nút <strong>Create API key</strong> (Tạo khóa API) → chọn{" "}
+                      <strong>Create API key in new project</strong>. Hoàn toàn{" "}
+                      <strong>miễn phí</strong>, không cần nhập thẻ ngân hàng hay bật Billing.
+                    </div>
+                  </li>
+
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#1E3A8A] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      4
+                    </span>
+                    <div className="leading-relaxed">
+                      Bấm biểu tượng <strong>Copy</strong> (Sao chép) đoạn mã bắt đầu bằng{" "}
+                      <code className="font-mono font-semibold text-slate-900">AIza...</code>, quay lại hộp thoại này, <strong>dán vào ô nhập phía trên</strong> rồi bấm{" "}
+                      <strong>Xác thực &amp; Lưu</strong>.
+                    </div>
+                  </li>
+                </ol>
+
+                <div className="p-2 bg-white/85 border border-blue-200/80 rounded-lg text-[11px] text-slate-600 leading-relaxed">
+                  <strong>Mẹo:</strong> Thầy/Cô chỉ cần lấy và dán <strong>1 lần duy nhất</strong> trên máy tính của mình — trình duyệt sẽ tự ghi nhớ cho các lần soạn bài tiếp theo.
+                </div>
+              </div>
+            )}
           </div>
 
           {availableModels.length > 0 && activeModel && (

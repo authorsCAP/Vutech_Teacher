@@ -408,7 +408,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 Tầng 1: Chuẩn PLO &amp; Mẫu bài giảng
               </div>
               <div
-                className={`text-xs truncate ${
+                className={`text-xs truncate mt-0.5 ${
                   openTier === 1 ? "text-blue-100/90" : "text-slate-500"
                 }`}
               >
@@ -742,7 +742,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 Tầng 2: Quản lý Học phần giảng dạy
               </div>
               <div
-                className={`text-xs truncate ${
+                className={`text-xs truncate mt-0.5 ${
                   openTier === 2 ? "text-blue-100/90" : "text-slate-500"
                 }`}
               >
@@ -1018,7 +1018,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 Tầng 3: Lịch trình &amp; Soạn bài giảng
               </div>
               <div
-                className={`text-xs truncate ${
+                className={`text-xs truncate mt-0.5 ${
                   openTier === 3 ? "text-blue-100/90" : "text-slate-500"
                 }`}
               >

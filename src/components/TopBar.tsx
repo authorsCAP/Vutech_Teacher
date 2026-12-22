@@ -47,7 +47,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const isTestSite = isTestDeploymentSite();
 
   return (
-    <header className="shrink-0 bg-gradient-to-r from-[#162A5E] via-[#1C3578] to-[#1E3A8A] text-white border-b border-[#12224D] px-3 sm:px-5 py-2.5 shadow-sm z-40">
+    <header className="shrink-0 bg-gradient-to-r from-[#162A5E] via-[#1C3578] to-[#1E3A8A] text-white border-b border-[#12224D] px-3 sm:px-5 py-3 shadow-sm z-40">
       <div className="w-full flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5 sm:gap-4">
         {/* Brand + Left Panel Toggle */}
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
@@ -74,7 +74,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <VutechLogo className="w-9 h-9 shrink-0 drop-shadow-xs" />
 
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-sm sm:text-base font-bold text-white flex items-center gap-2 min-w-0 leading-tight">
+            <h1 className="font-display text-sm sm:text-base font-bold text-white flex items-center gap-2 min-w-0 leading-snug">
               <span className="truncate hidden md:inline">
                 VUTECH · AI Chuyển đổi số Học liệu
               </span>
@@ -85,7 +85,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </span>
               )}
             </h1>
-            <p className="text-xs text-blue-100/80 truncate hidden sm:block">
+            <p className="text-xs text-blue-100/85 truncate hidden sm:block mt-1 leading-normal">
               Trường Đại học Công nghệ Kỹ thuật Vinh · Chuẩn đầu ra PLO/CLO
             </p>
           </div>

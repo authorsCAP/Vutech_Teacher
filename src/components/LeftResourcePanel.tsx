@@ -34,6 +34,7 @@ import {
   extractTextFromUploadedFile,
   readUploadedTemplateFile,
 } from "../utils/fileReader";
+import { ExpandableTextarea } from "./ExpandableTextarea";
 
 const VUTECH_FACULTIES = [
   "Khoa Công nghệ Thông tin",
@@ -490,12 +491,13 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 )}
               </div>
 
-              <textarea
+              <ExpandableTextarea
                 rows={4}
                 value={ploDraft}
-                onChange={(e) => setPloDraft(e.target.value)}
+                onChange={setPloDraft}
+                modalTitle="Tầng 1 · Chương trình đào tạo & Chuẩn đầu ra (PLO)"
+                modalSubtitle="Dán hoặc chỉnh sửa danh mục chuẩn đầu ra PLO và ma trận đóng góp học phần"
                 placeholder="Dán Danh mục Chuẩn đầu ra PLO và Ma trận đóng góp học phần tại đây..."
-                className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
               />
 
               <div className="flex items-center justify-between gap-2">
@@ -692,12 +694,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                   </div>
 
                   {showTemplatePreview && (
-                    <textarea
-                      rows={6}
+                    <ExpandableTextarea
+                      rows={4}
                       value={templateData.content}
-                      onChange={(e) => onUpdateTemplateText(e.target.value)}
-                      aria-label="Xem và chỉnh sửa nội dung mẫu bài giảng"
-                      className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                      onChange={onUpdateTemplateText}
+                      modalTitle="Chỉnh sửa cấu trúc mẫu bài giảng VUTECH"
+                      modalSubtitle="Xem và tinh chỉnh nội dung khung mẫu chuẩn trên màn hình rộng"
+                      ariaLabel="Xem và chỉnh sửa nội dung mẫu bài giảng"
+                      mono
                     />
                   )}
                 </div>
@@ -873,12 +877,13 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                       Tệp đã chọn: {syllabusFileName}
                     </div>
                   )}
-                  <textarea
+                  <ExpandableTextarea
                     rows={4}
                     value={syllabusText}
-                    onChange={(e) => setSyllabusText(e.target.value)}
+                    onChange={setSyllabusText}
+                    modalTitle="Tầng 2 · Đề cương chi tiết môn học"
+                    modalSubtitle="Dán đầy đủ danh sách CLO, thang Bloom, danh mục chương/bài và cột số giờ để AI trích xuất chính xác"
                     placeholder="Dán nội dung Đề cương chi tiết (gồm các CLO và Danh mục chương/bài) để AI tự trích xuất..."
-                    className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                   />
                 </div>
 
@@ -1300,13 +1305,19 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                         : "Xem / chỉnh sửa nội dung tài liệu chính"}
                     </button>
                     {showMainTextbookEditor && (
-                      <textarea
+                      <ExpandableTextarea
                         rows={4}
                         value={mainTextbookText}
-                        onChange={(e) =>
-                          onSaveMainTextbook(e.target.value, mainTextbookFileName)
+                        onChange={(val) =>
+                          onSaveMainTextbook(val, mainTextbookFileName)
                         }
-                        className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                        modalTitle="Tầng 3 · Tài liệu chính (Giáo trình / Sách)"
+                        modalSubtitle={
+                          mainTextbookFileName
+                            ? `Nguồn: ${mainTextbookFileName} · Lưu cố định dùng cho toàn học phần`
+                            : "Chỉnh sửa nội dung giáo trình chính (lưu cố định dùng nhiều lần)"
+                        }
+                        placeholder="Dán hoặc chỉnh sửa nội dung giáo trình/sách chính tại đây..."
                       />
                     )}
                   </div>
@@ -1325,14 +1336,15 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                       )}
                       <span>Tải tài liệu chính (.pdf, .docx, .txt)</span>
                     </button>
-                    <textarea
+                    <ExpandableTextarea
                       rows={3}
                       value={mainTextbookText}
-                      onChange={(e) =>
-                        onSaveMainTextbook(e.target.value, mainTextbookFileName)
+                      onChange={(val) =>
+                        onSaveMainTextbook(val, mainTextbookFileName)
                       }
+                      modalTitle="Tầng 3 · Nội dung Giáo trình / Sách chính"
+                      modalSubtitle="Dán toàn bộ chương hoặc nội dung giáo trình chính (hệ thống tự lưu cố định dùng cho các bài tiếp theo)"
                       placeholder="Hoặc dán nội dung giáo trình/sách chính vào đây (lưu cố định dùng nhiều lần)..."
-                      className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                     />
                   </div>
                 )}
@@ -1403,13 +1415,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                   </button>
                 </div>
                 {showRefNoteForm && (
-                  <div className="p-2 bg-white border border-blue-200 rounded-md space-y-1.5">
-                    <textarea
+                  <div className="p-2.5 bg-slate-50 border border-blue-200 rounded-lg space-y-2">
+                    <ExpandableTextarea
                       rows={3}
                       value={refNoteDraft}
-                      onChange={(e) => setRefNoteDraft(e.target.value)}
+                      onChange={setRefNoteDraft}
+                      modalTitle="Tài liệu tham khảo bổ sung · Link / Case study"
+                      modalSubtitle="Dán liên kết bài báo, số liệu thực tiễn hoặc tóm tắt tình huống nghiên cứu"
                       placeholder="Dán link bài báo, số liệu thực tiễn hoặc tóm tắt case study..."
-                      className="w-full p-1.5 text-[11px] bg-slate-50 border border-slate-300 rounded text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                     />
                     <div className="flex justify-end gap-1.5">
                       <button
@@ -1507,21 +1520,22 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               </div>
 
               {/* 3. Ý tưởng giảng dạy & Kịch bản bổ sung */}
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+              <div className="p-3 bg-white border border-blue-100 rounded-xl shadow-2xs space-y-2">
                 <label
                   htmlFor="tier3-lecturer-ideas"
                   className="flex items-center gap-1.5 text-xs font-semibold text-slate-800"
                 >
-                  <Lightbulb className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                  <span>3. Ý tưởng giảng dạy & Kịch bản bổ sung</span>
+                  <Lightbulb className="w-3.5 h-3.5 text-[#1E3A8A] shrink-0" />
+                  <span>3. Ý tưởng giảng dạy &amp; Kịch bản bổ sung</span>
                 </label>
-                <textarea
+                <ExpandableTextarea
                   id="tier3-lecturer-ideas"
                   rows={4}
                   value={lecturerIdeas}
-                  onChange={(e) => onLecturerIdeasChange(e.target.value)}
+                  onChange={onLecturerIdeasChange}
+                  modalTitle="Tầng 3 · Ý tưởng giảng dạy & Kịch bản bổ sung (Ưu tiên 1)"
+                  modalSubtitle="Nhập kịch bản dẫn nhập, tình huống thực tế, lưu ý sư phạm hoặc yêu cầu riêng cho bài giảng"
                   placeholder="Nhập ý tưởng sư phạm, tình huống thực tế muốn lồng ghép, kịch bản dẫn nhập/video vi mô, hoặc yêu cầu trọng tâm riêng cho bài giảng..."
-                  className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
             </div>

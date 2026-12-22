@@ -46,6 +46,7 @@ import {
   stopVietnameseSpeech,
 } from "../utils/mediaExporters";
 import { stripTemplateMarkers } from "../utils/fileReader";
+import { ExpandableTextarea } from "./ExpandableTextarea";
 import { VutechLogo } from "./VutechLogo";
 
 interface CenterWorkbenchProps {
@@ -713,20 +714,23 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
               </p>
             )}
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              <textarea
-                rows={2}
-                value={refinementPrompt}
-                onChange={(e) => onRefinementPromptChange(e.target.value)}
-                disabled={isRefining}
-                placeholder="Nhập yêu cầu chỉnh sửa, bổ sung ví dụ, hoặc khắc phục tiêu chí chưa đạt cho học liệu đang chọn..."
-                className="flex-1 p-2.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-              />
+            <div className="flex flex-col sm:flex-row sm:items-stretch gap-2.5">
+              <div className="flex-1 min-w-0">
+                <ExpandableTextarea
+                  rows={2}
+                  value={refinementPrompt}
+                  onChange={onRefinementPromptChange}
+                  disabled={isRefining}
+                  modalTitle={`Yêu cầu tinh chỉnh & bổ sung: ${selectedMaterial.lessonTitle}`}
+                  modalSubtitle="Mô tả chi tiết nội dung cần sửa, ví dụ muốn bổ sung hoặc tiêu chí Rubric cần cải thiện"
+                  placeholder="Nhập yêu cầu chỉnh sửa, bổ sung ví dụ, hoặc khắc phục tiêu chí chưa đạt cho học liệu đang chọn..."
+                />
+              </div>
               <button
                 type="button"
                 onClick={onRefineAndRegrade}
                 disabled={isRefining || !refinementPrompt.trim()}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="h-10 sm:h-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 {isRefining ? (
                   <Loader2 className="w-4 h-4 animate-spin" />

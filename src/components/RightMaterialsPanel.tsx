@@ -248,17 +248,14 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
           ? ({ "--right-panel-w": `${desktopWidthPx}px` } as React.CSSProperties)
           : undefined
       }
-      className="w-full lg:w-[var(--right-panel-w,405px)] lg:h-full shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col overflow-hidden"
+      className="w-full lg:w-[305px] xl:w-[var(--right-panel-w,355px)] lg:h-full shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col lg:overflow-hidden"
     >
       {/* Header */}
-      <div className="px-3.5 py-3 border-b border-slate-200 bg-slate-50 shrink-0 [container-type:inline-size]">
+      <div className="px-3.5 py-3 border-b border-slate-200 bg-slate-50 shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-            <FolderArchive className="w-5 h-5 text-[#1E3A8A] shrink-0" />
-            <h2
-              className="font-display leading-none font-bold text-slate-900 whitespace-nowrap"
-              style={{ fontSize: "clamp(13px, 6.2cqw, 26px)" }}
-            >
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <FolderArchive className="w-4 h-4 text-[#1E3A8A] shrink-0" />
+            <h2 className="font-display text-[15px] leading-tight font-bold text-slate-900 truncate">
               Học liệu số &amp; Xuất bản
             </h2>
           </div>
@@ -266,16 +263,16 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
             <button
               type="button"
               onClick={onToggleCheckAll}
-              className="text-[11px] font-semibold text-[#1E3A8A] hover:underline shrink-0 whitespace-nowrap"
+              className="text-xs font-semibold text-[#1E3A8A] hover:underline shrink-0 whitespace-nowrap"
             >
               {allChecked ? "Bỏ chọn" : "Chọn tất cả"}
             </button>
           )}
         </div>
-        <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-600 tabular-nums">
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600 tabular-nums">
           <span>{materials.length} bài giảng</span>
           <span>·</span>
-          <span>{totalActiveCards} học liệu xử lý</span>
+          <span>{totalActiveCards} học liệu</span>
           <span>·</span>
           <span className="text-emerald-800 font-semibold">
             {totalApprovedCount} đã duyệt
@@ -286,13 +283,17 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
       {/* Resizable vertical split container for Area A & Area B */}
       <div
         ref={splitContainerRef}
-        className="flex-1 min-h-0 flex flex-col overflow-hidden"
+        className="flex-1 min-h-0 flex flex-col lg:overflow-hidden"
       >
         {/* KHU VỰC A: DANH SÁCH HỌC LIỆU ĐANG XỬ LÝ (ACTIVE WORKSPACE) */}
         <section
           aria-label="Khu vực A: Danh sách Học liệu đang xử lý"
-          style={{ flexBasis: `${Math.round(areaARatio * 100)}%` }}
-          className="min-h-[140px] flex flex-col overflow-hidden bg-white"
+          style={
+            {
+              "--area-a-basis": `${Math.round(areaARatio * 100)}%`,
+            } as React.CSSProperties
+          }
+          className="lg:basis-[var(--area-a-basis,54%)] lg:shrink-0 lg:min-h-[150px] flex flex-col lg:overflow-hidden bg-white"
         >
           <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
             <span className="text-xs font-bold text-[#1E3A8A] truncate">
@@ -440,9 +441,9 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                                   onSelectMaterial(item.id);
                                   onOpenReadView(item, fmt);
                                 }}
-                                className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded text-[12px] font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300"
+                                className="h-8 inline-flex items-center justify-center gap-1 px-2 rounded-md text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors"
                               >
-                                <Eye className="w-3 h-3 shrink-0" />
+                                <Eye className="w-3.5 h-3.5 shrink-0" />
                                 <span>Xem</span>
                               </button>
                               <button
@@ -451,9 +452,9 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                                   onSelectMaterial(item.id);
                                   onOpenRefineModal(item, fmt);
                                 }}
-                                className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded text-[12px] font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 border border-amber-500/40"
+                                className="h-8 inline-flex items-center justify-center gap-1 px-2 rounded-md text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 border border-amber-500/40 transition-colors"
                               >
-                                <PencilLine className="w-3 h-3 shrink-0" />
+                                <PencilLine className="w-3.5 h-3.5 shrink-0" />
                                 <span>Sửa</span>
                               </button>
                               <button
@@ -462,12 +463,12 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                                 onClick={() =>
                                   void handleDownloadClick(dlKey, item, fmt)
                                 }
-                                className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded text-[12px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50"
+                                className="h-8 inline-flex items-center justify-center gap-1 px-2 rounded-md text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 transition-colors"
                               >
                                 {isDownloading ? (
-                                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                                 ) : (
-                                  <Download className="w-3 h-3 shrink-0" />
+                                  <Download className="w-3.5 h-3.5 shrink-0" />
                                 )}
                                 <span>Tải về</span>
                               </button>
@@ -626,15 +627,15 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
           aria-orientation="horizontal"
           aria-label="Kéo thả điều chỉnh chiều cao Khu vực A và Khu vực B"
           onMouseDown={startVerticalDrag}
-          className="h-2.5 shrink-0 bg-slate-200 hover:bg-[#1E3A8A]/25 border-y border-slate-300 flex items-center justify-center cursor-row-resize transition-colors select-none group"
+          className="hidden lg:flex h-2 shrink-0 bg-slate-200/80 hover:bg-[#1E3A8A]/25 border-y border-slate-200 items-center justify-center cursor-row-resize transition-colors select-none group"
         >
-          <GripHorizontal className="w-4 h-3 text-slate-500 group-hover:text-[#1E3A8A]" />
+          <GripHorizontal className="w-4 h-3 text-slate-400 group-hover:text-[#1E3A8A]" />
         </div>
 
         {/* KHU VỰC B: KẾT QUẢ BÀI GIẢNG (ĐƯỢC KIỂM DUYỆT) */}
         <section
           aria-label="Khu vực B: Kết quả bài giảng được kiểm duyệt"
-          className="flex-1 min-h-[120px] flex flex-col bg-emerald-50/30 overflow-hidden"
+          className="lg:flex-1 lg:min-h-[140px] flex flex-col bg-emerald-50/30 border-t lg:border-t-0 border-slate-200 lg:overflow-hidden"
         >
           <div className="px-3.5 py-2 bg-emerald-900 text-white flex items-center justify-between gap-2 shrink-0">
             <span className="text-xs font-bold flex items-center gap-1.5 truncate">
@@ -745,9 +746,9 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                                   onClick={() =>
                                     onOpenReadView(mat, apr.format, apr)
                                   }
-                                  className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded text-[11.5px] font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300"
+                                  className="h-8 inline-flex items-center justify-center gap-1 px-2 rounded-md text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition-colors"
                                 >
-                                  <Eye className="w-3 h-3 shrink-0" />
+                                  <Eye className="w-3.5 h-3.5 shrink-0" />
                                   <span>Xem</span>
                                 </button>
                                 <button
@@ -761,12 +762,12 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                                       apr
                                     )
                                   }
-                                  className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded text-[11.5px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50"
+                                  className="h-8 inline-flex items-center justify-center gap-1 px-2 rounded-md text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 transition-colors"
                                 >
                                   {isDownloading ? (
-                                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                                   ) : (
-                                    <Download className="w-3 h-3 shrink-0" />
+                                    <Download className="w-3.5 h-3.5 shrink-0" />
                                   )}
                                   <span>Tải xuống</span>
                                 </button>

@@ -184,22 +184,22 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   return (
     <main className="flex-1 min-w-0 bg-slate-50 flex flex-col overflow-hidden">
       {/* Thanh hiển thị tiến trình 6 Tác tử AI & Bộ chọn Định dạng đầu ra */}
-      <div className="shrink-0 bg-white border-b border-slate-200 px-4 py-3 space-y-2.5">
+      <div className="shrink-0 bg-white border-b border-slate-200 px-3.5 sm:px-5 py-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-[24px] leading-tight font-bold text-[#1E3A8A]">
+          <h2 className="font-display text-[15px] sm:text-base leading-snug font-bold text-[#1E3A8A]">
             Tiến trình Điều phối 6 AI Agents Soạn Học liệu
           </h2>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {isPipelineRunning && (
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E3A8A]">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Hệ thống VUTECH đang xử lý & xuất định dạng...</span>
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>Đang xử lý &amp; xuất học liệu...</span>
               </span>
             )}
             {pendingGate && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
-                <ShieldAlert className="w-3.5 h-3.5" />
-                <span>Đang chờ Giảng viên duyệt khung (Cổng kiểm soát 1)</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                <span>Chờ duyệt khung (Cổng 1)</span>
               </span>
             )}
           </div>
@@ -247,7 +247,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
           );
         })()}
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-2">
           {agentSteps.map((step) => {
             const isRunning = step.status === "running";
             const isDone = step.status === "done";
@@ -263,9 +263,9 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
             return (
               <div
                 key={step.key}
-                className={`p-2 rounded-lg border text-xs transition-colors ${boxStyle}`}
+                className={`px-2.5 py-2 rounded-lg border text-xs transition-colors ${boxStyle}`}
               >
-                <div className="flex items-center justify-between gap-1 font-semibold">
+                <div className="flex items-center justify-between gap-1 font-semibold leading-tight">
                   <span className="truncate tabular-nums">
                     {step.stepNumber}. {step.title}
                   </span>
@@ -273,7 +273,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                   {isDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
                   {isWaiting && <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
                 </div>
-                <div className="text-[11px] opacity-85 truncate mt-0.5">
+                <div className="text-[11px] opacity-85 truncate mt-1">
                   {step.summary || step.subtitle}
                 </div>
               </div>
@@ -282,9 +282,9 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
         </div>
 
         {/* Bộ chọn Định dạng tệp đầu ra để lưu vào Panel 3 */}
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-slate-800 uppercase tracking-wide mr-1">
-            KẾT QUẢ ĐẦU RA (BÀI GIẢNG):
+        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <span className="text-[11.5px] font-bold text-slate-700 uppercase tracking-wide mr-1">
+            Đầu ra bài giảng:
           </span>
           {OUTPUT_FORMAT_OPTIONS.map((opt) => {
             const checked = selectedOutputs[opt.key];
@@ -292,7 +292,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
               <label
                 key={opt.key}
                 title={opt.hint}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs cursor-pointer select-none transition-colors ${
+                className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border text-xs cursor-pointer select-none transition-colors ${
                   checked
                     ? "bg-blue-50 border-[#1E3A8A] text-[#1E3A8A] font-semibold"
                     : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"
@@ -719,12 +719,12 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
         {/* VÙNG XEM TRƯỚC HỌC LIỆU ĐA ĐỊNH DẠNG (5 TAB) */}
         {selectedMaterial ? (
           <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+            <div className="px-3.5 sm:px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto max-w-full">
                 <button
                   type="button"
                   onClick={() => onPreviewTabChange("docx")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     activePreviewTab === "docx"
                       ? "bg-white text-[#1E3A8A] shadow-xs font-semibold"
                       : "text-slate-600 hover:text-slate-900"
@@ -736,7 +736,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 <button
                   type="button"
                   onClick={() => onPreviewTabChange("slides")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     activePreviewTab === "slides"
                       ? "bg-white text-[#1E3A8A] shadow-xs font-semibold"
                       : "text-slate-600 hover:text-slate-900"
@@ -748,7 +748,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 <button
                   type="button"
                   onClick={() => onPreviewTabChange("pdf")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     activePreviewTab === "pdf"
                       ? "bg-white text-[#1E3A8A] shadow-xs font-semibold"
                       : "text-slate-600 hover:text-slate-900"
@@ -760,7 +760,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 <button
                   type="button"
                   onClick={() => onPreviewTabChange("audio")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     activePreviewTab === "audio"
                       ? "bg-white text-[#1E3A8A] shadow-xs font-semibold"
                       : "text-slate-600 hover:text-slate-900"
@@ -772,7 +772,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 <button
                   type="button"
                   onClick={() => onPreviewTabChange("video")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     activePreviewTab === "video"
                       ? "bg-white text-[#1E3A8A] shadow-xs font-semibold"
                       : "text-slate-600 hover:text-slate-900"
@@ -782,8 +782,8 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                   <span>5. Video 3C (.mp4)</span>
                 </button>
               </div>
-              <div className="text-xs text-slate-500 tabular-nums">
-                {selectedMaterial.courseCode} · Phiên bản v{selectedMaterial.version}
+              <div className="text-xs font-medium text-slate-500 tabular-nums shrink-0">
+                {selectedMaterial.courseCode} · v{selectedMaterial.version}
               </div>
             </div>
 
@@ -1720,21 +1720,19 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
           </section>
         ) : !pendingGate ? (
           /* WELCOME / OVERVIEW STATE */
-          <section className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
-              <div className="flex items-start gap-4">
-                <VutechLogo className="w-14 h-14 shrink-0" />
-                <div>
-                  <h2 className="font-display text-lg font-bold text-[#1E3A8A]">
+          <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5 shadow-2xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <VutechLogo className="w-12 h-12 sm:w-14 sm:h-14 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="font-display text-base sm:text-lg font-bold text-[#1E3A8A] leading-snug">
                     Chào mừng Thầy/Cô đến với Trợ lý Chuyển đổi số Học liệu VUTECH
                   </h2>
                   <p className="text-xs text-slate-600 mt-1 italic">
                     “Giữ vững truyền thống – Đổi mới sáng tạo – Làm chủ công nghệ – Vươn tới tương lai”
                   </p>
                   <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                    Mọi đóng góp gửi tới: Lê Văn Vinh
-                    <br />
-                    Điện thoại: 0915.968.366
+                    Mọi đóng góp gửi tới: <strong className="text-slate-700">Lê Văn Vinh</strong> · Điện thoại: <strong className="text-slate-700">0915.968.366</strong>
                   </p>
                 </div>
               </div>
@@ -1743,7 +1741,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 <button
                   type="button"
                   onClick={onOpenAuthModal}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="h-10 inline-flex items-center justify-center gap-2 px-4 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0 shadow-xs"
                 >
                   <LogIn className="w-4 h-4" />
                   <span>Kết nối Gemini API Key</span>
@@ -1751,29 +1749,29 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-                <div className="font-bold text-[#1E3A8A]">
-                  Bước 1 · Nạp dữ liệu nền tảng (Panel 1)
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                <div className="font-bold text-[13px] text-[#1E3A8A]">
+                  Bước 1 · Nạp tài nguyên 3 tầng
                 </div>
                 <p className="text-slate-600 leading-relaxed">
                   Nạp Chương trình đào tạo PLO, chọn hoặc nhờ AI thiết kế Mẫu bài giảng chuẩn VUTECH và thêm Học phần cùng Đề cương chi tiết 1 lần duy nhất.
                 </p>
               </div>
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-                <div className="font-bold text-[#1E3A8A]">
-                  Bước 2 · Chọn định dạng & Chạy 6 AI Agents
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                <div className="font-bold text-[13px] text-[#1E3A8A]">
+                  Bước 2 · Chạy 6 AI Agents &amp; Duyệt khung
                 </div>
                 <p className="text-slate-600 leading-relaxed">
-                  Chọn tệp đầu ra (.docx, .pptx, .pdf từ ảnh .jpg, .mp3, .mp4), duyệt khung tại Cổng kiểm soát 1 để hệ thống biên soạn và xuất đa định dạng lưu sang Panel 3.
+                  Chọn định dạng đầu ra (.docx, .pptx, .mp3, .mp4), duyệt khung tại Cổng kiểm soát 1 để hệ thống biên soạn đúng 100% cấu trúc mẫu.
                 </p>
               </div>
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-                <div className="font-bold text-[#1E3A8A]">
-                  Bước 3 · Tích chọn Hỏi · Đọc · Kiểm · Sửa
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                <div className="font-bold text-[13px] text-[#1E3A8A]">
+                  Bước 3 · Đọc · Kiểm · Sửa &amp; Xuất bản
                 </div>
                 <p className="text-slate-600 leading-relaxed">
-                  Tích chọn 1 hoặc nhiều học liệu ở Panel 3 để yêu cầu AI Hỏi đáp, Đọc tóm tắt, Kiểm định lỗi hoặc Sửa nâng cấp phiên bản theo đúng mong muốn.
+                  Mở hộp thoại Sửa để AI kiểm định 5 tiêu chí, tinh chỉnh từng khối, so sánh Diff và đóng băng các phiên bản duyệt bất biến (V.1, V.2, V.3).
                 </p>
               </div>
             </div>

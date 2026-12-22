@@ -1,5 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { AlertCircle, GripVertical, X } from "lucide-react";
+import {
+  AlertCircle,
+  FolderArchive,
+  GripVertical,
+  Layers,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { AuthGateScreen } from "./components/AuthGateScreen";
 import { TopBar } from "./components/TopBar";
@@ -235,21 +242,24 @@ export default function App() {
   const [leftPanelWidth, setLeftPanelWidth] = useState<number>(() => {
     try {
       const n = Number(localStorage.getItem(LEFT_WIDTH_KEY));
-      if (Number.isFinite(n) && n >= 260 && n <= 620) return n;
+      if (Number.isFinite(n) && n >= 270 && n <= 520) return n;
     } catch {
       // ignore
     }
-    return 375;
+    return 335;
   });
   const [rightPanelWidth, setRightPanelWidth] = useState<number>(() => {
     try {
       const n = Number(localStorage.getItem(RIGHT_WIDTH_KEY));
-      if (Number.isFinite(n) && n >= 290 && n <= 680) return n;
+      if (Number.isFinite(n) && n >= 285 && n <= 540) return n;
     } catch {
       // ignore
     }
-    return 405;
+    return 355;
   });
+  const [mobilePanelTab, setMobilePanelTab] = useState<
+    "resources" | "workbench" | "materials"
+  >("resources");
   const [checkedMaterialIds, setCheckedMaterialIds] = useState<string[]>([]);
   const [activePreviewTab, setActivePreviewTab] = useState<PreviewFormatTab>("docx");
   const [refinementPrompt, setRefinementPrompt] = useState("");
@@ -399,12 +409,12 @@ export default function App() {
     const onMouseMove = (ev: MouseEvent) => {
       if (!dragPanelRef.current) return;
       const dx = ev.clientX - dragStartXRef.current;
-      const maxWidth = Math.min(680, Math.max(320, window.innerWidth - 460));
+      const maxWidth = Math.min(540, Math.max(300, Math.floor(window.innerWidth * 0.34)));
       if (dragPanelRef.current === "left") {
-        const next = Math.max(260, Math.min(maxWidth, dragStartWidthRef.current + dx));
+        const next = Math.max(270, Math.min(maxWidth, dragStartWidthRef.current + dx));
         setLeftPanelWidth(next);
       } else {
-        const next = Math.max(290, Math.min(maxWidth, dragStartWidthRef.current - dx));
+        const next = Math.max(285, Math.min(maxWidth, dragStartWidthRef.current - dx));
         setRightPanelWidth(next);
       }
     };
@@ -910,6 +920,7 @@ export default function App() {
         : `Pre-flight Check đạt: ${activeTemplateName} · ${course.code} · "${lessonTitle.trim()}".`
     );
     setIsPipelineRunning(true);
+    setMobilePanelTab("workbench");
     setTimeout(() => {
       centerWorkbenchRef.current?.scrollIntoView({
         behavior: "smooth",
@@ -1650,6 +1661,53 @@ export default function App() {
         </div>
       )}
 
+      {/* Thanh chuyển 3 khu vực gọn mượt cho Tablet & Mobile (< lg) */}
+      <nav
+        aria-label="Điều hướng khu vực làm việc"
+        className="lg:hidden shrink-0 bg-white border-b border-slate-200 px-2 py-1.5 grid grid-cols-3 gap-1.5 sticky top-0 z-30 shadow-2xs"
+      >
+        <button
+          type="button"
+          onClick={() => setMobilePanelTab("resources")}
+          className={`h-9 inline-flex items-center justify-center gap-1.5 px-2 rounded-lg text-xs font-semibold transition-colors ${
+            mobilePanelTab === "resources"
+              ? "bg-[#1E3A8A] text-white shadow-xs"
+              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">1. Tài nguyên</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePanelTab("workbench")}
+          className={`h-9 inline-flex items-center justify-center gap-1.5 px-2 rounded-lg text-xs font-semibold transition-colors ${
+            mobilePanelTab === "workbench"
+              ? "bg-[#1E3A8A] text-white shadow-xs"
+              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
+            2. AI &amp; Xem{pendingGate ? " ●" : ""}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePanelTab("materials")}
+          className={`h-9 inline-flex items-center justify-center gap-1.5 px-2 rounded-lg text-xs font-semibold transition-colors ${
+            mobilePanelTab === "materials"
+              ? "bg-[#1E3A8A] text-white shadow-xs"
+              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+          }`}
+        >
+          <FolderArchive className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
+            3. Học liệu ({workspace.materials.length})
+          </span>
+        </button>
+      </nav>
+
       <Suspense
         fallback={
           <div className="flex-1 flex items-center justify-center text-sm text-slate-500">
@@ -1658,6 +1716,11 @@ export default function App() {
         }
       >
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+          <div
+            className={`${
+              mobilePanelTab === "resources" ? "flex" : "hidden"
+            } lg:flex flex-col shrink-0 min-h-0 lg:h-full`}
+          >
           <LeftResourcePanel
           desktopWidthPx={leftPanelWidth}
           ploData={workspace.ploData}
@@ -1761,18 +1824,24 @@ export default function App() {
           onLaunchAgents={() => void handleLaunchAgents()}
           onNotifyError={(msg) => setErrorMessage(msg)}
         />
+          </div>
 
         <div
           role="separator"
           aria-orientation="vertical"
           aria-label="Kéo thả điều chỉnh chiều rộng Panel trái"
           onMouseDown={(ev) => startPanelResize("left", ev)}
-          className="hidden lg:flex w-2 shrink-0 bg-slate-200 hover:bg-[#1E3A8A]/25 border-x border-slate-300 items-center justify-center cursor-col-resize select-none group transition-colors"
+          className="hidden xl:flex w-1.5 shrink-0 bg-slate-200/80 hover:bg-[#1E3A8A]/25 border-x border-slate-200 items-center justify-center cursor-col-resize select-none group transition-colors"
         >
-          <GripVertical className="w-3 h-4 text-slate-500 group-hover:text-[#1E3A8A]" />
+          <GripVertical className="w-3 h-4 text-slate-400 group-hover:text-[#1E3A8A]" />
         </div>
 
-        <div ref={centerWorkbenchRef} className="flex-1 min-w-0 flex flex-col">
+        <div
+          ref={centerWorkbenchRef}
+          className={`${
+            mobilePanelTab === "workbench" ? "flex" : "hidden"
+          } lg:flex flex-1 min-w-0 min-h-0 flex-col`}
+        >
           <CenterWorkbench
           isGeminiConnected={isGeminiConnected}
           agentSteps={agentSteps}
@@ -1830,11 +1899,16 @@ export default function App() {
           aria-orientation="vertical"
           aria-label="Kéo thả điều chỉnh chiều rộng Panel phải"
           onMouseDown={(ev) => startPanelResize("right", ev)}
-          className="hidden lg:flex w-2 shrink-0 bg-slate-200 hover:bg-[#1E3A8A]/25 border-x border-slate-300 items-center justify-center cursor-col-resize select-none group transition-colors"
+          className="hidden xl:flex w-1.5 shrink-0 bg-slate-200/80 hover:bg-[#1E3A8A]/25 border-x border-slate-200 items-center justify-center cursor-col-resize select-none group transition-colors"
         >
-          <GripVertical className="w-3 h-4 text-slate-500 group-hover:text-[#1E3A8A]" />
+          <GripVertical className="w-3 h-4 text-slate-400 group-hover:text-[#1E3A8A]" />
         </div>
 
+        <div
+          className={`${
+            mobilePanelTab === "materials" ? "flex" : "hidden"
+          } lg:flex flex-col shrink-0 min-h-0 lg:h-full`}
+        >
         <RightMaterialsPanel
           desktopWidthPx={rightPanelWidth}
           materials={workspace.materials}
@@ -1848,6 +1922,7 @@ export default function App() {
           onSelectMaterial={(id) => {
             setSelectedMaterialId(id);
             setPendingGate(null);
+            setMobilePanelTab("workbench");
           }}
           onToggleCheckedMaterial={handleToggleCheckedMaterial}
           onToggleCheckAll={handleToggleCheckAll}
@@ -1875,6 +1950,7 @@ export default function App() {
           onGenerateAudioFor={handleGenerateAudioFor}
           onGenerateVideoFor={handleGenerateVideoFor}
         />
+        </div>
         </div>
       </Suspense>
 

@@ -94,21 +94,20 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Xem học liệu (Read-only)"
-      style={{ fontSize: "120%" }}
     >
-      <div className="bg-white border border-slate-300 rounded-xl shadow-2xl w-full max-w-[1160px] h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white border border-slate-300 rounded-xl shadow-2xl w-full max-w-[1080px] h-[94vh] sm:h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div
-          className={`px-5 py-3.5 text-white flex items-start justify-between gap-4 shrink-0 ${
+          className={`px-4 sm:px-5 py-3.5 text-white flex items-start justify-between gap-3 shrink-0 ${
             isApprovedImmutable ? "bg-emerald-900" : "bg-[#1E3A8A]"
           }`}
         >
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-[0.76em] text-blue-100">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-blue-100">
               <span className="inline-flex items-center gap-1 font-bold bg-white/15 px-2 py-0.5 rounded text-white">
                 <FormatIcon className="w-3.5 h-3.5" />
                 <span>.{targetFormat}</span>
@@ -143,12 +142,12 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
                 </span>
               )}
             </div>
-            <h2 className="mt-1 font-display text-[1.1em] font-bold leading-snug">
+            <h2 className="mt-1.5 font-display text-base sm:text-lg font-bold leading-snug break-words">
               {approvedSnapshot
                 ? approvedSnapshot.fileName
                 : stripTemplateMarkers(displayMat.lessonTitle)}
             </h2>
-            <div className="text-[0.76em] text-white/80 mt-0.5">
+            <div className="text-xs text-white/85 mt-0.5">
               {formatMeta.label} · {displayMat.courseCode} — {displayMat.courseName}
             </div>
           </div>
@@ -163,7 +162,7 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
         </div>
 
         {/* Metadata bar */}
-        <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-2 text-[0.78em] shrink-0">
+        <div className="px-4 sm:px-5 py-2.5 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-2 text-xs shrink-0">
           <div className="min-w-0 truncate">
             <span className="text-slate-500 font-medium">Tài liệu chính: </span>
             <strong className="text-slate-900">{primaryDocs}</strong>
@@ -183,7 +182,7 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
         </div>
 
         {/* Body (format-aware read-only viewer) */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 bg-white text-slate-900 text-[0.86em] leading-relaxed">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5 bg-white text-slate-900 text-sm leading-relaxed">
           {/* DOCX VIEWER */}
           {targetFormat === "docx" && (
             <>
@@ -440,12 +439,12 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 bg-slate-100 border-t border-slate-300 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <div className="px-4 sm:px-5 py-3 bg-slate-100 border-t border-slate-300 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <button
             type="button"
             disabled={isDownloading}
             onClick={() => void handleDownload()}
-            className={`inline-flex items-center gap-2 px-4 py-2 font-bold text-white rounded-lg text-[0.88em] disabled:opacity-50 ${
+            className={`h-9 inline-flex items-center gap-2 px-4 font-semibold text-white rounded-lg text-[13px] disabled:opacity-50 transition-colors ${
               isApprovedImmutable
                 ? "bg-emerald-700 hover:bg-emerald-800"
                 : "bg-[#1E3A8A] hover:bg-blue-900"
@@ -456,7 +455,7 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
             ) : (
               <Download className="w-4 h-4" />
             )}
-            <span>
+            <span className="truncate max-w-[260px] sm:max-w-none">
               {isDownloading
                 ? "Đang tải..."
                 : approvedSnapshot
@@ -473,7 +472,7 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
                   onClose();
                   onOpenRefine(material, targetFormat);
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2 font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg text-[0.88em]"
+                className="h-9 inline-flex items-center gap-1.5 px-3.5 font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg text-[13px] transition-colors"
               >
                 <PencilLine className="w-4 h-4" />
                 <span>Sửa / Hiệu đính</span>
@@ -482,7 +481,7 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg text-[0.88em]"
+              className="h-9 px-4 font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg text-[13px] transition-colors"
             >
               Đóng
             </button>

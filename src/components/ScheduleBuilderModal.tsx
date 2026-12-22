@@ -274,16 +274,16 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
       aria-label="Tầng 3 - Bước 2: Tạo Lịch trình giảng dạy"
       className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-5"
     >
-      <div className="w-full max-w-6xl max-h-[92vh] bg-white rounded-xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-6xl max-h-[94vh] sm:max-h-[92vh] bg-white rounded-xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-3.5 bg-[#1E3A8A] text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="px-4 sm:px-5 py-3.5 bg-[#1E3A8A] text-white flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <CalendarDays className="w-5 h-5 text-amber-300 shrink-0" />
             <div className="min-w-0">
-              <h2 className="font-display text-sm font-bold truncate">
+              <h2 className="font-display text-sm sm:text-[15px] font-bold truncate">
                 Bước 2: Lịch trình giảng dạy — {course.code} · {course.name}
               </h2>
-              <p className="text-[11px] text-blue-100 mt-0.5 tabular-nums">
+              <p className="text-xs text-blue-100 mt-0.5 tabular-nums line-clamp-2 sm:line-clamp-1">
                 {(() => {
                   const lessons =
                     course.syllabusLessons?.filter((x) => !x.isSectionHeader) || [];
@@ -339,7 +339,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 sm:space-y-5">
           {/* Sub 1: Chọn loại lịch trình & Thu thập đầu vào */}
           <section className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -509,7 +509,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
             {/* Common Date Range + Room + Lecturer */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Ngày bắt đầu (DD/MM/YYYY) *
                 </label>
                 <input
@@ -517,12 +517,12 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
                   placeholder="VD: 12/01/2026"
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  className="w-full h-9 px-3 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Ngày kết thúc (DD/MM/YYYY) *
                 </label>
                 <input
@@ -530,12 +530,12 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
                   placeholder="VD: 30/05/2026"
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  className="w-full h-9 px-3 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   {scheduleType === "practice" ? "Xưởng / Phòng thực hành *" : "Phòng học *"}
                 </label>
                 <input
@@ -543,12 +543,12 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   value={room}
                   onChange={(e) => setRoom(e.target.value)}
                   placeholder={scheduleType === "practice" ? "VD: Phòng PM1.202" : "VD: Phòng A2.101"}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  className="w-full h-9 px-3 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Giảng viên phụ trách *
                 </label>
                 <input
@@ -556,7 +556,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   value={lecturer}
                   onChange={(e) => setLecturer(e.target.value)}
                   placeholder="VD: Nguyễn Văn A"
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  className="w-full h-9 px-3 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
             </div>
@@ -947,11 +947,11 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg"
+            className="h-9 px-4 text-[13px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors"
           >
             Đóng
           </button>
@@ -963,7 +963,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   onSaveSchedule(course.id, generated);
                   onClose();
                 }}
-                className="px-4 py-2 text-xs font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg"
+                className="h-9 px-4 text-[13px] font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-colors"
               >
                 Lưu lịch trình
               </button>
@@ -973,9 +973,9 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   onSaveSchedule(course.id, generated);
                   onProceedToStep3(course.id, generated);
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg"
+                className="h-9 inline-flex items-center gap-1.5 px-4 text-[13px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg transition-colors"
               >
-                <span>Lưu &amp; Chuyển sang Bước 3 (Tạo bài giảng)</span>
+                <span>Lưu &amp; Sang Bước 3</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>

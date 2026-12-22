@@ -205,6 +205,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<RefineRightTab>("check");
+  const [mobilePane, setMobilePane] = useState<"editor" | "ai">("editor");
   const [refinementPrompt, setRefinementPrompt] = useState("");
 
   const [isRunningAi, setIsRunningAi] = useState(false);
@@ -555,27 +556,26 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Pop-up Hiệu đính Học liệu"
-      style={{ fontSize: "120%" }}
     >
-      <div className="bg-white border border-slate-300 rounded-xl shadow-2xl w-[97vw] max-w-[1480px] h-[93vh] flex flex-col overflow-hidden">
+      <div className="bg-white border border-slate-300 rounded-xl shadow-2xl w-full max-w-[1440px] h-[95vh] sm:h-[92vh] flex flex-col overflow-hidden">
         {/* TOP HEADER */}
-        <header className="px-5 py-3 bg-[#1E3A8A] text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <header className="px-4 sm:px-5 py-3 bg-[#1E3A8A] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/15 font-bold text-[0.76em]">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/15 font-bold text-xs shrink-0">
               <FormatIcon className="w-3.5 h-3.5" />
               <span>{formatMeta.label}</span>
             </span>
-            <h2 className="font-display text-[1.04em] font-bold truncate max-w-[420px]">
+            <h2 className="font-display text-sm sm:text-base font-bold truncate max-w-[240px] sm:max-w-[440px]">
               Hiệu đính: {draft.lessonTitle}
             </h2>
-            <span className="font-mono text-[0.74em] px-2 py-0.5 rounded bg-white/15">
-              {shortId} · Bản nháp V.{currentDraftVersion}
+            <span className="font-mono text-xs px-2 py-0.5 rounded bg-white/15 shrink-0">
+              {shortId} · V.{currentDraftVersion}
             </span>
-            <span className="text-[0.74em] px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-semibold max-w-[260px] truncate">
+            <span className="text-xs px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-semibold max-w-[220px] truncate">
               {scopeDisplayLabel}
             </span>
             {targetFormat === "docx" && totalMinutes > 0 && (
-              <span className="text-[0.74em] text-blue-100 tabular-nums">
+              <span className="text-xs text-blue-100 tabular-nums hidden md:inline">
                 {totalMinutes} phút
                 {draft.expectedDurationMinutes
                   ? ` / ${draft.expectedDurationMinutes}'`
@@ -593,6 +593,32 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
           </button>
         </header>
 
+        {/* Mobile/Tablet switcher (< lg) */}
+        <div className="lg:hidden grid grid-cols-2 border-b border-slate-200 bg-slate-100 p-1.5 gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobilePane("editor")}
+            className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
+              mobilePane === "editor"
+                ? "bg-[#1E3A8A] text-white shadow-xs"
+                : "bg-white text-slate-700 border border-slate-200"
+            }`}
+          >
+            Nội dung &amp; Chỉnh sửa
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane("ai")}
+            className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
+              mobilePane === "ai"
+                ? "bg-[#1E3A8A] text-white shadow-xs"
+                : "bg-white text-slate-700 border border-slate-200"
+            }`}
+          >
+            Trợ lý AI (Kiểm · Hỏi · Sửa)
+          </button>
+        </div>
+
         {/* RESIZABLE 2-COLUMN BODY */}
         <div
           ref={bodyRef}
@@ -605,9 +631,11 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                 "--refine-left-w": `${Math.round(leftRatio * 100)}%`,
               } as React.CSSProperties
             }
-            className="w-full lg:w-[var(--refine-left-w,58%)] shrink-0 flex flex-col min-h-0 bg-slate-50 border-b lg:border-b-0 border-slate-300"
+            className={`${
+              mobilePane === "editor" ? "flex flex-1" : "hidden"
+            } lg:flex lg:flex-none w-full lg:w-[var(--refine-left-w,58%)] shrink-0 flex-col min-h-0 bg-slate-50 border-b lg:border-b-0 border-slate-300`}
           >
-            <div className="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 text-[0.8em]">
+            <div className="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
               <span className="font-bold text-[#1E3A8A]">
                 {showDiff
                   ? "So sánh bản cũ / mới (Diff)"
@@ -661,7 +689,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-[0.82em]">
+            <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 text-[13px] leading-relaxed">
               {showDiff ? (
                 liveDiffs.length === 0 ? (
                   <div className="p-6 bg-white border border-slate-200 rounded-lg text-center text-slate-600">
@@ -1149,8 +1177,12 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
           </div>
 
           {/* RIGHT COLUMN: 2 TABS (Kiểm Checklist & Hỏi & Sửa) */}
-          <div className="flex-1 min-w-0 flex flex-col min-h-0 bg-white">
-            <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-100 shrink-0 text-[0.84em]">
+          <div
+            className={`${
+              mobilePane === "ai" ? "flex" : "hidden"
+            } lg:flex flex-1 min-w-0 flex-col min-h-0 bg-white`}
+          >
+            <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-100 shrink-0 text-[13px]">
               <button
                 type="button"
                 onClick={() => setActiveTab("check")}
@@ -1177,7 +1209,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-[0.82em]">
+            <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 text-[13px] leading-relaxed">
               {aiError && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-800 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1405,20 +1437,23 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
         </div>
 
         {/* FOOTER */}
-        <footer className="px-5 py-3 bg-slate-100 border-t border-slate-300 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <footer className="px-4 sm:px-5 py-3 bg-slate-100 border-t border-slate-300 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleSaveDraftClick}
-              className="inline-flex items-center gap-2 px-4 py-2 font-bold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg text-[0.86em]"
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg text-[13px] transition-colors"
             >
               <Save className="w-4 h-4" />
               <span>Lưu bản nháp</span>
             </button>
             <button
               type="button"
-              onClick={() => setShowDiff((v) => !v)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 font-semibold rounded-lg border text-[0.86em] ${
+              onClick={() => {
+                setShowDiff((v) => !v);
+                setMobilePane("editor");
+              }}
+              className={`h-9 inline-flex items-center gap-1.5 px-3 font-semibold rounded-lg border text-[13px] transition-colors ${
                 showDiff
                   ? "bg-blue-100 text-[#1E3A8A] border-[#1E3A8A]"
                   : "bg-white text-slate-800 border-slate-300 hover:bg-slate-50"
@@ -1433,7 +1468,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
               type="button"
               onClick={handleUndo}
               disabled={undoStack.length === 0}
-              className="inline-flex items-center gap-2 px-3.5 py-2 font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg text-[0.86em] disabled:opacity-45"
+              className="h-9 inline-flex items-center gap-1.5 px-3 font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg text-[13px] disabled:opacity-45 transition-colors"
             >
               <Undo2 className="w-4 h-4" />
               <span>Hoàn tác</span>
@@ -1441,14 +1476,14 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-[0.78em] text-slate-600 font-mono">
+            <span className="text-xs text-slate-600 font-mono hidden sm:inline">
               Phiên bản kế tiếp: <strong>V.{nextApprovedVersion}</strong>
             </span>
             <button
               type="button"
               onClick={handleApproveClick}
               title={`Lưu bản bất biến: ${nextApprovedFileName}`}
-              className="inline-flex items-center gap-2 px-5 py-2 font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg text-[0.86em]"
+              className="h-9 inline-flex items-center gap-1.5 px-4 font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg text-[13px] transition-colors"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Duyệt &amp; Đóng (V.{nextApprovedVersion})</span>

@@ -298,19 +298,16 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
           ? ({ "--left-panel-w": `${desktopWidthPx}px` } as React.CSSProperties)
           : undefined
       }
-      className="w-full lg:w-[var(--left-panel-w,380px)] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col overflow-y-auto"
+      className="w-full lg:w-[295px] xl:w-[var(--left-panel-w,335px)] lg:h-full shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col lg:overflow-y-auto"
     >
-      <div className="px-3.5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 [container-type:inline-size]">
-        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-          <Layers className="w-5 h-5 text-[#1E3A8A] shrink-0" />
-          <h2
-            className="font-display leading-none font-bold text-slate-900 whitespace-nowrap"
-            style={{ fontSize: "clamp(12px, 6.1cqw, 25px)" }}
-          >
-            Quản lý Tài nguyên 3 Tầng
+      <div className="px-3.5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <Layers className="w-4 h-4 text-[#1E3A8A] shrink-0" />
+          <h2 className="font-display text-[15px] leading-tight font-bold text-slate-900 truncate">
+            Tài nguyên 3 Tầng
           </h2>
         </div>
-        <span className="text-[11px] font-semibold text-slate-600 tabular-nums shrink-0 whitespace-nowrap">
+        <span className="px-2 py-0.5 rounded-full bg-slate-200/80 text-[11px] font-semibold text-slate-700 tabular-nums shrink-0 whitespace-nowrap">
           {courses.length} HP
         </span>
       </div>
@@ -320,25 +317,25 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         <button
           type="button"
           onClick={() => setOpenTier(openTier === 1 ? 3 : 1)}
-          className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left bg-[#1E3A8A] hover:bg-[#172D6E] text-white transition-colors"
+          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-[#1E3A8A] hover:bg-[#172D6E] text-white transition-colors"
         >
           <div className="min-w-0">
-            <div className="text-[18px] font-bold leading-snug text-white">
-              Tầng 1: Dữ liệu nền tảng Chương trình/Ngành
+            <div className="text-[13.5px] font-bold leading-snug text-white">
+              Tầng 1: Dữ liệu nền tảng Chương trình / Ngành
             </div>
-            <div className="text-xs text-blue-100 mt-0.5">
-              Chỉ nạp 1 lần duy nhất (PLO & Mẫu VUTECH)
+            <div className="text-[11.5px] text-blue-100/90 mt-0.5 truncate">
+              Nạp 1 lần duy nhất · PLO &amp; Mẫu bài giảng VUTECH
             </div>
           </div>
           {openTier === 1 ? (
-            <ChevronDown className="w-5 h-5 text-white shrink-0" />
+            <ChevronDown className="w-4 h-4 text-white shrink-0" />
           ) : (
-            <ChevronRight className="w-5 h-5 text-white shrink-0" />
+            <ChevronRight className="w-4 h-4 text-white shrink-0" />
           )}
         </button>
 
         {openTier === 1 && (
-          <div className="px-4 pb-4 space-y-4">
+          <div className="p-3.5 space-y-3.5">
             {/* 1A: PLO */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -568,25 +565,25 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         <button
           type="button"
           onClick={() => setOpenTier(openTier === 2 ? 3 : 2)}
-          className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left bg-[#0F766E] hover:bg-[#0D625C] text-white transition-colors"
+          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-[#0F766E] hover:bg-[#0D625C] text-white transition-colors"
         >
           <div className="min-w-0">
-            <div className="text-[18px] font-bold leading-snug text-white">
-              Tầng 2: Quản lý học phần giảng dạy
+            <div className="text-[13.5px] font-bold leading-snug text-white">
+              Tầng 2: Quản lý Học phần giảng dạy
             </div>
-            <div className="text-xs text-teal-100 mt-0.5">
-              Nạp Đề cương chi tiết 1 lần cho mỗi môn dạy
+            <div className="text-[11.5px] text-teal-100/90 mt-0.5 truncate">
+              Nạp Đề cương chi tiết (CLO &amp; Chương) 1 lần cho mỗi môn
             </div>
           </div>
           {openTier === 2 ? (
-            <ChevronDown className="w-5 h-5 text-white shrink-0" />
+            <ChevronDown className="w-4 h-4 text-white shrink-0" />
           ) : (
-            <ChevronRight className="w-5 h-5 text-white shrink-0" />
+            <ChevronRight className="w-4 h-4 text-white shrink-0" />
           )}
         </button>
 
         {openTier === 2 && (
-          <div className="px-4 pb-4 space-y-3">
+          <div className="p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-600 tabular-nums">
                 Danh sách môn ({courses.length})
@@ -606,9 +603,9 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 onSubmit={(e) => void handleCreateCourseSubmit(e)}
                 className="p-3 bg-blue-50/70 border border-blue-200 rounded-lg space-y-2.5"
               >
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
                       Mã học phần *
                     </label>
                     <input
@@ -616,11 +613,11 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                       value={courseCode}
                       onChange={(e) => setCourseCode(e.target.value)}
                       placeholder="VD: CNTT301"
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                      className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
                       Số tín chỉ *
                     </label>
                     <input
@@ -629,13 +626,13 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                       max={10}
                       value={courseCredits}
                       onChange={(e) => setCourseCredits(Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                      className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     Tên học phần *
                   </label>
                   <input
@@ -643,18 +640,18 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                     value={courseName}
                     onChange={(e) => setCourseName(e.target.value)}
                     placeholder="VD: Kỹ thuật Vi điều khiển & Hệ thống nhúng"
-                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                    className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     Khoa chuyên môn VUTECH
                   </label>
                   <select
                     value={courseFaculty}
                     onChange={(e) => setCourseFaculty(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                    className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                   >
                     {VUTECH_FACULTIES.map((fac) => (
                       <option key={fac} value={fac}>
@@ -792,25 +789,25 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         <button
           type="button"
           onClick={() => setOpenTier(3)}
-          className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left bg-[#B45309] hover:bg-[#964407] text-white transition-colors"
+          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-[#B45309] hover:bg-[#964407] text-white transition-colors"
         >
           <div className="min-w-0">
-            <div className="text-[18px] font-bold leading-snug text-white">
+            <div className="text-[13.5px] font-bold leading-snug text-white">
               Tầng 3: Tạo học liệu cho bài giảng
             </div>
-            <div className="text-xs text-amber-100 mt-0.5">
-              Chọn môn, bài giảng và tài liệu nguồn
+            <div className="text-[11.5px] text-amber-100/90 mt-0.5 truncate">
+              Chọn môn, lịch trình, bài giảng &amp; tài liệu nguồn
             </div>
           </div>
           {openTier === 3 ? (
-            <ChevronDown className="w-5 h-5 text-white shrink-0" />
+            <ChevronDown className="w-4 h-4 text-white shrink-0" />
           ) : (
-            <ChevronRight className="w-5 h-5 text-white shrink-0" />
+            <ChevronRight className="w-4 h-4 text-white shrink-0" />
           )}
         </button>
 
         {openTier === 3 && (
-          <div className="px-4 pb-5 space-y-3">
+          <div className="p-3.5 pb-6 space-y-3.5">
             {/* BƯỚC 1: CHỌN HỌC PHẦN & KIỂM TRA TRẠNG THÁI LỊCH TRÌNH */}
             <div className="space-y-2">
               <label
@@ -823,7 +820,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 id="tier3-course-select"
                 value={selectedCourseId}
                 onChange={(e) => onSelectCourseId(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
               >
                 <option value="">-- Chọn học phần giảng dạy --</option>
                 {courses.map((c) => (
@@ -998,7 +995,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                   value={lessonTitle}
                   onChange={(e) => onLessonTitleChange(e.target.value)}
                   placeholder="VD: Chương 2: Kiến trúc Vi điều khiển & Ngắt ngoài"
-                  className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  className="w-full h-9 px-2.5 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
             </div>
@@ -1368,7 +1365,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               type="button"
               onClick={onLaunchAgents}
               disabled={isPipelineRunning}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
+              className="w-full h-10 inline-flex items-center justify-center gap-2 px-4 text-[13px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
             >
               {isPipelineRunning ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

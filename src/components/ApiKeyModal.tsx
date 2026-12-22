@@ -58,6 +58,15 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     }
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isValidating) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isValidating, onClose]);
+
   if (!isOpen) return null;
 
   const handleVerifyAndSave = async (e: React.FormEvent) => {
@@ -116,12 +125,15 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[1px] p-4 animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="vutech-auth-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isValidating) onClose();
+      }}
     >
-      <div className="w-full max-w-xl max-h-[90vh] flex flex-col bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
+      <div className="w-full max-w-xl max-h-[90vh] flex flex-col bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden animate-slide-up">
         <div className="px-5 py-4 bg-[#1E3A8A] text-white flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <KeyRound className="w-4 h-4 text-amber-300 shrink-0" />

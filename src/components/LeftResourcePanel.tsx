@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  AlertCircle,
   AlertTriangle,
   BookOpen,
   CalendarDays,
@@ -97,6 +96,7 @@ interface LeftResourcePanelProps {
   onLaunchAgents: () => void;
   onNotifyError: (message: string) => void;
   desktopWidthPx?: number;
+  activeTierSignal?: { tier: 1 | 2 | 3; seq: number } | null;
 }
 
 export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
@@ -135,6 +135,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   onLaunchAgents,
   onNotifyError,
   desktopWidthPx,
+  activeTierSignal,
 }) => {
   const [openTier, setOpenTier] = useState<1 | 2 | 3>(1);
   const [ploDraft, setPloDraft] = useState(ploData?.rawText || "");
@@ -143,6 +144,11 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   const [showTemplatePreview, setShowTemplatePreview] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [templateDraft, setTemplateDraft] = useState("");
+  const [confirmDeleteTemplate, setConfirmDeleteTemplate] = useState(false);
+  const [confirmDeleteCourseId, setConfirmDeleteCourseId] = useState<string | null>(null);
+  const [dragTarget, setDragTarget] = useState<
+    "plo" | "template" | "syllabus" | "main_textbook" | "supplementary" | null
+  >(null);
 
   const [showCourseForm, setShowCourseForm] = useState(false);
   const [courseName, setCourseName] = useState("");
@@ -165,6 +171,21 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   const supplementaryFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (activeTierSignal) {
+      setOpenTier(activeTierSignal.tier);
+    }
+  }, [activeTierSignal]);
+
+  useEffect(() => {
+    if (!isTemplateModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsTemplateModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isTemplateModalOpen]);
+
+  useEffect(() => {
     if (ploData?.rawText && !ploDraft) {
       setPloDraft(ploData.rawText);
     }
@@ -172,6 +193,9 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
       setPloFileDraft(ploData.fileName);
     }
   }, [ploData, ploDraft, ploFileDraft]);
+
+  const isTier1Ready = Boolean(ploData && templateData);
+  const isTier2Ready = courses.length > 0;
 
   const selectedCourse = courses.find((c) => c.id === selectedCourseId) || null;
   const activeSchedule = selectedCourse?.schedule || null;
@@ -300,44 +324,112 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
       }
       className="w-full lg:w-[295px] xl:w-[var(--left-panel-w,335px)] lg:h-full shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col lg:overflow-y-auto"
     >
-      <div className="px-3.5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <Layers className="w-4 h-4 text-[#1E3A8A] shrink-0" />
-          <h2 className="font-display text-[15px] leading-tight font-bold text-slate-900 truncate">
-            Tài nguyên 3 Tầng
-          </h2>
+      <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/90 space-y-2 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Layers className="w-4 h-4 text-[#1E3A8A] shrink-0" />
+            <h2 className="font-display text-[14.5px] leading-tight font-bold text-slate-900 truncate">
+              Tài nguyên 3 Tầng
+            </h2>
+          </div>
+          <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200/80 text-[11px] font-semibold text-[#1E3A8A] tabular-nums shrink-0 whitespace-nowrap">
+            {courses.length} HP
+          </span>
         </div>
-        <span className="px-2 py-0.5 rounded-full bg-slate-200/80 text-[11px] font-semibold text-slate-700 tabular-nums shrink-0 whitespace-nowrap">
-          {courses.length} HP
-        </span>
+
+        {/* 3-Step Segmented Quick Navigation */}
+        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-200/70 rounded-xl">
+          {(
+            [
+              { tier: 1 as const, label: "1. Nền tảng", done: isTier1Ready },
+              { tier: 2 as const, label: "2. Học phần", done: isTier2Ready },
+              { tier: 3 as const, label: "3. Soạn bài", done: isTier3Ready },
+            ]
+          ).map((item) => {
+            const active = openTier === item.tier;
+            return (
+              <button
+                key={item.tier}
+                type="button"
+                onClick={() => setOpenTier(item.tier)}
+                className={`h-8 inline-flex items-center justify-center gap-1 px-1.5 rounded-lg text-[11.5px] font-semibold transition-all whitespace-nowrap ${
+                  active
+                    ? "bg-white text-[#1E3A8A] shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {item.done && (
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                )}
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* TẦNG 1 */}
       <section className="border-b border-slate-200">
         <button
           type="button"
-          onClick={() => setOpenTier(openTier === 1 ? 3 : 1)}
-          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-[#1E3A8A] hover:bg-[#172D6E] text-white transition-colors"
+          onClick={() => setOpenTier(openTier === 1 ? 2 : 1)}
+          className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors border-l-[3px] ${
+            openTier === 1
+              ? "bg-blue-50/70 border-l-[#1E3A8A] text-slate-900"
+              : "bg-white hover:bg-slate-50 border-l-transparent text-slate-800"
+          }`}
         >
-          <div className="min-w-0">
-            <div className="text-[13.5px] font-bold leading-snug text-white">
-              Tầng 1: Dữ liệu nền tảng Chương trình / Ngành
-            </div>
-            <div className="text-[11.5px] text-blue-100/90 mt-0.5 truncate">
-              Nạp 1 lần duy nhất · PLO &amp; Mẫu bài giảng VUTECH
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-6 h-6 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 ${
+                isTier1Ready
+                  ? "bg-emerald-100 text-emerald-800"
+                  : openTier === 1
+                    ? "bg-[#1E3A8A] text-white"
+                    : "bg-slate-200 text-slate-700"
+              }`}
+            >
+              {isTier1Ready ? "✓" : "1"}
+            </span>
+            <div className="min-w-0">
+              <div className="text-[13px] font-bold leading-snug truncate">
+                Tầng 1: Chuẩn PLO &amp; Mẫu bài giảng
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {isTier1Ready
+                  ? `Đã xong · ${ploData?.ploItems.length || 0} PLO & mẫu VUTECH`
+                  : "Nạp 1 lần dùng cho toàn chương trình"}
+              </div>
             </div>
           </div>
           {openTier === 1 ? (
-            <ChevronDown className="w-4 h-4 text-white shrink-0" />
+            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
           ) : (
-            <ChevronRight className="w-4 h-4 text-white shrink-0" />
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           )}
         </button>
 
         {openTier === 1 && (
-          <div className="p-3.5 space-y-3.5">
+          <div className="p-3.5 space-y-3.5 animate-fade-in">
             {/* 1A: PLO */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragTarget("plo");
+              }}
+              onDragLeave={() => setDragTarget((t) => (t === "plo" ? null : t))}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragTarget(null);
+                const f = e.dataTransfer.files?.[0];
+                if (f) void handleFileRead(f, "plo");
+              }}
+              className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
+                dragTarget === "plo"
+                  ? "bg-blue-50 border-[#1E3A8A] border-dashed ring-2 ring-blue-500/20"
+                  : "bg-slate-50/80 border-slate-200"
+              }`}
+            >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-800">
                   1. Chương trình đào tạo (PLO)
@@ -409,7 +501,24 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
             </div>
 
             {/* 1B: Mẫu bài giảng VUTECH */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragTarget("template");
+              }}
+              onDragLeave={() => setDragTarget((t) => (t === "template" ? null : t))}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragTarget(null);
+                const f = e.dataTransfer.files?.[0];
+                if (f) void handleFileRead(f, "template");
+              }}
+              className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
+                dragTarget === "template"
+                  ? "bg-blue-50 border-[#1E3A8A] border-dashed ring-2 ring-blue-500/20"
+                  : "bg-slate-50/80 border-slate-200"
+              }`}
+            >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-800">
                   2. Mẫu bài giảng chuẩn VUTECH
@@ -452,15 +561,37 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                       )}
                       <span className="truncate">Tải file mẫu mới</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={onDeleteTemplate}
-                      disabled={!templateData || isPipelineRunning || isDesigningTemplate}
-                      className="inline-flex items-center justify-center gap-1 px-2 py-2 text-[11.5px] font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 disabled:opacity-40 rounded-md transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">Xóa file mẫu</span>
-                    </button>
+                    {confirmDeleteTemplate && templateData ? (
+                      <div className="inline-flex items-center gap-1 bg-red-50 border border-red-200 rounded-md px-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteTemplate();
+                            setConfirmDeleteTemplate(false);
+                          }}
+                          className="flex-1 py-1.5 text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 rounded"
+                        >
+                          Xác nhận xóa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteTemplate(false)}
+                          className="px-2 py-1.5 text-[11px] font-medium text-slate-600 hover:text-slate-900"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteTemplate(true)}
+                        disabled={!templateData || isPipelineRunning || isDesigningTemplate}
+                        className="inline-flex items-center justify-center gap-1 px-2 py-2 text-[11.5px] font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 disabled:opacity-40 rounded-md transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Xóa file mẫu</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -565,25 +696,44 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         <button
           type="button"
           onClick={() => setOpenTier(openTier === 2 ? 3 : 2)}
-          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-[#0F766E] hover:bg-[#0D625C] text-white transition-colors"
+          className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors border-l-[3px] ${
+            openTier === 2
+              ? "bg-teal-50/70 border-l-teal-700 text-slate-900"
+              : "bg-white hover:bg-slate-50 border-l-transparent text-slate-800"
+          }`}
         >
-          <div className="min-w-0">
-            <div className="text-[13.5px] font-bold leading-snug text-white">
-              Tầng 2: Quản lý Học phần giảng dạy
-            </div>
-            <div className="text-[11.5px] text-teal-100/90 mt-0.5 truncate">
-              Nạp Đề cương chi tiết (CLO &amp; Chương) 1 lần cho mỗi môn
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-6 h-6 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 ${
+                isTier2Ready
+                  ? "bg-emerald-100 text-emerald-800"
+                  : openTier === 2
+                    ? "bg-teal-700 text-white"
+                    : "bg-slate-200 text-slate-700"
+              }`}
+            >
+              {isTier2Ready ? "✓" : "2"}
+            </span>
+            <div className="min-w-0">
+              <div className="text-[13px] font-bold leading-snug truncate">
+                Tầng 2: Quản lý Học phần giảng dạy
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {courses.length > 0
+                  ? `${courses.length} học phần đã nạp đề cương CLO`
+                  : "Thêm môn học & Đề cương chi tiết"}
+              </div>
             </div>
           </div>
           {openTier === 2 ? (
-            <ChevronDown className="w-4 h-4 text-white shrink-0" />
+            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
           ) : (
-            <ChevronRight className="w-4 h-4 text-white shrink-0" />
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           )}
         </button>
 
         {openTier === 2 && (
-          <div className="p-3.5 space-y-3">
+          <div className="p-3.5 space-y-3 animate-fade-in">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-600 tabular-nums">
                 Danh sách môn ({courses.length})
@@ -765,15 +915,37 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                             {c.faculty}
                           </div>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteCourse(c.id)}
-                          title="Xóa môn học"
-                          aria-label={`Xóa môn ${c.name}`}
-                          className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {confirmDeleteCourseId === c.id ? (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteCourse(c.id);
+                                setConfirmDeleteCourseId(null);
+                              }}
+                              className="px-2 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md"
+                            >
+                              Xóa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteCourseId(null)}
+                              className="px-1.5 py-1 text-[11px] text-slate-600 hover:text-slate-900"
+                            >
+                              Hủy
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteCourseId(c.id)}
+                            title="Xóa môn học"
+                            aria-label={`Xóa môn ${c.name}`}
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -788,26 +960,45 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
       <section className="flex-1">
         <button
           type="button"
-          onClick={() => setOpenTier(3)}
-          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-[#B45309] hover:bg-[#964407] text-white transition-colors"
+          onClick={() => setOpenTier(openTier === 3 ? 1 : 3)}
+          className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors border-l-[3px] ${
+            openTier === 3
+              ? "bg-amber-50/80 border-l-amber-600 text-slate-900"
+              : "bg-white hover:bg-slate-50 border-l-transparent text-slate-800"
+          }`}
         >
-          <div className="min-w-0">
-            <div className="text-[13.5px] font-bold leading-snug text-white">
-              Tầng 3: Tạo học liệu cho bài giảng
-            </div>
-            <div className="text-[11.5px] text-amber-100/90 mt-0.5 truncate">
-              Chọn môn, lịch trình, bài giảng &amp; tài liệu nguồn
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-6 h-6 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 ${
+                isTier3Ready
+                  ? "bg-emerald-100 text-emerald-800"
+                  : openTier === 3
+                    ? "bg-amber-600 text-white"
+                    : "bg-slate-200 text-slate-700"
+              }`}
+            >
+              {isTier3Ready ? "✓" : "3"}
+            </span>
+            <div className="min-w-0">
+              <div className="text-[13px] font-bold leading-snug truncate">
+                Tầng 3: Lịch trình &amp; Soạn bài giảng
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {selectedCourse
+                  ? `${selectedCourse.code} · ${lessonTitle.trim() || "Chọn bài giảng"}`
+                  : "Chọn môn, lịch dạy & tài liệu nguồn"}
+              </div>
             </div>
           </div>
           {openTier === 3 ? (
-            <ChevronDown className="w-4 h-4 text-white shrink-0" />
+            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
           ) : (
-            <ChevronRight className="w-4 h-4 text-white shrink-0" />
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           )}
         </button>
 
         {openTier === 3 && (
-          <div className="p-3.5 pb-6 space-y-3.5">
+          <div className="p-3.5 pb-6 space-y-3.5 animate-fade-in">
             {/* BƯỚC 1: CHỌN HỌC PHẦN & KIỂM TRA TRẠNG THÁI LỊCH TRÌNH */}
             <div className="space-y-2">
               <label
@@ -1007,7 +1198,24 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               </div>
 
               {/* 1. Tài liệu chính - Chỉ tải 1 lần */}
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragTarget("main_textbook");
+                }}
+                onDragLeave={() => setDragTarget((t) => (t === "main_textbook" ? null : t))}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragTarget(null);
+                  const f = e.dataTransfer.files?.[0];
+                  if (f) void handleFileRead(f, "main_textbook");
+                }}
+                className={`p-3 rounded-xl border space-y-2 transition-colors ${
+                  dragTarget === "main_textbook"
+                    ? "bg-blue-50 border-[#1E3A8A] border-dashed ring-2 ring-blue-500/20"
+                    : "bg-slate-50/80 border-slate-200"
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-800">
                     1. Tài liệu chính (Giáo trình / Sách)
@@ -1105,7 +1313,25 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               </div>
 
               {/* 2. Tài liệu bổ sung - Tải lên khi cần */}
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragTarget("supplementary");
+                }}
+                onDragLeave={() => setDragTarget((t) => (t === "supplementary" ? null : t))}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragTarget(null);
+                  if (e.dataTransfer.files?.length) {
+                    void handleSupplementaryFiles(e.dataTransfer.files);
+                  }
+                }}
+                className={`p-3 rounded-xl border space-y-2 transition-colors ${
+                  dragTarget === "supplementary"
+                    ? "bg-blue-50 border-[#1E3A8A] border-dashed ring-2 ring-blue-500/20"
+                    : "bg-slate-50/80 border-slate-200"
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-800">
                     2. Tài liệu bổ sung (tải khi cần)
@@ -1351,21 +1577,11 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               </div>
             </div>
 
-            {errorMessage && (
-              <div
-                role="alert"
-                className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-start gap-2 leading-relaxed"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
-
             <button
               type="button"
               onClick={onLaunchAgents}
               disabled={isPipelineRunning}
-              className="w-full h-10 inline-flex items-center justify-center gap-2 px-4 text-[13px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
+              className="w-full h-11 inline-flex items-center justify-center gap-2 px-4 text-[13.5px] font-semibold text-white bg-gradient-to-r from-[#172E6E] via-[#1E3A8A] to-[#1D4ED8] hover:brightness-110 disabled:opacity-50 rounded-xl transition-all shadow-sm"
             >
               {isPipelineRunning ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -1394,9 +1610,12 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Xem và chỉnh sửa mẫu bài giảng chuẩn VUTECH"
-          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsTemplateModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4 animate-fade-in"
         >
-          <div className="w-full max-w-3xl max-h-[90vh] bg-white rounded-xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+          <div className="w-full max-w-3xl max-h-[90vh] bg-white rounded-xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-slide-up">
             <div className="px-5 py-3.5 bg-[#1E3A8A] text-white flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-display text-sm font-bold">

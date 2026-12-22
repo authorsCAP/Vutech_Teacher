@@ -1,14 +1,13 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertCircle,
   FolderArchive,
   GripVertical,
   Layers,
   Sparkles,
-  X,
 } from "lucide-react";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { AuthGateScreen } from "./components/AuthGateScreen";
+import { ToastStack, type ToastItem, type ToastTone } from "./components/ToastStack";
 import { TopBar } from "./components/TopBar";
 import {
   clearLocalLecturerSession,
@@ -260,6 +259,13 @@ export default function App() {
   const [mobilePanelTab, setMobilePanelTab] = useState<
     "resources" | "workbench" | "materials"
   >("resources");
+  const [isLeftPanelOpen, setIsLeftPanelOpen] = useState(true);
+  const [isRightPanelOpen, setIsRightPanelOpen] = useState(true);
+  const [activeTierSignal, setActiveTierSignal] = useState<{
+    tier: 1 | 2 | 3;
+    seq: number;
+  } | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [checkedMaterialIds, setCheckedMaterialIds] = useState<string[]>([]);
   const [activePreviewTab, setActivePreviewTab] = useState<PreviewFormatTab>("docx");
   const [refinementPrompt, setRefinementPrompt] = useState("");
@@ -293,6 +299,36 @@ export default function App() {
   const [availableModels, setAvailableModels] = useState<string[]>(() =>
     getStoredAvailableModels()
   );
+
+  const pushToast = useCallback(
+    (tone: ToastTone, message: string, title?: string) => {
+      const clean = message.trim();
+      if (!clean) return;
+      const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, tone, title, message: clean }]);
+      const durationMs = tone === "error" || tone === "warning" ? 7000 : 4200;
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, durationMs);
+    },
+    []
+  );
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  useEffect(() => {
+    if (!errorMessage) return;
+    pushToast("error", errorMessage);
+    setErrorMessage(null);
+  }, [errorMessage, pushToast]);
+
+  const handleFocusTier = useCallback((tier: 1 | 2 | 3) => {
+    setIsLeftPanelOpen(true);
+    setMobilePanelTab("resources");
+    setActiveTierSignal((prev) => ({ tier, seq: (prev?.seq || 0) + 1 }));
+  }, []);
 
   useEffect(() => {
     if (isTestDeploymentSite() && !document.title.startsWith("[TEST]")) {
@@ -563,6 +599,11 @@ export default function App() {
           savedAt: Date.now(),
         },
       }));
+      pushToast(
+        "success",
+        `Đã trích xuất và lưu ${ploItems.length} chuẩn đầu ra PLO.`,
+        "Lưu Tầng 1 thành công"
+      );
     } catch (err) {
       handleAiError(err);
     }
@@ -609,6 +650,11 @@ export default function App() {
         ? `Đã xóa cache mẫu cũ (${prevName}) và nạp cấu trúc mới (${cleanHeadings.length} mục).`
         : `Đã đồng bộ mẫu mới (${cleanHeadings.length} đề mục).`,
       newName
+    );
+    pushToast(
+      "success",
+      `Đã nạp và khóa cấu trúc "${newName}" (${cleanHeadings.length} đề mục).`,
+      "Tải mẫu bài giảng thành công"
     );
   };
 
@@ -730,6 +776,11 @@ export default function App() {
         courses: [newCourse, ...prev.courses],
       }));
       setSelectedCourseId(newCourse.id);
+      pushToast(
+        "success",
+        `Đã thêm học phần ${newCourse.code} — ${newCourse.name} (${extracted.clos.length} CLO, ${extracted.chapters.length} chương/bài).`,
+        "Thêm học phần thành công"
+      );
     } catch (err) {
       handleAiError(err);
       throw err;
@@ -1422,6 +1473,7 @@ export default function App() {
     };
     updateMaterialInWorkspace(next);
     setSelectedMaterialId(next.id);
+    pushToast("success", `Đã lưu bản nháp (.${format}) cho "${next.lessonTitle}".`);
   };
 
   const handleApproveArtifact = (
@@ -1454,6 +1506,11 @@ export default function App() {
     };
     updateMaterialInWorkspace(next);
     setSelectedMaterialId(next.id);
+    pushToast(
+      "success",
+      `Đã đóng băng bản xuất bản ${snapshot.fileName} trong Khu vực B.`,
+      `Duyệt thành công V.${snapshot.versionNumber}`
+    );
   };
 
   const handleToggleCheckedMaterial = (id: string) => {
@@ -1591,6 +1648,11 @@ export default function App() {
           ? `Đã nhập bản sao lưu & đồng bộ file mẫu ${tplName}.`
           : "Đã nhập bản sao lưu."
       );
+      pushToast(
+        "success",
+        `Đã khôi phục ${imported.courses.length} học phần và ${imported.materials.length} bài giảng.`,
+        "Khôi phục sao lưu thành công"
+      );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     }
@@ -1625,41 +1687,31 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen lg:h-screen flex flex-col bg-slate-50 text-slate-900 lg:overflow-hidden">
+    <div className="min-h-screen lg:h-screen flex flex-col bg-slate-100/70 text-slate-900 lg:overflow-hidden">
       <TopBar
         currentUser={currentUser}
         isGeminiConnected={isGeminiConnected}
         activeModel={activeModel}
         availableModels={availableModels}
+        isLeftPanelOpen={isLeftPanelOpen}
+        isRightPanelOpen={isRightPanelOpen}
+        onToggleLeftPanel={() => setIsLeftPanelOpen((v) => !v)}
+        onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
         onSignOut={handleSignOut}
         onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
         onSelectModel={(model) => {
           setStoredActiveModel(model);
           setActiveModel(model);
+          pushToast("info", `Đã chuyển mô hình AI sang ${model}.`);
         }}
-        onExportBackup={() => downloadWorkspaceBackup(workspace)}
+        onExportBackup={() => {
+          downloadWorkspaceBackup(workspace);
+          pushToast("success", "Đã tải xuống tệp sao lưu dữ liệu (.json).");
+        }}
         onImportBackup={(f) => void handleImportBackup(f)}
       />
 
-      {errorMessage && (
-        <div
-          role="alert"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,680px)] shadow-lg rounded-xl bg-red-50 border border-red-300 px-4 py-3 flex items-start justify-between gap-3 text-xs text-red-800"
-        >
-          <div className="flex items-start gap-2.5 leading-relaxed">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-            <span>{errorMessage}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setErrorMessage(null)}
-            aria-label="Đóng thông báo lỗi"
-            className="text-red-500 hover:text-red-800 shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
       {/* Thanh chuyển 3 khu vực gọn mượt cho Tablet & Mobile (< lg) */}
       <nav
@@ -1719,10 +1771,11 @@ export default function App() {
           <div
             className={`${
               mobilePanelTab === "resources" ? "flex" : "hidden"
-            } lg:flex flex-col shrink-0 min-h-0 lg:h-full`}
+            } ${isLeftPanelOpen ? "lg:flex" : "lg:hidden"} flex-col shrink-0 min-h-0 lg:h-full`}
           >
           <LeftResourcePanel
           desktopWidthPx={leftPanelWidth}
+          activeTierSignal={activeTierSignal}
           ploData={workspace.ploData}
           templateData={workspace.templateData}
           courses={workspace.courses}
@@ -1826,15 +1879,19 @@ export default function App() {
         />
           </div>
 
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Kéo thả điều chỉnh chiều rộng Panel trái"
-          onMouseDown={(ev) => startPanelResize("left", ev)}
-          className="hidden xl:flex w-1.5 shrink-0 bg-slate-200/80 hover:bg-[#1E3A8A]/25 border-x border-slate-200 items-center justify-center cursor-col-resize select-none group transition-colors"
-        >
-          <GripVertical className="w-3 h-4 text-slate-400 group-hover:text-[#1E3A8A]" />
-        </div>
+        {isLeftPanelOpen && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Kéo thả điều chỉnh chiều rộng Panel trái (nhấp đúp để đặt lại)"
+            title="Kéo để chỉnh chiều rộng · Nhấp đúp để đặt lại mặc định"
+            onMouseDown={(ev) => startPanelResize("left", ev)}
+            onDoubleClick={() => setLeftPanelWidth(335)}
+            className="hidden xl:flex w-1.5 shrink-0 bg-transparent hover:bg-[#1E3A8A]/20 border-x border-slate-200/80 items-center justify-center cursor-col-resize select-none group transition-colors"
+          >
+            <GripVertical className="w-3 h-4 text-slate-300 group-hover:text-[#1E3A8A] transition-colors" />
+          </div>
+        )}
 
         <div
           ref={centerWorkbenchRef}
@@ -1844,6 +1901,9 @@ export default function App() {
         >
           <CenterWorkbench
           isGeminiConnected={isGeminiConnected}
+          hasPlo={Boolean(workspace.ploData)}
+          hasTemplate={Boolean(workspace.templateData)}
+          courseCount={workspace.courses.length}
           agentSteps={agentSteps}
           isPipelineRunning={isPipelineRunning}
           activeTemplate={workspace.templateData}
@@ -1861,9 +1921,19 @@ export default function App() {
           isRenderingMp4={isRenderingMp4}
           materialActionResult={materialActionResult}
           isRunningMaterialAction={isRunningMaterialAction}
-          errorMessage={errorMessage}
+          errorMessage={null}
           onToggleOutputFormat={handleToggleOutputFormat}
           onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
+          onFocusTier={handleFocusTier}
+          onQuickOpenReadView={(mat, fmt) =>
+            setReadViewTarget({ materialId: mat.id, format: fmt })
+          }
+          onQuickOpenRefineModal={(mat, fmt) =>
+            setRefineTarget({ materialId: mat.id, format: fmt })
+          }
+          onQuickDownloadArtifact={(mat, fmt) => {
+            void handleDownloadArtifact(mat, fmt);
+          }}
           onUpdateGateMappings={(mappings) =>
             setPendingGate((prev) => (prev ? { ...prev, mappings } : null))
           }
@@ -1894,20 +1964,24 @@ export default function App() {
           />
         </div>
 
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Kéo thả điều chỉnh chiều rộng Panel phải"
-          onMouseDown={(ev) => startPanelResize("right", ev)}
-          className="hidden xl:flex w-1.5 shrink-0 bg-slate-200/80 hover:bg-[#1E3A8A]/25 border-x border-slate-200 items-center justify-center cursor-col-resize select-none group transition-colors"
-        >
-          <GripVertical className="w-3 h-4 text-slate-400 group-hover:text-[#1E3A8A]" />
-        </div>
+        {isRightPanelOpen && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Kéo thả điều chỉnh chiều rộng Panel phải (nhấp đúp để đặt lại)"
+            title="Kéo để chỉnh chiều rộng · Nhấp đúp để đặt lại mặc định"
+            onMouseDown={(ev) => startPanelResize("right", ev)}
+            onDoubleClick={() => setRightPanelWidth(355)}
+            className="hidden xl:flex w-1.5 shrink-0 bg-transparent hover:bg-[#1E3A8A]/20 border-x border-slate-200/80 items-center justify-center cursor-col-resize select-none group transition-colors"
+          >
+            <GripVertical className="w-3 h-4 text-slate-300 group-hover:text-[#1E3A8A] transition-colors" />
+          </div>
+        )}
 
         <div
           className={`${
             mobilePanelTab === "materials" ? "flex" : "hidden"
-          } lg:flex flex-col shrink-0 min-h-0 lg:h-full`}
+          } ${isRightPanelOpen ? "lg:flex" : "lg:hidden"} flex-col shrink-0 min-h-0 lg:h-full`}
         >
         <RightMaterialsPanel
           desktopWidthPx={rightPanelWidth}
@@ -1992,6 +2066,11 @@ export default function App() {
                   c.id === courseId ? { ...c, schedule } : c
                 ),
               }));
+              pushToast(
+                "success",
+                `Đã lưu lịch trình ${schedule.scheduledCount} buổi (${schedule.startDate} – ${schedule.endDate}).`,
+                "Lưu lịch trình thành công"
+              );
               if (pendingGate && pendingGate.course.id === courseId) {
                 invalidatePipelineOnResourceChange(
                   "Lịch trình giảng dạy đã cập nhật — cần chạy lại 6 AI Agents để khớp thời lượng mới."

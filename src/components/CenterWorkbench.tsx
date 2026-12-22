@@ -1,17 +1,21 @@
 import React, { useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   Award,
   Check,
   CheckCircle2,
   ClipboardCheck,
   Download,
+  Eye,
   FileImage,
   FileText,
   Film,
+  KeyRound,
   Loader2,
   LogIn,
   MessageSquare,
+  PencilLine,
   Play,
   Presentation,
   RefreshCw,
@@ -23,6 +27,7 @@ import {
 } from "lucide-react";
 import type {
   AgentStepState,
+  ArtifactFormatKey,
   DigitalMaterial,
   JpgPageAsset,
   MaterialActionMode,
@@ -45,6 +50,9 @@ import { VutechLogo } from "./VutechLogo";
 
 interface CenterWorkbenchProps {
   isGeminiConnected: boolean;
+  hasPlo?: boolean;
+  hasTemplate?: boolean;
+  courseCount?: number;
   agentSteps: AgentStepState[];
   isPipelineRunning: boolean;
   activeTemplate: VutechTemplateData | null;
@@ -65,6 +73,10 @@ interface CenterWorkbenchProps {
   errorMessage: string | null;
   onToggleOutputFormat: (key: OutputFormatKey) => void;
   onOpenAuthModal: () => void;
+  onFocusTier?: (tier: 1 | 2 | 3) => void;
+  onQuickOpenReadView?: (mat: DigitalMaterial, format: ArtifactFormatKey) => void;
+  onQuickOpenRefineModal?: (mat: DigitalMaterial, format: ArtifactFormatKey) => void;
+  onQuickDownloadArtifact?: (mat: DigitalMaterial, format: ArtifactFormatKey) => void;
   onUpdateGateMappings: (mappings: PloCloMappingRow[]) => void;
   onUpdateGatePacing: (pacing: PacingSegment[]) => void;
   onApproveGate: () => void;
@@ -105,6 +117,9 @@ const ACTION_MODE_LABEL: Record<MaterialActionMode, string> = {
 
 export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   isGeminiConnected,
+  hasPlo = false,
+  hasTemplate = false,
+  courseCount = 0,
   agentSteps,
   isPipelineRunning,
   activeTemplate,
@@ -125,6 +140,10 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   errorMessage,
   onToggleOutputFormat,
   onOpenAuthModal,
+  onFocusTier,
+  onQuickOpenReadView,
+  onQuickOpenRefineModal,
+  onQuickDownloadArtifact,
   onUpdateGateMappings,
   onUpdateGatePacing,
   onApproveGate,
@@ -181,14 +200,34 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
     setIsSpeaking(ok);
   };
 
+  const completedAgentCount = agentSteps.filter((s) => s.status === "done").length;
+  const hasActiveProgress = agentSteps.some((s) => s.status !== "idle");
+  const progressPercent = Math.round((completedAgentCount / Math.max(1, agentSteps.length)) * 100);
+
+  const previewArtifactFormat: ArtifactFormatKey =
+    activePreviewTab === "slides"
+      ? "pptx"
+      : activePreviewTab === "audio"
+        ? "mp3"
+        : activePreviewTab === "video"
+          ? "mp4"
+          : "docx";
+
   return (
-    <main className="flex-1 min-w-0 bg-slate-50 flex flex-col overflow-hidden">
+    <main className="flex-1 min-w-0 bg-slate-100/70 flex flex-col overflow-hidden">
       {/* Thanh hiển thị tiến trình 6 Tác tử AI & Bộ chọn Định dạng đầu ra */}
-      <div className="shrink-0 bg-white border-b border-slate-200 px-3.5 sm:px-5 py-3 space-y-2.5">
+      <div className="shrink-0 bg-white border-b border-slate-200 px-3.5 sm:px-5 py-3 space-y-2.5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-[15px] sm:text-base leading-snug font-bold text-[#1E3A8A]">
-            Tiến trình Điều phối 6 AI Agents Soạn Học liệu
-          </h2>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h2 className="font-display text-[15px] sm:text-base leading-snug font-bold text-[#1E3A8A] truncate">
+              Điều phối 6 AI Agents Soạn Học liệu
+            </h2>
+            {hasActiveProgress && (
+              <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-semibold text-[#1E3A8A] tabular-nums shrink-0">
+                {completedAgentCount}/{agentSteps.length}
+              </span>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-2.5">
             {isPipelineRunning && (
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E3A8A]">
@@ -197,13 +236,26 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
               </span>
             )}
             {pendingGate && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-xs font-semibold text-amber-800">
                 <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                 <span>Chờ duyệt khung (Cổng 1)</span>
               </span>
             )}
           </div>
         </div>
+
+        {hasActiveProgress && (
+          <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                completedAgentCount === agentSteps.length
+                  ? "bg-emerald-500"
+                  : "bg-[#1E3A8A]"
+              }`}
+              style={{ width: `${Math.max(8, progressPercent)}%` }}
+            />
+          </div>
+        )}
 
         {/* Single Source of Truth: Live Active Template Status */}
         {(() => {
@@ -782,8 +834,40 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                   <span>5. Video 3C (.mp4)</span>
                 </button>
               </div>
-              <div className="text-xs font-medium text-slate-500 tabular-nums shrink-0">
-                {selectedMaterial.courseCode} · v{selectedMaterial.version}
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                <span className="text-xs font-medium text-slate-500 tabular-nums mr-1 hidden sm:inline">
+                  {selectedMaterial.courseCode} · v{selectedMaterial.version}
+                </span>
+                {onQuickOpenReadView && (
+                  <button
+                    type="button"
+                    onClick={() => onQuickOpenReadView(selectedMaterial, previewArtifactFormat)}
+                    className="h-8 inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Xem lớn</span>
+                  </button>
+                )}
+                {onQuickOpenRefineModal && (
+                  <button
+                    type="button"
+                    onClick={() => onQuickOpenRefineModal(selectedMaterial, previewArtifactFormat)}
+                    className="h-8 inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
+                  >
+                    <PencilLine className="w-3.5 h-3.5" />
+                    <span>Sửa AI</span>
+                  </button>
+                )}
+                {onQuickDownloadArtifact && (
+                  <button
+                    type="button"
+                    onClick={() => onQuickDownloadArtifact(selectedMaterial, previewArtifactFormat)}
+                    className="h-8 inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Tải .{previewArtifactFormat}</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1720,19 +1804,19 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
           </section>
         ) : !pendingGate ? (
           /* WELCOME / OVERVIEW STATE */
-          <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5 shadow-2xs">
+          <section className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm animate-fade-in">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
               <div className="flex items-start gap-3.5 min-w-0">
                 <VutechLogo className="w-12 h-12 sm:w-14 sm:h-14 shrink-0" />
                 <div className="min-w-0">
                   <h2 className="font-display text-base sm:text-lg font-bold text-[#1E3A8A] leading-snug">
-                    Chào mừng Thầy/Cô đến với Trợ lý Chuyển đổi số Học liệu VUTECH
+                    Trợ lý Chuyển đổi số Học liệu VUTECH
                   </h2>
                   <p className="text-xs text-slate-600 mt-1 italic">
                     “Giữ vững truyền thống – Đổi mới sáng tạo – Làm chủ công nghệ – Vươn tới tương lai”
                   </p>
                   <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                    Mọi đóng góp gửi tới: <strong className="text-slate-700">Lê Văn Vinh</strong> · Điện thoại: <strong className="text-slate-700">0915.968.366</strong>
+                    Đóng góp ý kiến: <strong className="text-slate-700">Lê Văn Vinh</strong> · Điện thoại: <strong className="text-slate-700">0915.968.366</strong>
                   </p>
                 </div>
               </div>
@@ -1741,7 +1825,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 <button
                   type="button"
                   onClick={onOpenAuthModal}
-                  className="h-10 inline-flex items-center justify-center gap-2 px-4 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0 shadow-xs"
+                  className="h-10 inline-flex items-center justify-center gap-2 px-4 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl transition-colors whitespace-nowrap shrink-0 shadow-xs"
                 >
                   <LogIn className="w-4 h-4" />
                   <span>Kết nối Gemini API Key</span>
@@ -1749,29 +1833,138 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-                <div className="font-bold text-[13px] text-[#1E3A8A]">
-                  Bước 1 · Nạp tài nguyên 3 tầng
-                </div>
-                <p className="text-slate-600 leading-relaxed">
-                  Nạp Chương trình đào tạo PLO, chọn hoặc nhờ AI thiết kế Mẫu bài giảng chuẩn VUTECH và thêm Học phần cùng Đề cương chi tiết 1 lần duy nhất.
-                </p>
+            {/* Interactive Readiness Strip */}
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-slate-700">
+                Kiểm tra nhanh trước khi soạn bài (bấm vào mục để mở ngay):
               </div>
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-                <div className="font-bold text-[13px] text-[#1E3A8A]">
-                  Bước 2 · Chạy 6 AI Agents &amp; Duyệt khung
-                </div>
-                <p className="text-slate-600 leading-relaxed">
-                  Chọn định dạng đầu ra (.docx, .pptx, .mp3, .mp4), duyệt khung tại Cổng kiểm soát 1 để hệ thống biên soạn đúng 100% cấu trúc mẫu.
-                </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenAuthModal}
+                  className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                    isGeminiConnected
+                      ? "bg-emerald-50/70 border-emerald-200 text-emerald-900 hover:bg-emerald-50"
+                      : "bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100/70"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                      <span>Gemini API Key</span>
+                    </div>
+                    <div className="text-[11px] opacity-85 truncate mt-0.5">
+                      {isGeminiConnected ? "Đã kết nối" : "Cần dán mã khóa"}
+                    </div>
+                  </div>
+                  {isGeminiConnected ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onFocusTier?.(1)}
+                  className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                    hasPlo
+                      ? "bg-emerald-50/70 border-emerald-200 text-emerald-900 hover:bg-emerald-50"
+                      : "bg-slate-50 border-slate-200 text-slate-800 hover:border-[#1E3A8A]/40 hover:bg-blue-50/40"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">1. Chuẩn đầu ra PLO</div>
+                    <div className="text-[11px] opacity-80 truncate mt-0.5">
+                      {hasPlo ? "Đã lưu Tầng 1" : "Tải / dán PLO"}
+                    </div>
+                  </div>
+                  {hasPlo ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onFocusTier?.(1)}
+                  className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                    hasTemplate
+                      ? "bg-emerald-50/70 border-emerald-200 text-emerald-900 hover:bg-emerald-50"
+                      : "bg-slate-50 border-slate-200 text-slate-800 hover:border-[#1E3A8A]/40 hover:bg-blue-50/40"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">2. Mẫu bài giảng</div>
+                    <div className="text-[11px] opacity-80 truncate mt-0.5">
+                      {hasTemplate ? "Đã khóa mẫu gốc" : "Tải mẫu hoặc AI tạo"}
+                    </div>
+                  </div>
+                  {hasTemplate ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onFocusTier?.(2)}
+                  className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                    courseCount > 0
+                      ? "bg-emerald-50/70 border-emerald-200 text-emerald-900 hover:bg-emerald-50"
+                      : "bg-slate-50 border-slate-200 text-slate-800 hover:border-[#1E3A8A]/40 hover:bg-blue-50/40"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">3. Học phần (CLO)</div>
+                    <div className="text-[11px] opacity-80 truncate mt-0.5">
+                      {courseCount > 0 ? `${courseCount} môn sẵn sàng` : "Thêm đề cương môn"}
+                    </div>
+                  </div>
+                  {courseCount > 0 ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  )}
+                </button>
               </div>
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-                <div className="font-bold text-[13px] text-[#1E3A8A]">
-                  Bước 3 · Đọc · Kiểm · Sửa &amp; Xuất bản
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <button
+                type="button"
+                onClick={() => onFocusTier?.(1)}
+                className="p-4 bg-slate-50/80 hover:bg-blue-50/50 border border-slate-200 hover:border-[#1E3A8A]/40 rounded-xl space-y-1.5 text-left transition-all group"
+              >
+                <div className="font-bold text-[13px] text-[#1E3A8A] flex items-center justify-between gap-2">
+                  <span>Bước 1 · Nạp nền tảng</span>
+                  <ArrowRight className="w-3.5 h-3.5 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0" />
                 </div>
                 <p className="text-slate-600 leading-relaxed">
-                  Mở hộp thoại Sửa để AI kiểm định 5 tiêu chí, tinh chỉnh từng khối, so sánh Diff và đóng băng các phiên bản duyệt bất biến (V.1, V.2, V.3).
+                  Kéo-thả hoặc tải lên PLO và Mẫu `.docx` (giữ nguyên 100% khung gốc), sau đó thêm Đề cương học phần 1 lần duy nhất.
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => onFocusTier?.(3)}
+                className="p-4 bg-slate-50/80 hover:bg-blue-50/50 border border-slate-200 hover:border-[#1E3A8A]/40 rounded-xl space-y-1.5 text-left transition-all group"
+              >
+                <div className="font-bold text-[13px] text-[#1E3A8A] flex items-center justify-between gap-2">
+                  <span>Bước 2 · Lịch dạy &amp; 6 AI Agents</span>
+                  <ArrowRight className="w-3.5 h-3.5 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0" />
+                </div>
+                <p className="text-slate-600 leading-relaxed">
+                  Tạo Lịch trình tự trừ ngày lễ Việt Nam, nạp giáo trình/ý tưởng giảng viên và duyệt khung tại Cổng 1 để xuất đa định dạng.
+                </p>
+              </button>
+              <div className="p-4 bg-slate-50/80 border border-slate-200 rounded-xl space-y-1.5">
+                <div className="font-bold text-[13px] text-[#1E3A8A]">
+                  Bước 3 · Đọc · Kiểm · Sửa &amp; V.1
+                </div>
+                <p className="text-slate-600 leading-relaxed">
+                  Mở hộp thoại Sửa AI để kiểm định 5 tiêu chí, tinh chỉnh từng khối, so sánh Diff và đóng băng các phiên bản duyệt bất biến V.1, V.2, V.3.
                 </p>
               </div>
             </div>

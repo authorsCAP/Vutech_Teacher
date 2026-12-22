@@ -291,6 +291,15 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
     return computeFormatDiffs(targetFormat, baseline, draft);
   }, [targetFormat, baseline, draft, stagedEdit]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isRunningAi) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isRunningAi, onClose]);
+
   if (!isOpen || !draft || !baseline) return null;
 
   const formatMeta = FORMAT_BADGE[targetFormat];
@@ -552,12 +561,15 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4 animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-label="Pop-up Hiệu đính Học liệu"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isRunningAi) onClose();
+      }}
     >
-      <div className="bg-white border border-slate-300 rounded-xl shadow-2xl w-full max-w-[1440px] h-[95vh] sm:h-[92vh] flex flex-col overflow-hidden">
+      <div className="bg-white border border-slate-300 rounded-2xl shadow-2xl w-full max-w-[1440px] h-[95vh] sm:h-[92vh] flex flex-col overflow-hidden animate-slide-up">
         {/* TOP HEADER */}
         <header className="px-4 sm:px-5 py-3 bg-[#1E3A8A] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex flex-wrap items-center gap-2 min-w-0">

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Clock,
@@ -58,6 +58,15 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
 }) => {
   const [isDownloading, setIsDownloading] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isDownloading) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isDownloading, onClose]);
+
   if (!isOpen || !material) return null;
 
   const displayMat = approvedSnapshot
@@ -94,12 +103,15 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4 animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-label="Xem học liệu (Read-only)"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isDownloading) onClose();
+      }}
     >
-      <div className="bg-white border border-slate-300 rounded-xl shadow-2xl w-full max-w-[1080px] h-[94vh] sm:h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white border border-slate-300 rounded-2xl shadow-2xl w-full max-w-[1080px] h-[94vh] sm:h-[90vh] flex flex-col overflow-hidden animate-slide-up">
         {/* Header */}
         <div
           className={`px-4 sm:px-5 py-3.5 text-white flex items-start justify-between gap-3 shrink-0 ${

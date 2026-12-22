@@ -142,6 +142,15 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
     setShowRoleMapping(false);
   }, [isOpen, course, defaultLecturerName]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isReanalyzing && !isExporting) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isReanalyzing, isExporting, onClose]);
+
   if (!isOpen || !course) return null;
 
   const activeDaysOfWeek =
@@ -272,9 +281,14 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Tầng 3 - Bước 2: Tạo Lịch trình giảng dạy"
-      className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isReanalyzing && !isExporting) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5 animate-fade-in"
     >
-      <div className="w-full max-w-6xl max-h-[94vh] sm:max-h-[92vh] bg-white rounded-xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-6xl max-h-[94vh] sm:max-h-[92vh] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-slide-up">
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 bg-[#1E3A8A] text-white flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">

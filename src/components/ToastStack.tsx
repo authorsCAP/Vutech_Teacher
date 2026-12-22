@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertCircle, CheckCircle2, Info, AlertTriangle, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 
 export type ToastTone = "success" | "info" | "warning" | "error";
 
@@ -24,22 +24,26 @@ const TONE_STYLE: Record<
   }
 > = {
   success: {
-    wrapper: "bg-white border-emerald-200 text-slate-800 shadow-lg ring-1 ring-emerald-500/15",
+    wrapper:
+      "bg-white border-emerald-200 text-slate-800 shadow-lg ring-1 ring-slate-900/5",
     iconClass: "text-emerald-600",
     Icon: CheckCircle2,
   },
   info: {
-    wrapper: "bg-white border-blue-200 text-slate-800 shadow-lg ring-1 ring-blue-500/15",
+    wrapper:
+      "bg-white border-blue-200 text-slate-800 shadow-lg ring-1 ring-slate-900/5",
     iconClass: "text-[#1E3A8A]",
     Icon: Info,
   },
   warning: {
-    wrapper: "bg-amber-50 border-amber-300 text-amber-950 shadow-lg ring-1 ring-amber-500/20",
+    wrapper:
+      "bg-white border-amber-300 text-slate-900 shadow-lg ring-1 ring-amber-500/15",
     iconClass: "text-amber-600",
     Icon: AlertTriangle,
   },
   error: {
-    wrapper: "bg-red-50 border-red-300 text-red-900 shadow-lg ring-1 ring-red-500/20",
+    wrapper:
+      "bg-white border-red-300 text-slate-900 shadow-lg ring-1 ring-red-500/15",
     iconClass: "text-red-600",
     Icon: AlertCircle,
   },
@@ -51,7 +55,7 @@ export const ToastStack: React.FC<ToastStackProps> = ({ toasts, onDismiss }) => 
   return (
     <div
       aria-live="polite"
-      className="fixed top-16 right-3 sm:right-5 z-[60] flex flex-col gap-2 w-[min(92vw,420px)] pointer-events-none"
+      className="fixed top-16 right-3 sm:right-5 z-[60] flex flex-col gap-2.5 w-[min(92vw,420px)] pointer-events-none"
     >
       {toasts.map((t) => {
         const meta = TONE_STYLE[t.tone];
@@ -60,20 +64,26 @@ export const ToastStack: React.FC<ToastStackProps> = ({ toasts, onDismiss }) => 
           <div
             key={t.id}
             role={t.tone === "error" ? "alert" : "status"}
-            className={`pointer-events-auto animate-toast-in rounded-xl border px-3.5 py-3 flex items-start gap-2.5 text-xs leading-relaxed ${meta.wrapper}`}
+            className={`pointer-events-auto animate-toast-in rounded-xl border px-4 py-3 flex items-start gap-3 text-sm leading-relaxed ${meta.wrapper}`}
           >
-            <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${meta.iconClass}`} />
+            <Icon className={`w-4 h-4 shrink-0 mt-1 ${meta.iconClass}`} />
             <div className="min-w-0 flex-1 break-words">
-              {t.title && <div className="font-bold mb-0.5">{t.title}</div>}
-              <div>{t.message}</div>
+              {t.title && (
+                <div className="font-semibold text-slate-900 mb-0.5">
+                  {t.title}
+                </div>
+              )}
+              <div className="text-xs text-slate-600 leading-relaxed">
+                {t.message}
+              </div>
             </div>
             <button
               type="button"
               onClick={() => onDismiss(t.id)}
               aria-label="Đóng thông báo"
-              className="p-1 -mr-1 -mt-0.5 text-slate-400 hover:text-slate-700 rounded-md transition-colors shrink-0"
+              className="p-1 -mr-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors shrink-0"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         );

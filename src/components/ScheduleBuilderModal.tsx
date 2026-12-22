@@ -290,14 +290,16 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
     >
       <div className="w-full max-w-6xl max-h-[94vh] sm:max-h-[92vh] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-slide-up">
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 bg-[#1E3A8A] text-white flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <CalendarDays className="w-5 h-5 text-amber-300 shrink-0" />
+        <div className="px-5 py-4 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <span className="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200/80 text-[#1E3A8A] inline-flex items-center justify-center shrink-0">
+              <CalendarDays className="w-4 h-4" />
+            </span>
             <div className="min-w-0">
-              <h2 className="font-display text-sm sm:text-[15px] font-bold truncate">
-                Bước 2: Lịch trình giảng dạy — {course.code} · {course.name}
+              <h2 className="font-display text-base font-semibold text-slate-900 truncate">
+                Lịch trình giảng dạy — {course.code} · {course.name}
               </h2>
-              <p className="text-xs text-blue-100 mt-0.5 tabular-nums line-clamp-2 sm:line-clamp-1">
+              <p className="text-xs text-slate-500 mt-0.5 tabular-nums line-clamp-2 sm:line-clamp-1">
                 {(() => {
                   const lessons =
                     course.syllabusLessons?.filter((x) => !x.isSectionHeader) || [];
@@ -331,13 +333,13 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                     setIsReanalyzing(false);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-md transition-colors disabled:opacity-50"
+                className="h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg transition-colors disabled:opacity-50"
               >
-                {isReanalyzing && <Loader2 className="w-3 h-3 animate-spin" />}
+                {isReanalyzing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>
                   {isReanalyzing
                     ? "Đang phân tích..."
-                    : "Phân tích lại đề cương (Tổng số giờ)"}
+                    : "Phân tích lại đề cương"}
                 </span>
               </button>
             )}
@@ -345,7 +347,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Đóng cửa sổ lịch trình giảng dạy"
-              className="p-1.5 text-blue-100 hover:text-white rounded-md"
+              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -435,7 +437,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                     Mẫu lịch trình gốc (<span className="font-mono text-[11px]">template_file</span>) *
                   </span>
                   {template && (
-                    <span className="px-2 py-0.5 text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 rounded">
+                    <span className="px-2 py-0.5 text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 rounded">
                       {template.columns.length} cột · .{template.fileType}
                     </span>
                   )}
@@ -531,7 +533,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
                   placeholder="VD: 12/01/2026"
-                  className="w-full h-9 px-3 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
 
@@ -544,7 +546,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
                   placeholder="VD: 30/05/2026"
-                  className="w-full h-9 px-3 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
 
@@ -557,7 +559,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   value={room}
                   onChange={(e) => setRoom(e.target.value)}
                   placeholder={scheduleType === "practice" ? "VD: Phòng PM1.202" : "VD: Phòng A2.101"}
-                  className="w-full h-9 px-3 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
 
@@ -570,7 +572,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   value={lecturer}
                   onChange={(e) => setLecturer(e.target.value)}
                   placeholder="VD: Nguyễn Văn A"
-                  className="w-full h-9 px-3 text-[13px] bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
             </div>
@@ -776,9 +778,9 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
               <button
                 type="button"
                 onClick={handleGenerate}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] rounded-lg transition-colors"
               >
-                <CalendarDays className="w-3.5 h-3.5 text-amber-300" />
+                <CalendarDays className="w-3.5 h-3.5 text-blue-200" />
                 <span>
                   {generated ? "Tính toán lại lịch trình" : "Sinh lịch trình giảng dạy"}
                 </span>
@@ -797,7 +799,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                       Metadata đối soát
                     </h3>
                     <span
-                      className={`px-2 py-0.5 text-[10px] font-bold rounded border ${
+                      className={`px-2 py-0.5 text-[11px] font-bold rounded border ${
                         generated.scheduleType === "practice"
                           ? "bg-amber-50 text-amber-900 border-amber-300"
                           : "bg-blue-50 text-[#1E3A8A] border-blue-200"
@@ -965,7 +967,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="h-9 px-4 text-[13px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors"
+            className="h-9 px-4 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors"
           >
             Đóng
           </button>
@@ -977,7 +979,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   onSaveSchedule(course.id, generated);
                   onClose();
                 }}
-                className="h-9 px-4 text-[13px] font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-colors"
+                className="h-9 px-4 text-sm font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-colors"
               >
                 Lưu lịch trình
               </button>
@@ -987,7 +989,7 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
                   onSaveSchedule(course.id, generated);
                   onProceedToStep3(course.id, generated);
                 }}
-                className="h-9 inline-flex items-center gap-1.5 px-4 text-[13px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg transition-colors"
+                className="h-9 inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] rounded-lg transition-colors"
               >
                 <span>Lưu &amp; Sang Bước 3</span>
                 <ArrowRight className="w-3.5 h-3.5" />

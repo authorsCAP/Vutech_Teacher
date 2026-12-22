@@ -134,21 +134,28 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
       }}
     >
       <div className="w-full max-w-xl max-h-[90vh] flex flex-col bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden animate-slide-up">
-        <div className="px-5 py-4 bg-[#1E3A8A] text-white flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <KeyRound className="w-4 h-4 text-amber-300 shrink-0" />
-            <h2
-              id="vutech-auth-modal-title"
-              className="font-display text-base font-semibold truncate"
-            >
-              Kết nối Gemini API Key Cá nhân
-            </h2>
+        <div className="px-5 py-4 bg-white border-b border-slate-200 flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200/80 text-[#1E3A8A] inline-flex items-center justify-center shrink-0">
+              <KeyRound className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h2
+                id="vutech-auth-modal-title"
+                className="font-display text-base font-semibold text-slate-900 truncate"
+              >
+                Kết nối Gemini API Key cá nhân
+              </h2>
+              <p className="text-xs text-slate-500 truncate">
+                Lưu cục bộ trình duyệt · Kết nối trực tiếp Google Gemini
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng hộp thoại"
-            className="p-1 text-blue-100 hover:text-white rounded-lg transition-colors"
+            className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -170,7 +177,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                 href="https://aistudio.google.com/apikey"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#1E3A8A] hover:underline"
+                className="inline-flex items-center gap-1 text-sm font-semibold text-[#1E3A8A] hover:underline"
               >
                 <span>Mở Google AI Studio</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -205,7 +212,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
               </button>
             </div>
 
-            <p className="text-[13px] text-slate-500 leading-relaxed">
+            <p className="text-sm text-slate-500 leading-relaxed">
               Mã khóa lưu cục bộ trên trình duyệt (<code className="font-mono">localStorage</code>) và kết nối trực tiếp Google Gemini API.
             </p>
           </div>
@@ -387,7 +394,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
               <button
                 type="submit"
                 disabled={isValidating}
-                className="h-10 inline-flex items-center gap-2 px-5 text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-lg transition-colors"
+                className="h-10 inline-flex items-center gap-2 px-5 text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg transition-colors"
               >
                 {isValidating && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>{isValidating ? "Đang xác thực..." : "Xác thực & Lưu"}</span>

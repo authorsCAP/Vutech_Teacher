@@ -80,25 +80,25 @@ const FORMAT_META: Record<
   docx: {
     label: "Word",
     extLabel: ".docx",
-    badgeClass: "bg-blue-100 text-[#1E3A8A] border-blue-200",
+    badgeClass: "bg-blue-50 text-[#1E3A8A] border-blue-200",
     Icon: FileText,
   },
   pptx: {
     label: "Slide",
     extLabel: ".pptx",
-    badgeClass: "bg-orange-100 text-orange-900 border-orange-200",
+    badgeClass: "bg-slate-100 text-slate-800 border-slate-200",
     Icon: Presentation,
   },
   mp3: {
     label: "Audio",
     extLabel: ".mp3",
-    badgeClass: "bg-teal-100 text-teal-900 border-teal-200",
+    badgeClass: "bg-slate-100 text-slate-800 border-slate-200",
     Icon: Volume2,
   },
   mp4: {
     label: "Video 3C",
     extLabel: ".mp4",
-    badgeClass: "bg-purple-100 text-purple-900 border-purple-200",
+    badgeClass: "bg-slate-100 text-slate-800 border-slate-200",
     Icon: Film,
   },
 };
@@ -264,12 +264,12 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
       className="w-full lg:w-[305px] xl:w-[var(--right-panel-w,355px)] lg:h-full shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col lg:overflow-hidden"
     >
       {/* Header */}
-      <div className="px-3.5 py-3 border-b border-slate-200 bg-slate-50 shrink-0">
+      <div className="px-4 py-3 border-b border-slate-200 bg-white shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <FolderArchive className="w-4 h-4 text-[#1E3A8A] shrink-0" />
-            <h2 className="font-display text-[15px] leading-tight font-bold text-slate-900 truncate">
-              Học liệu số &amp; Xuất bản
+            <h2 className="font-display text-base leading-tight font-semibold text-slate-900 truncate">
+              Học liệu &amp; Xuất bản
             </h2>
           </div>
           {materials.length > 0 && (
@@ -282,7 +282,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
             </button>
           )}
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-600 tabular-nums">
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 tabular-nums">
           <span>{materials.length} bài giảng</span>
           <span>·</span>
           <span>{totalActiveCards} học liệu</span>
@@ -344,7 +344,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
           <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5">
             {materials.length === 0 ? (
               <div className="p-5 bg-white border border-dashed border-slate-300 rounded-xl text-center space-y-1.5">
-                <p className="text-[13px] font-semibold text-slate-700">
+                <p className="text-sm font-semibold text-slate-700">
                   Chưa có học liệu nào được tạo
                 </p>
                 <p className="text-xs text-slate-500 leading-relaxed">
@@ -388,7 +388,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                         onClick={() => onSelectMaterial(item.id)}
                         className="text-left min-w-0 flex-1"
                       >
-                        <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono">
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-mono">
                           <span className="font-bold text-[#1E3A8A]">
                             {item.courseCode}
                           </span>
@@ -398,7 +398,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                             {item.rubric.totalScore}/{item.rubric.maxScore}
                           </span>
                         </div>
-                        <div className="text-[12.5px] font-bold text-slate-900 leading-snug line-clamp-2">
+                        <div className="text-sm font-bold text-slate-900 leading-snug line-clamp-2">
                           {item.lessonTitle}
                         </div>
                       </button>
@@ -452,19 +452,19 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-bold rounded border shrink-0 ${meta.badgeClass}`}
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-bold rounded border shrink-0 ${meta.badgeClass}`}
                               >
                                 <FormatIcon className="w-3 h-3" />
                                 <span>{meta.extLabel}</span>
                               </span>
-                              <span className="text-[11.5px] font-semibold text-slate-800 truncate flex-1">
+                              <span className="text-xs font-semibold text-slate-800 truncate flex-1">
                                 {item.lessonTitle}
                               </span>
-                              <span className="font-mono text-[10.5px] font-bold text-[#1E3A8A] shrink-0">
+                              <span className="font-mono text-[11px] font-bold text-[#1E3A8A] shrink-0">
                                 V.{draftV}
                               </span>
                               <span
-                                className={`px-1.5 py-0.5 text-[10px] font-semibold rounded shrink-0 ${
+                                className={`px-1.5 py-0.5 text-[11px] font-semibold rounded shrink-0 ${
                                   draftStatus === "Đang sửa"
                                     ? "bg-amber-100 text-amber-900"
                                     : "bg-slate-200 text-slate-700"
@@ -504,7 +504,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                                 onClick={() =>
                                   void handleDownloadClick(dlKey, item, fmt)
                                 }
-                                className="h-8 inline-flex items-center justify-center gap-1 px-2 rounded-lg text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 transition-colors"
+                                className="h-8 inline-flex items-center justify-center gap-1 px-2 rounded-lg text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-50 transition-colors"
                               >
                                 {isDownloading ? (
                                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -522,7 +522,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                     {/* Optional on-demand generators for unchecked formats */}
                     {missingFormats.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                        <span className="text-[10px] text-slate-500 mr-0.5">
+                        <span className="text-[11px] text-slate-500 mr-0.5">
                           Tạo thêm:
                         </span>
                         {missingFormats.map((mf) => {
@@ -541,7 +541,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                                 else if (mf === "mp3") void onGenerateAudioFor(item);
                                 else void onGenerateVideoFor(item);
                               }}
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#1E3A8A] bg-white border border-blue-200 hover:bg-blue-50 rounded disabled:opacity-50"
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-semibold text-[#1E3A8A] bg-white border border-blue-200 hover:bg-blue-50 rounded disabled:opacity-50"
                             >
                               {busy ? (
                                 <Loader2 className="w-2.5 h-2.5 animate-spin" />
@@ -599,7 +599,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                               void handleTriggerAction(key);
                             }
                           }}
-                          className={`inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded text-[11.5px] font-semibold border transition-colors disabled:opacity-45 ${
+                          className={`inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded text-xs font-semibold border transition-colors disabled:opacity-45 ${
                             isSelectedMode
                               ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
                               : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
@@ -645,7 +645,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                           !actionPrompt.trim()
                         }
                         onClick={() => void handleTriggerAction(actionMode)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-45 rounded shrink-0"
+                        className="h-8 inline-flex items-center gap-1 px-3 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-lg shrink-0 transition-colors"
                       >
                         {isRunningMaterialAction ? (
                           <Loader2 className="w-3 h-3 animate-spin" />
@@ -729,7 +729,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                           {mat.lessonTitle}
                         </span>
                       </div>
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-200/80 text-emerald-950 text-[10px] font-bold tabular-nums shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-200/80 text-emerald-950 text-[11px] font-bold tabular-nums shrink-0">
                         {items.length} bản
                       </span>
                     </button>
@@ -749,7 +749,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                             >
                               <div className="flex items-start gap-2 min-w-0">
                                 <span
-                                  className={`mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold rounded border shrink-0 ${meta.badgeClass}`}
+                                  className={`mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-bold rounded border shrink-0 ${meta.badgeClass}`}
                                 >
                                   <FormatIcon className="w-3 h-3" />
                                   <span>V.{apr.versionNumber}</span>
@@ -761,7 +761,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                                   >
                                     {apr.fileName}
                                   </div>
-                                  <div className="text-[10px] text-slate-500 tabular-nums mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                  <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                                     <span>
                                       Duyệt:{" "}
                                       {new Date(apr.approvedAt).toLocaleString("vi-VN", {

@@ -4,26 +4,36 @@
   --font-display: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
   --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* VUTECH Harmonized Design Tokens (60-30-10) */
+  --color-vutech-primary: #1e3a8a;
+  --color-vutech-primary-hover: #1e40af;
+  --color-vutech-surface: #ffffff;
+  --color-vutech-canvas: #f8fafc;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    font-size: 15px;
+    font-size: 16px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     color: #0f172a;
-    background-color: #f1f5f9;
+    background-color: #f8fafc;
     scroll-behavior: smooth;
   }
 
   body {
     overflow-x: hidden;
+    background-color: #f8fafc;
+    color: #0f172a;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.015em;
   }
 
   code, pre, .font-mono {
@@ -44,7 +54,7 @@
   select:focus-visible,
   textarea:focus-visible {
     outline: 2px solid rgba(30, 58, 138, 0.35);
-    outline-offset: 1px;
+    outline-offset: 2px;
   }
 
   /* Chữ hướng dẫn (placeholder) trong mọi ô nhập tự ẩn ngay khi đặt chuột vào để gõ */
@@ -60,7 +70,7 @@
     opacity: 0;
   }
 
-  /* Thanh cuộn tinh gọn, dễ nhìn */
+  /* Thanh cuộn tinh gọn, nhẹ mắt */
   * {
     scrollbar-width: thin;
     scrollbar-color: #cbd5e1 transparent;

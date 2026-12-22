@@ -571,23 +571,23 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
     >
       <div className="bg-white border border-slate-300 rounded-2xl shadow-2xl w-full max-w-[1440px] h-[95vh] sm:h-[92vh] flex flex-col overflow-hidden animate-slide-up">
         {/* TOP HEADER */}
-        <header className="px-4 sm:px-5 py-3 bg-[#1E3A8A] text-white flex items-center justify-between gap-3 shrink-0">
+        <header className="px-5 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/15 font-bold text-xs shrink-0">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[#1E3A8A] font-semibold text-xs shrink-0">
               <FormatIcon className="w-3.5 h-3.5" />
               <span>{formatMeta.label}</span>
             </span>
-            <h2 className="font-display text-sm sm:text-base font-bold truncate max-w-[240px] sm:max-w-[440px]">
+            <h2 className="font-display text-base font-semibold text-slate-900 truncate max-w-[240px] sm:max-w-[440px]">
               Hiệu đính: {draft.lessonTitle}
             </h2>
-            <span className="font-mono text-xs px-2 py-0.5 rounded bg-white/15 shrink-0">
+            <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 shrink-0">
               {shortId} · V.{currentDraftVersion}
             </span>
-            <span className="text-xs px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-semibold max-w-[220px] truncate">
+            <span className="text-xs px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[#1E3A8A] font-medium max-w-[220px] truncate">
               {scopeDisplayLabel}
             </span>
             {targetFormat === "docx" && totalMinutes > 0 && (
-              <span className="text-xs text-blue-100 tabular-nums hidden md:inline">
+              <span className="text-xs text-slate-500 tabular-nums hidden md:inline">
                 {totalMinutes} phút
                 {draft.expectedDurationMinutes
                   ? ` / ${draft.expectedDurationMinutes}'`
@@ -599,7 +599,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Đóng Pop-up Hiệu đính"
-            className="p-2 rounded-lg text-blue-100 hover:bg-white/15 hover:text-white shrink-0"
+            className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -671,7 +671,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
             </div>
 
             {targetFormat === "docx" && (draft.usedUploadedTemplate || activeTemplateName) && !showDiff && (
-              <div className="px-4 py-1.5 bg-emerald-50 border-b border-emerald-200 text-[0.74em] text-emerald-900 flex items-center gap-1.5 shrink-0">
+              <div className="px-4 py-1.5 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-900 flex items-center gap-1.5 shrink-0">
                 <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 <span>
                   <strong>Khóa 100% cấu trúc file mẫu</strong>
@@ -681,7 +681,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
             )}
 
             {selectedScope === "selected_text" && selectedText && !showDiff && (
-              <div className="px-4 py-2 bg-amber-50 border-b border-amber-300 text-[0.76em] text-amber-950 flex items-start justify-between gap-2 shrink-0">
+              <div className="px-4 py-2 bg-amber-50 border-b border-amber-300 text-xs text-amber-950 flex items-start justify-between gap-2 shrink-0">
                 <div className="min-w-0">
                   <strong>Khóa sửa đoạn bôi đen: </strong>
                   <span className="italic line-clamp-2">"{selectedText}"</span>
@@ -701,7 +701,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 text-[13px] leading-relaxed">
+            <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 text-sm leading-relaxed">
               {showDiff ? (
                 liveDiffs.length === 0 ? (
                   <div className="p-6 bg-white border border-slate-200 rounded-lg text-center text-slate-600">
@@ -718,7 +718,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200">
                         <div className="p-3 bg-red-50/60">
-                          <div className="text-[0.82em] font-bold text-red-800 mb-1">
+                          <div className="text-sm font-bold text-red-800 mb-1">
                             Trước khi sửa
                           </div>
                           <div className="whitespace-pre-line text-slate-800">
@@ -726,7 +726,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                           </div>
                         </div>
                         <div className="p-3 bg-emerald-50/60">
-                          <div className="text-[0.82em] font-bold text-emerald-800 mb-1">
+                          <div className="text-sm font-bold text-emerald-800 mb-1">
                             Sau khi sửa
                           </div>
                           <div className="whitespace-pre-line text-slate-900">
@@ -758,7 +758,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="px-2 py-0.5 text-[0.75em] font-bold rounded bg-[#1E3A8A]/10 text-[#1E3A8A] shrink-0">
+                          <span className="px-2 py-0.5 text-xs font-bold rounded bg-[#1E3A8A]/10 text-[#1E3A8A] shrink-0">
                             {block.group}
                           </span>
                           <h4 className="font-bold text-slate-900 truncate">
@@ -771,7 +771,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                             e.stopPropagation();
                             setEditingItemId(isEditing ? null : block.id);
                           }}
-                          className="px-2.5 py-0.5 text-[0.76em] font-semibold text-[#1E3A8A] bg-white border border-blue-200 hover:bg-blue-50 rounded"
+                          className="px-2.5 py-0.5 text-xs font-semibold text-[#1E3A8A] bg-white border border-blue-200 hover:bg-blue-50 rounded"
                         >
                           {isEditing ? "Xong" : "Sửa tay"}
                         </button>
@@ -897,7 +897,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                               e.stopPropagation();
                               setEditingItemId(isEditing ? null : id);
                             }}
-                            className="px-2.5 py-0.5 text-[0.76em] font-semibold text-[#1E3A8A] bg-white border border-blue-200 rounded"
+                            className="px-2.5 py-0.5 text-xs font-semibold text-[#1E3A8A] bg-white border border-blue-200 rounded"
                           >
                             {isEditing ? "Xong" : "Sửa tay"}
                           </button>
@@ -966,13 +966,13 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                               ))}
                             </ul>
                             {sl.visualSuggestion && (
-                              <div className="p-2 bg-blue-50 rounded text-[0.9em] text-blue-950">
+                              <div className="p-2 bg-blue-50 rounded text-sm text-blue-950">
                                 <strong>Minh họa: </strong>
                                 {sl.visualSuggestion}
                               </div>
                             )}
                             {sl.speakerNotes && (
-                              <div className="p-2 bg-amber-50 rounded text-[0.9em] text-amber-950">
+                              <div className="p-2 bg-amber-50 rounded text-sm text-amber-950">
                                 <strong>Ghi chú GV: </strong>
                                 {sl.speakerNotes}
                               </div>
@@ -986,8 +986,8 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
               ) : targetFormat === "mp3" ? (
                 <div className="space-y-3">
                   {draft.audioDataUrl && (
-                    <div className="p-3 bg-teal-50 border border-teal-200 rounded-lg space-y-1.5">
-                      <div className="font-bold text-teal-950">
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                      <div className="font-bold text-slate-900">
                         Nghe thử bản Audio hiện tại
                       </div>
                       <audio
@@ -1014,7 +1014,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                               : "audio_script"
                           )
                         }
-                        className="px-2.5 py-0.5 text-[0.76em] font-semibold text-[#1E3A8A] bg-white border border-blue-200 rounded"
+                        className="px-2.5 py-0.5 text-xs font-semibold text-[#1E3A8A] bg-white border border-blue-200 rounded"
                       >
                         {editingItemId === "audio_script" ? "Xong" : "Sửa tay"}
                       </button>
@@ -1041,8 +1041,8 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
               ) : (
                 <div className="space-y-3">
                   {draft.videoDataUrl && (
-                    <div className="p-3 bg-purple-50 border border-purple-200 rounded-lg space-y-1.5">
-                      <div className="font-bold text-purple-950">
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                      <div className="font-bold text-[#1E3A8A]">
                         Xem trước Video 3C hiện tại
                       </div>
                       <video
@@ -1073,7 +1073,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              <span className="px-2 py-0.5 text-[0.74em] font-bold rounded bg-purple-100 text-purple-900">
+                              <span className="px-2 py-0.5 text-xs font-bold rounded bg-blue-50 text-[#1E3A8A]">
                                 {sc.stage3C}
                               </span>
                               <h4 className="font-bold text-slate-900">
@@ -1086,7 +1086,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                                 e.stopPropagation();
                                 setEditingItemId(isEditing ? null : id);
                               }}
-                              className="px-2.5 py-0.5 text-[0.76em] font-semibold text-[#1E3A8A] bg-white border border-blue-200 rounded"
+                              className="px-2.5 py-0.5 text-xs font-semibold text-[#1E3A8A] bg-white border border-blue-200 rounded"
                             >
                               {isEditing ? "Xong" : "Sửa tay"}
                             </button>
@@ -1194,7 +1194,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
               mobilePane === "ai" ? "flex" : "hidden"
             } lg:flex flex-1 min-w-0 flex-col min-h-0 bg-white`}
           >
-            <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-100 shrink-0 text-[13px]">
+            <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-100 shrink-0 text-sm">
               <button
                 type="button"
                 onClick={() => setActiveTab("check")}
@@ -1221,7 +1221,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 text-[13px] leading-relaxed">
+            <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 text-sm leading-relaxed">
               {aiError && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-800 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1243,7 +1243,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                     type="button"
                     onClick={() => void handleRunCheck()}
                     disabled={isRunningAi}
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg font-bold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg font-bold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-50"
                   >
                     {isRunningAi ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -1281,7 +1281,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                                 {item.title}
                               </strong>
                               <span
-                                className={`px-2 py-0.5 text-[0.78em] font-bold rounded border ${
+                                className={`px-2 py-0.5 text-xs font-bold rounded border ${
                                   AUDIT_STATUS_STYLE[item.status]
                                 }`}
                               >
@@ -1326,7 +1326,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                               <div className="font-bold text-amber-950">
                                 {qf.label}
                               </div>
-                              <div className="text-[0.86em] text-amber-900 line-clamp-2">
+                              <div className="text-sm text-amber-900 line-clamp-2">
                                 {qf.suggestedPrompt}
                               </div>
                             </button>
@@ -1346,7 +1346,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                       <strong>Phạm vi đang khóa: </strong>
                       {scopeDisplayLabel}
                     </div>
-                    <div className="text-[0.88em] text-slate-700 mt-0.5">
+                    <div className="text-sm text-slate-700 mt-0.5">
                       Nút <strong>Hỏi</strong> chỉ phản biện/gợi ý (không sửa nội dung). Nút <strong>Sửa</strong> chỉ cập nhật đúng phạm vi đang chọn và tạo Diff đối chiếu.
                     </div>
                   </div>
@@ -1364,27 +1364,27 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                       type="button"
                       disabled={isRunningAi || !refinementPrompt.trim()}
                       onClick={() => void handleRunAsk()}
-                      className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg font-bold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50"
+                      className="h-10 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-sm font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-50 transition-colors"
                     >
                       {isRunningAi ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
                         <Send className="w-4 h-4" />
                       )}
-                      <span>Hỏi</span>
+                      <span>Hỏi AI</span>
                     </button>
                     <button
                       type="button"
                       disabled={isRunningAi || !refinementPrompt.trim()}
                       onClick={() => void handleRunEdit()}
-                      className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-50"
+                      className="h-10 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-50 transition-colors"
                     >
                       {isRunningAi ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
                         <Sparkles className="w-4 h-4" />
                       )}
-                      <span>Sửa</span>
+                      <span>Sửa theo phạm vi</span>
                     </button>
                   </div>
 
@@ -1394,7 +1394,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                         <strong className="text-emerald-950">
                           Bản sửa đề xuất
                         </strong>
-                        <span className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-900 text-[0.82em] font-semibold">
+                        <span className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-900 text-sm font-semibold">
                           {stagedEdit.diffs.length} thay đổi
                         </span>
                       </div>
@@ -1454,7 +1454,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
             <button
               type="button"
               onClick={handleSaveDraftClick}
-              className="h-9 inline-flex items-center gap-1.5 px-3.5 font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg text-[13px] transition-colors"
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] rounded-lg text-sm transition-colors"
             >
               <Save className="w-4 h-4" />
               <span>Lưu bản nháp</span>
@@ -1465,7 +1465,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
                 setShowDiff((v) => !v);
                 setMobilePane("editor");
               }}
-              className={`h-9 inline-flex items-center gap-1.5 px-3 font-semibold rounded-lg border text-[13px] transition-colors ${
+              className={`h-9 inline-flex items-center gap-1.5 px-3 font-semibold rounded-lg border text-sm transition-colors ${
                 showDiff
                   ? "bg-blue-100 text-[#1E3A8A] border-[#1E3A8A]"
                   : "bg-white text-slate-800 border-slate-300 hover:bg-slate-50"
@@ -1480,7 +1480,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
               type="button"
               onClick={handleUndo}
               disabled={undoStack.length === 0}
-              className="h-9 inline-flex items-center gap-1.5 px-3 font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg text-[13px] disabled:opacity-45 transition-colors"
+              className="h-9 inline-flex items-center gap-1.5 px-3 font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg text-sm disabled:opacity-45 transition-colors"
             >
               <Undo2 className="w-4 h-4" />
               <span>Hoàn tác</span>
@@ -1495,7 +1495,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
               type="button"
               onClick={handleApproveClick}
               title={`Lưu bản bất biến: ${nextApprovedFileName}`}
-              className="h-9 inline-flex items-center gap-1.5 px-4 font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg text-[13px] transition-colors"
+              className="h-9 inline-flex items-center gap-1.5 px-4 font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg text-sm transition-colors"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Duyệt &amp; Đóng (V.{nextApprovedVersion})</span>

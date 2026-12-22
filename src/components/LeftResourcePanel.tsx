@@ -341,9 +341,9 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         <div className="grid grid-cols-3 gap-1 p-1 bg-white/80 rounded-lg border border-blue-200/80 shadow-2xs">
           {(
             [
-              { tier: 1 as const, label: "1. Nền tảng", done: isTier1Ready, activeClass: "bg-[#1E3A8A] text-white shadow-xs" },
-              { tier: 2 as const, label: "2. Học phần", done: isTier2Ready, activeClass: "bg-[#0369A1] text-white shadow-xs" },
-              { tier: 3 as const, label: "3. Soạn bài", done: isTier3Ready, activeClass: "bg-[#3730A3] text-white shadow-xs" },
+              { tier: 1 as const, label: "1. Nền tảng", done: isTier1Ready },
+              { tier: 2 as const, label: "2. Học phần", done: isTier2Ready },
+              { tier: 3 as const, label: "3. Soạn bài", done: isTier3Ready },
             ]
           ).map((item) => {
             const active = openTier === item.tier;
@@ -355,7 +355,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 onClick={() => setOpenTier(item.tier)}
                 className={`h-8 inline-flex items-center justify-center gap-1 px-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
                   active
-                    ? item.activeClass
+                    ? "bg-[#1E3A8A] text-white shadow-xs"
                     : "text-slate-600 hover:bg-blue-50/80 hover:text-slate-900"
                 }`}
               >
@@ -400,19 +400,12 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               {isTier1Ready ? "✓" : "1"}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className={`text-sm font-semibold leading-snug truncate ${
-                    openTier === 1 ? "text-white" : "text-slate-800"
-                  }`}
-                >
-                  Tầng 1: Chuẩn PLO &amp; Mẫu bài giảng
-                </span>
-                {openTier === 1 && (
-                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-blue-50 shrink-0">
-                    Đang chọn
-                  </span>
-                )}
+              <div
+                className={`text-sm font-semibold leading-snug truncate ${
+                  openTier === 1 ? "text-white" : "text-slate-800"
+                }`}
+              >
+                Tầng 1: Chuẩn PLO &amp; Mẫu bài giảng
               </div>
               <div
                 className={`text-xs truncate ${
@@ -722,7 +715,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
           onClick={() => setOpenTier(2)}
           className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-all border-l-4 ${
             openTier === 2
-              ? "bg-[#0369A1] border-l-sky-200 text-white shadow-xs"
+              ? "bg-[#1E3A8A] border-l-sky-300 text-white shadow-xs"
               : "bg-[#EDF2F9] hover:bg-[#E2EAF6] border-l-transparent text-slate-700"
           }`}
         >
@@ -732,7 +725,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 openTier === 2
                   ? isTier2Ready
                     ? "bg-emerald-400/20 text-emerald-200 border border-emerald-300/50"
-                    : "bg-white text-[#0369A1]"
+                    : "bg-white text-[#1E3A8A]"
                   : isTier2Ready
                     ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                     : "bg-white text-slate-600 border border-slate-300"
@@ -741,23 +734,16 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               {isTier2Ready ? "✓" : "2"}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className={`text-sm font-semibold leading-snug truncate ${
-                    openTier === 2 ? "text-white" : "text-slate-800"
-                  }`}
-                >
-                  Tầng 2: Quản lý Học phần giảng dạy
-                </span>
-                {openTier === 2 && (
-                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-sky-50 shrink-0">
-                    Đang chọn
-                  </span>
-                )}
+              <div
+                className={`text-sm font-semibold leading-snug truncate ${
+                  openTier === 2 ? "text-white" : "text-slate-800"
+                }`}
+              >
+                Tầng 2: Quản lý Học phần giảng dạy
               </div>
               <div
                 className={`text-xs truncate ${
-                  openTier === 2 ? "text-sky-100/90" : "text-slate-500"
+                  openTier === 2 ? "text-blue-100/90" : "text-slate-500"
                 }`}
               >
                 {courses.length > 0
@@ -774,7 +760,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         </button>
 
         {openTier === 2 && (
-          <div className="p-3.5 space-y-3 bg-[#F4FAFE] border-l-4 border-l-[#0369A1]/25 animate-fade-in">
+          <div className="p-3.5 space-y-3 bg-[#F7FAFF] border-l-4 border-l-[#1E3A8A]/25 animate-fade-in">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-600 tabular-nums">
                 Danh sách môn ({courses.length})
@@ -1005,7 +991,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
           onClick={() => setOpenTier(3)}
           className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-all border-l-4 ${
             openTier === 3
-              ? "bg-[#3730A3] border-l-indigo-200 text-white shadow-xs"
+              ? "bg-[#1E3A8A] border-l-sky-300 text-white shadow-xs"
               : "bg-[#EDF2F9] hover:bg-[#E2EAF6] border-l-transparent text-slate-700"
           }`}
         >
@@ -1015,7 +1001,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 openTier === 3
                   ? isTier3Ready
                     ? "bg-emerald-400/20 text-emerald-200 border border-emerald-300/50"
-                    : "bg-white text-[#3730A3]"
+                    : "bg-white text-[#1E3A8A]"
                   : isTier3Ready
                     ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                     : "bg-white text-slate-600 border border-slate-300"
@@ -1024,23 +1010,16 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               {isTier3Ready ? "✓" : "3"}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className={`text-sm font-semibold leading-snug truncate ${
-                    openTier === 3 ? "text-white" : "text-slate-800"
-                  }`}
-                >
-                  Tầng 3: Lịch trình &amp; Soạn bài giảng
-                </span>
-                {openTier === 3 && (
-                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-indigo-50 shrink-0">
-                    Đang chọn
-                  </span>
-                )}
+              <div
+                className={`text-sm font-semibold leading-snug truncate ${
+                  openTier === 3 ? "text-white" : "text-slate-800"
+                }`}
+              >
+                Tầng 3: Lịch trình &amp; Soạn bài giảng
               </div>
               <div
                 className={`text-xs truncate ${
-                  openTier === 3 ? "text-indigo-100/90" : "text-slate-500"
+                  openTier === 3 ? "text-blue-100/90" : "text-slate-500"
                 }`}
               >
                 {selectedCourse
@@ -1057,7 +1036,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         </button>
 
         {openTier === 3 && (
-          <div className="p-3.5 pb-6 space-y-3.5 bg-[#F6F6FE] border-l-4 border-l-[#3730A3]/25 animate-fade-in">
+          <div className="p-3.5 pb-6 space-y-3.5 bg-[#F7FAFF] border-l-4 border-l-[#1E3A8A]/25 animate-fade-in">
             {/* BƯỚC 1: CHỌN HỌC PHẦN & KIỂM TRA TRẠNG THÁI LỊCH TRÌNH */}
             <div className="space-y-2">
               <label

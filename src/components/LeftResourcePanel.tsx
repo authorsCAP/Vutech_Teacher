@@ -338,12 +338,12 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         </div>
 
         {/* 3-Step Segmented Quick Navigation */}
-        <div className="grid grid-cols-3 gap-1 p-1 bg-blue-100/70 rounded-lg border border-blue-200/60">
+        <div className="grid grid-cols-3 gap-1 p-1 bg-white/80 rounded-lg border border-blue-200/80 shadow-2xs">
           {(
             [
-              { tier: 1 as const, label: "1. Nền tảng", done: isTier1Ready },
-              { tier: 2 as const, label: "2. Học phần", done: isTier2Ready },
-              { tier: 3 as const, label: "3. Soạn bài", done: isTier3Ready },
+              { tier: 1 as const, label: "1. Nền tảng", done: isTier1Ready, activeClass: "bg-[#1E3A8A] text-white shadow-xs" },
+              { tier: 2 as const, label: "2. Học phần", done: isTier2Ready, activeClass: "bg-[#0369A1] text-white shadow-xs" },
+              { tier: 3 as const, label: "3. Soạn bài", done: isTier3Ready, activeClass: "bg-[#3730A3] text-white shadow-xs" },
             ]
           ).map((item) => {
             const active = openTier === item.tier;
@@ -351,15 +351,20 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               <button
                 key={item.tier}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setOpenTier(item.tier)}
                 className={`h-8 inline-flex items-center justify-center gap-1 px-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
                   active
-                    ? "bg-white text-[#1E3A8A] shadow-2xs ring-1 ring-blue-200/80"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? item.activeClass
+                    : "text-slate-600 hover:bg-blue-50/80 hover:text-slate-900"
                 }`}
               >
                 {item.done && (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <CheckCircle2
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      active ? "text-emerald-300" : "text-emerald-600"
+                    }`}
+                  />
                 )}
                 <span className="truncate">{item.label}</span>
               </button>
@@ -369,33 +374,51 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
       </div>
 
       {/* TẦNG 1 */}
-      <section className="border-b border-blue-200/60">
+      <section className="border-b border-blue-200/70">
         <button
           type="button"
-          onClick={() => setOpenTier(openTier === 1 ? 2 : 1)}
-          className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-colors border-l-[3px] ${
+          aria-expanded={openTier === 1}
+          onClick={() => setOpenTier(1)}
+          className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-all border-l-4 ${
             openTier === 1
-              ? "bg-[#EBF2FC] border-l-[#1E3A8A] text-slate-900"
-              : "bg-[#F4F7FC] hover:bg-[#EBF2FC]/70 border-l-transparent text-slate-800"
+              ? "bg-[#1E3A8A] border-l-sky-300 text-white shadow-xs"
+              : "bg-[#EDF2F9] hover:bg-[#E2EAF6] border-l-transparent text-slate-700"
           }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <span
               className={`w-6 h-6 rounded-full text-xs font-semibold inline-flex items-center justify-center shrink-0 ${
-                isTier1Ready
-                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                  : openTier === 1
-                    ? "bg-[#1E3A8A] text-white"
-                    : "bg-white text-slate-600 border border-blue-200"
+                openTier === 1
+                  ? isTier1Ready
+                    ? "bg-emerald-400/20 text-emerald-200 border border-emerald-300/50"
+                    : "bg-white text-[#1E3A8A]"
+                  : isTier1Ready
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : "bg-white text-slate-600 border border-slate-300"
               }`}
             >
               {isTier1Ready ? "✓" : "1"}
             </span>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold leading-snug text-slate-900 truncate">
-                Tầng 1: Chuẩn PLO &amp; Mẫu bài giảng
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`text-sm font-semibold leading-snug truncate ${
+                    openTier === 1 ? "text-white" : "text-slate-800"
+                  }`}
+                >
+                  Tầng 1: Chuẩn PLO &amp; Mẫu bài giảng
+                </span>
+                {openTier === 1 && (
+                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-blue-50 shrink-0">
+                    Đang chọn
+                  </span>
+                )}
               </div>
-              <div className="text-xs text-slate-600 truncate">
+              <div
+                className={`text-xs truncate ${
+                  openTier === 1 ? "text-blue-100/90" : "text-slate-500"
+                }`}
+              >
                 {isTier1Ready
                   ? `Đã xong · ${ploData?.ploItems.length || 0} PLO & mẫu VUTECH`
                   : "Nạp 1 lần dùng cho toàn chương trình"}
@@ -403,14 +426,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
             </div>
           </div>
           {openTier === 1 ? (
-            <ChevronDown className="w-4 h-4 text-[#1E3A8A] shrink-0" />
+            <ChevronDown className="w-4 h-4 text-white shrink-0" />
           ) : (
             <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           )}
         </button>
 
         {openTier === 1 && (
-          <div className="p-3.5 space-y-3.5 bg-[#F8FAFE] animate-fade-in">
+          <div className="p-3.5 space-y-3.5 bg-[#F7FAFF] border-l-4 border-l-[#1E3A8A]/25 animate-fade-in">
             {/* 1A: PLO */}
             <div
               onDragOver={(e) => {
@@ -692,33 +715,51 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
       </section>
 
       {/* TẦNG 2 */}
-      <section className="border-b border-blue-200/60">
+      <section className="border-b border-blue-200/70">
         <button
           type="button"
-          onClick={() => setOpenTier(openTier === 2 ? 3 : 2)}
-          className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-colors border-l-[3px] ${
+          aria-expanded={openTier === 2}
+          onClick={() => setOpenTier(2)}
+          className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-all border-l-4 ${
             openTier === 2
-              ? "bg-sky-50/90 border-l-sky-700 text-slate-900"
-              : "bg-[#F4F7FC] hover:bg-sky-50/60 border-l-transparent text-slate-800"
+              ? "bg-[#0369A1] border-l-sky-200 text-white shadow-xs"
+              : "bg-[#EDF2F9] hover:bg-[#E2EAF6] border-l-transparent text-slate-700"
           }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <span
               className={`w-6 h-6 rounded-full text-xs font-semibold inline-flex items-center justify-center shrink-0 ${
-                isTier2Ready
-                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                  : openTier === 2
-                    ? "bg-sky-700 text-white"
-                    : "bg-white text-slate-600 border border-blue-200"
+                openTier === 2
+                  ? isTier2Ready
+                    ? "bg-emerald-400/20 text-emerald-200 border border-emerald-300/50"
+                    : "bg-white text-[#0369A1]"
+                  : isTier2Ready
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : "bg-white text-slate-600 border border-slate-300"
               }`}
             >
               {isTier2Ready ? "✓" : "2"}
             </span>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold leading-snug text-slate-900 truncate">
-                Tầng 2: Quản lý Học phần giảng dạy
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`text-sm font-semibold leading-snug truncate ${
+                    openTier === 2 ? "text-white" : "text-slate-800"
+                  }`}
+                >
+                  Tầng 2: Quản lý Học phần giảng dạy
+                </span>
+                {openTier === 2 && (
+                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-sky-50 shrink-0">
+                    Đang chọn
+                  </span>
+                )}
               </div>
-              <div className="text-xs text-slate-600 truncate">
+              <div
+                className={`text-xs truncate ${
+                  openTier === 2 ? "text-sky-100/90" : "text-slate-500"
+                }`}
+              >
                 {courses.length > 0
                   ? `${courses.length} học phần đã nạp đề cương CLO`
                   : "Thêm môn học & Đề cương chi tiết"}
@@ -726,14 +767,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
             </div>
           </div>
           {openTier === 2 ? (
-            <ChevronDown className="w-4 h-4 text-sky-700 shrink-0" />
+            <ChevronDown className="w-4 h-4 text-white shrink-0" />
           ) : (
             <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           )}
         </button>
 
         {openTier === 2 && (
-          <div className="p-3.5 space-y-3 bg-[#F8FAFE] animate-fade-in">
+          <div className="p-3.5 space-y-3 bg-[#F4FAFE] border-l-4 border-l-[#0369A1]/25 animate-fade-in">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-600 tabular-nums">
                 Danh sách môn ({courses.length})
@@ -960,30 +1001,48 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
       <section className="flex-1">
         <button
           type="button"
-          onClick={() => setOpenTier(openTier === 3 ? 1 : 3)}
-          className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-colors border-l-[3px] ${
+          aria-expanded={openTier === 3}
+          onClick={() => setOpenTier(3)}
+          className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-all border-l-4 ${
             openTier === 3
-              ? "bg-indigo-50/90 border-l-indigo-700 text-slate-900"
-              : "bg-[#F4F7FC] hover:bg-indigo-50/60 border-l-transparent text-slate-800"
+              ? "bg-[#3730A3] border-l-indigo-200 text-white shadow-xs"
+              : "bg-[#EDF2F9] hover:bg-[#E2EAF6] border-l-transparent text-slate-700"
           }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <span
               className={`w-6 h-6 rounded-full text-xs font-semibold inline-flex items-center justify-center shrink-0 ${
-                isTier3Ready
-                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                  : openTier === 3
-                    ? "bg-indigo-700 text-white"
-                    : "bg-white text-slate-600 border border-blue-200"
+                openTier === 3
+                  ? isTier3Ready
+                    ? "bg-emerald-400/20 text-emerald-200 border border-emerald-300/50"
+                    : "bg-white text-[#3730A3]"
+                  : isTier3Ready
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : "bg-white text-slate-600 border border-slate-300"
               }`}
             >
               {isTier3Ready ? "✓" : "3"}
             </span>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold leading-snug text-slate-900 truncate">
-                Tầng 3: Lịch trình &amp; Soạn bài giảng
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`text-sm font-semibold leading-snug truncate ${
+                    openTier === 3 ? "text-white" : "text-slate-800"
+                  }`}
+                >
+                  Tầng 3: Lịch trình &amp; Soạn bài giảng
+                </span>
+                {openTier === 3 && (
+                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-indigo-50 shrink-0">
+                    Đang chọn
+                  </span>
+                )}
               </div>
-              <div className="text-xs text-slate-600 truncate">
+              <div
+                className={`text-xs truncate ${
+                  openTier === 3 ? "text-indigo-100/90" : "text-slate-500"
+                }`}
+              >
                 {selectedCourse
                   ? `${selectedCourse.code} · ${lessonTitle.trim() || "Chọn bài giảng"}`
                   : "Chọn môn, lịch dạy & tài liệu nguồn"}
@@ -991,14 +1050,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
             </div>
           </div>
           {openTier === 3 ? (
-            <ChevronDown className="w-4 h-4 text-indigo-700 shrink-0" />
+            <ChevronDown className="w-4 h-4 text-white shrink-0" />
           ) : (
             <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           )}
         </button>
 
         {openTier === 3 && (
-          <div className="p-3.5 pb-6 space-y-3.5 bg-[#F8FAFE] animate-fade-in">
+          <div className="p-3.5 pb-6 space-y-3.5 bg-[#F6F6FE] border-l-4 border-l-[#3730A3]/25 animate-fade-in">
             {/* BƯỚC 1: CHỌN HỌC PHẦN & KIỂM TRA TRẠNG THÁI LỊCH TRÌNH */}
             <div className="space-y-2">
               <label

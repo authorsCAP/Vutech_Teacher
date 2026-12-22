@@ -322,23 +322,23 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
           ? ({ "--left-panel-w": `${desktopWidthPx}px` } as React.CSSProperties)
           : undefined
       }
-      className="w-full lg:w-[295px] xl:w-[var(--left-panel-w,335px)] lg:h-full shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col lg:overflow-y-auto"
+      className="w-full lg:w-[295px] xl:w-[var(--left-panel-w,335px)] lg:h-full shrink-0 bg-[#F4F7FC] border-b lg:border-b-0 lg:border-r border-blue-200/70 flex flex-col lg:overflow-y-auto"
     >
-      <div className="px-4 py-3 border-b border-slate-200 bg-white space-y-2.5 shrink-0">
+      <div className="px-4 py-3 border-b border-blue-200/70 bg-[#E9EFF9] space-y-2.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <Layers className="w-4 h-4 text-[#1E3A8A] shrink-0" />
-            <h2 className="font-display text-base leading-tight font-semibold text-slate-900 truncate">
+            <h2 className="font-display text-base leading-tight font-semibold text-[#162A5E] truncate">
               Tài nguyên 3 Tầng
             </h2>
           </div>
-          <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 tabular-nums shrink-0 whitespace-nowrap">
+          <span className="px-2 py-0.5 rounded-md bg-white/90 border border-blue-200/80 text-[11px] font-semibold text-[#1E3A8A] tabular-nums shrink-0 whitespace-nowrap">
             {courses.length} HP
           </span>
         </div>
 
         {/* 3-Step Segmented Quick Navigation */}
-        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200/70">
+        <div className="grid grid-cols-3 gap-1 p-1 bg-blue-100/70 rounded-lg border border-blue-200/60">
           {(
             [
               { tier: 1 as const, label: "1. Nền tảng", done: isTier1Ready },
@@ -354,7 +354,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 onClick={() => setOpenTier(item.tier)}
                 className={`h-8 inline-flex items-center justify-center gap-1 px-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
                   active
-                    ? "bg-white text-[#1E3A8A] shadow-2xs ring-1 ring-slate-200/80"
+                    ? "bg-white text-[#1E3A8A] shadow-2xs ring-1 ring-blue-200/80"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -369,14 +369,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
       </div>
 
       {/* TẦNG 1 */}
-      <section className="border-b border-slate-200">
+      <section className="border-b border-blue-200/60">
         <button
           type="button"
           onClick={() => setOpenTier(openTier === 1 ? 2 : 1)}
           className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-colors border-l-[3px] ${
             openTier === 1
-              ? "bg-slate-50 border-l-[#1E3A8A] text-slate-900"
-              : "bg-white hover:bg-slate-50/70 border-l-transparent text-slate-800"
+              ? "bg-[#EBF2FC] border-l-[#1E3A8A] text-slate-900"
+              : "bg-[#F4F7FC] hover:bg-[#EBF2FC]/70 border-l-transparent text-slate-800"
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
@@ -386,7 +386,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                   ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                   : openTier === 1
                     ? "bg-[#1E3A8A] text-white"
-                    : "bg-slate-100 text-slate-600 border border-slate-200"
+                    : "bg-white text-slate-600 border border-blue-200"
               }`}
             >
               {isTier1Ready ? "✓" : "1"}
@@ -395,7 +395,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               <div className="text-sm font-semibold leading-snug text-slate-900 truncate">
                 Tầng 1: Chuẩn PLO &amp; Mẫu bài giảng
               </div>
-              <div className="text-xs text-slate-500 truncate">
+              <div className="text-xs text-slate-600 truncate">
                 {isTier1Ready
                   ? `Đã xong · ${ploData?.ploItems.length || 0} PLO & mẫu VUTECH`
                   : "Nạp 1 lần dùng cho toàn chương trình"}
@@ -403,14 +403,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
             </div>
           </div>
           {openTier === 1 ? (
-            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+            <ChevronDown className="w-4 h-4 text-[#1E3A8A] shrink-0" />
           ) : (
             <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           )}
         </button>
 
         {openTier === 1 && (
-          <div className="p-3.5 space-y-3.5 animate-fade-in">
+          <div className="p-3.5 space-y-3.5 bg-[#F8FAFE] animate-fade-in">
             {/* 1A: PLO */}
             <div
               onDragOver={(e) => {
@@ -427,7 +427,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
                 dragTarget === "plo"
                   ? "bg-blue-50 border-[#1E3A8A] border-dashed ring-2 ring-blue-500/20"
-                  : "bg-slate-50/80 border-slate-200"
+                  : "bg-white border-blue-100 shadow-2xs"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -516,7 +516,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
                 dragTarget === "template"
                   ? "bg-blue-50 border-[#1E3A8A] border-dashed ring-2 ring-blue-500/20"
-                  : "bg-slate-50/80 border-slate-200"
+                  : "bg-white border-blue-100 shadow-2xs"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -692,14 +692,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
       </section>
 
       {/* TẦNG 2 */}
-      <section className="border-b border-slate-200">
+      <section className="border-b border-blue-200/60">
         <button
           type="button"
           onClick={() => setOpenTier(openTier === 2 ? 3 : 2)}
           className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-colors border-l-[3px] ${
             openTier === 2
-              ? "bg-slate-50 border-l-[#1E3A8A] text-slate-900"
-              : "bg-white hover:bg-slate-50/70 border-l-transparent text-slate-800"
+              ? "bg-sky-50/90 border-l-sky-700 text-slate-900"
+              : "bg-[#F4F7FC] hover:bg-sky-50/60 border-l-transparent text-slate-800"
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
@@ -708,8 +708,8 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 isTier2Ready
                   ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                   : openTier === 2
-                    ? "bg-[#1E3A8A] text-white"
-                    : "bg-slate-100 text-slate-600 border border-slate-200"
+                    ? "bg-sky-700 text-white"
+                    : "bg-white text-slate-600 border border-blue-200"
               }`}
             >
               {isTier2Ready ? "✓" : "2"}
@@ -718,7 +718,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               <div className="text-sm font-semibold leading-snug text-slate-900 truncate">
                 Tầng 2: Quản lý Học phần giảng dạy
               </div>
-              <div className="text-xs text-slate-500 truncate">
+              <div className="text-xs text-slate-600 truncate">
                 {courses.length > 0
                   ? `${courses.length} học phần đã nạp đề cương CLO`
                   : "Thêm môn học & Đề cương chi tiết"}
@@ -726,14 +726,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
             </div>
           </div>
           {openTier === 2 ? (
-            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+            <ChevronDown className="w-4 h-4 text-sky-700 shrink-0" />
           ) : (
             <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           )}
         </button>
 
         {openTier === 2 && (
-          <div className="p-3.5 space-y-3 animate-fade-in">
+          <div className="p-3.5 space-y-3 bg-[#F8FAFE] animate-fade-in">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-600 tabular-nums">
                 Danh sách môn ({courses.length})
@@ -963,8 +963,8 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
           onClick={() => setOpenTier(openTier === 3 ? 1 : 3)}
           className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left transition-colors border-l-[3px] ${
             openTier === 3
-              ? "bg-slate-50 border-l-[#1E3A8A] text-slate-900"
-              : "bg-white hover:bg-slate-50/70 border-l-transparent text-slate-800"
+              ? "bg-indigo-50/90 border-l-indigo-700 text-slate-900"
+              : "bg-[#F4F7FC] hover:bg-indigo-50/60 border-l-transparent text-slate-800"
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
@@ -973,8 +973,8 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 isTier3Ready
                   ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                   : openTier === 3
-                    ? "bg-[#1E3A8A] text-white"
-                    : "bg-slate-100 text-slate-600 border border-slate-200"
+                    ? "bg-indigo-700 text-white"
+                    : "bg-white text-slate-600 border border-blue-200"
               }`}
             >
               {isTier3Ready ? "✓" : "3"}
@@ -983,7 +983,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               <div className="text-sm font-semibold leading-snug text-slate-900 truncate">
                 Tầng 3: Lịch trình &amp; Soạn bài giảng
               </div>
-              <div className="text-xs text-slate-500 truncate">
+              <div className="text-xs text-slate-600 truncate">
                 {selectedCourse
                   ? `${selectedCourse.code} · ${lessonTitle.trim() || "Chọn bài giảng"}`
                   : "Chọn môn, lịch dạy & tài liệu nguồn"}
@@ -991,14 +991,14 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
             </div>
           </div>
           {openTier === 3 ? (
-            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+            <ChevronDown className="w-4 h-4 text-indigo-700 shrink-0" />
           ) : (
             <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           )}
         </button>
 
         {openTier === 3 && (
-          <div className="p-3.5 pb-6 space-y-3.5 animate-fade-in">
+          <div className="p-3.5 pb-6 space-y-3.5 bg-[#F8FAFE] animate-fade-in">
             {/* BƯỚC 1: CHỌN HỌC PHẦN & KIỂM TRA TRẠNG THÁI LỊCH TRÌNH */}
             <div className="space-y-2">
               <label
@@ -1213,7 +1213,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 className={`p-3 rounded-xl border space-y-2 transition-colors ${
                   dragTarget === "main_textbook"
                     ? "bg-blue-50 border-[#1E3A8A] border-dashed ring-2 ring-blue-500/20"
-                    : "bg-slate-50/80 border-slate-200"
+                    : "bg-white border-blue-100 shadow-2xs"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1329,7 +1329,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 className={`p-3 rounded-xl border space-y-2 transition-colors ${
                   dragTarget === "supplementary"
                     ? "bg-blue-50 border-[#1E3A8A] border-dashed ring-2 ring-blue-500/20"
-                    : "bg-slate-50/80 border-slate-200"
+                    : "bg-white border-blue-100 shadow-2xs"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1616,7 +1616,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4 animate-fade-in"
         >
           <div className="w-full max-w-3xl max-h-[90vh] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-slide-up">
-            <div className="px-5 py-4 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
+            <div className="px-5 py-4 bg-[#EDF2FA] border-b border-blue-200/80 flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-display text-base font-semibold text-slate-900">
                   {templateData.source === "upload"

@@ -134,9 +134,9 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
       }}
     >
       <div className="w-full max-w-xl max-h-[90vh] flex flex-col bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden animate-slide-up">
-        <div className="px-5 py-4 bg-white border-b border-slate-200 flex items-center justify-between gap-4 shrink-0">
+        <div className="px-5 py-4 bg-[#EDF2FA] border-b border-blue-200/80 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200/80 text-[#1E3A8A] inline-flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-lg bg-white border border-blue-200/80 text-[#1E3A8A] inline-flex items-center justify-center shrink-0 shadow-2xs">
               <KeyRound className="w-4 h-4" />
             </span>
             <div className="min-w-0">

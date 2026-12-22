@@ -116,8 +116,8 @@ export const LessonReadViewModal: React.FC<LessonReadViewModalProps> = ({
         <div
           className={`px-5 py-4 border-b flex items-start justify-between gap-3 shrink-0 ${
             isApprovedImmutable
-              ? "bg-emerald-50/60 border-emerald-200"
-              : "bg-white border-slate-200"
+              ? "bg-emerald-50 border-emerald-200"
+              : "bg-[#EDF2FA] border-blue-200/80"
           }`}
         >
           <div className="min-w-0">

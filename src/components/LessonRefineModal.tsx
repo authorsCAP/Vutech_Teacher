@@ -571,7 +571,7 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
     >
       <div className="bg-white border border-slate-300 rounded-2xl shadow-2xl w-full max-w-[1440px] h-[95vh] sm:h-[92vh] flex flex-col overflow-hidden animate-slide-up">
         {/* TOP HEADER */}
-        <header className="px-5 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <header className="px-5 py-3.5 bg-[#EDF2FA] border-b border-blue-200/80 flex items-center justify-between gap-3 shrink-0">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[#1E3A8A] font-semibold text-xs shrink-0">
               <FormatIcon className="w-3.5 h-3.5" />
@@ -1192,9 +1192,9 @@ export const LessonRefineModal: React.FC<LessonRefineModalProps> = ({
           <div
             className={`${
               mobilePane === "ai" ? "flex" : "hidden"
-            } lg:flex flex-1 min-w-0 flex-col min-h-0 bg-white`}
+            } lg:flex flex-1 min-w-0 flex-col min-h-0 bg-[#F7F9FC]`}
           >
-            <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-100 shrink-0 text-sm">
+            <div className="grid grid-cols-2 border-b border-blue-200/70 bg-[#EEF3FA] shrink-0 text-sm">
               <button
                 type="button"
                 onClick={() => setActiveTab("check")}

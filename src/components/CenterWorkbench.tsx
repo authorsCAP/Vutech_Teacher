@@ -214,9 +214,9 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
           : "docx";
 
   return (
-    <main className="flex-1 min-w-0 bg-slate-50 flex flex-col overflow-hidden">
+    <main className="flex-1 min-w-0 bg-[#EFF3F8] flex flex-col overflow-hidden">
       {/* Thanh hiển thị tiến trình 6 Tác tử AI & Bộ chọn Định dạng đầu ra */}
-      <div className="shrink-0 bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 space-y-3">
+      <div className="shrink-0 bg-white border-b border-slate-200/90 px-4 sm:px-6 py-3.5 space-y-3 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <h2 className="font-display text-base leading-snug font-semibold text-slate-900 truncate">
@@ -464,7 +464,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
         {/* CỔNG KIỂM SOÁT 1: LECTURER-IN-THE-LOOP */}
         {pendingGate && (
           <section className="bg-white border border-blue-200 ring-1 ring-[#1E3A8A]/10 rounded-2xl shadow-sm overflow-hidden">
-            <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="px-5 py-4 bg-[#EDF2FA] border-b border-blue-200/80 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="font-display text-base font-semibold text-slate-900">
                   Cổng Kiểm soát 1: Duyệt Khung Ánh xạ &amp; Tiến trình

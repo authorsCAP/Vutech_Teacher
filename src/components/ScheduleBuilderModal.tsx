@@ -290,9 +290,9 @@ export const ScheduleBuilderModal: React.FC<ScheduleBuilderModalProps> = ({
     >
       <div className="w-full max-w-6xl max-h-[94vh] sm:max-h-[92vh] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-slide-up">
         {/* Header */}
-        <div className="px-5 py-4 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 bg-[#EDF2FA] border-b border-blue-200/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0 flex-1">
-            <span className="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200/80 text-[#1E3A8A] inline-flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-lg bg-white border border-blue-200/80 text-[#1E3A8A] inline-flex items-center justify-center shrink-0 shadow-2xs">
               <CalendarDays className="w-4 h-4" />
             </span>
             <div className="min-w-0">

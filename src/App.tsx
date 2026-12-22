@@ -1887,7 +1887,7 @@ export default function App() {
             title="Kéo để chỉnh chiều rộng · Nhấp đúp để đặt lại mặc định"
             onMouseDown={(ev) => startPanelResize("left", ev)}
             onDoubleClick={() => setLeftPanelWidth(335)}
-            className="hidden xl:flex w-1.5 shrink-0 bg-transparent hover:bg-[#1E3A8A]/20 border-x border-slate-200/80 items-center justify-center cursor-col-resize select-none group transition-colors"
+            className="hidden xl:flex w-1.5 shrink-0 bg-slate-200/70 hover:bg-blue-300/60 border-x border-slate-200 items-center justify-center cursor-col-resize select-none group transition-colors"
           >
             <GripVertical className="w-3 h-4 text-slate-300 group-hover:text-[#1E3A8A] transition-colors" />
           </div>
@@ -1972,7 +1972,7 @@ export default function App() {
             title="Kéo để chỉnh chiều rộng · Nhấp đúp để đặt lại mặc định"
             onMouseDown={(ev) => startPanelResize("right", ev)}
             onDoubleClick={() => setRightPanelWidth(355)}
-            className="hidden xl:flex w-1.5 shrink-0 bg-transparent hover:bg-[#1E3A8A]/20 border-x border-slate-200/80 items-center justify-center cursor-col-resize select-none group transition-colors"
+            className="hidden xl:flex w-1.5 shrink-0 bg-slate-200/70 hover:bg-blue-300/60 border-x border-slate-200 items-center justify-center cursor-col-resize select-none group transition-colors"
           >
             <GripVertical className="w-3 h-4 text-slate-300 group-hover:text-[#1E3A8A] transition-colors" />
           </div>

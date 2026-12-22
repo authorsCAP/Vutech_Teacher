@@ -46,22 +46,22 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4 sm:p-6">
       <div className="w-full max-w-2xl bg-white border border-slate-200/90 rounded-2xl shadow-lg shadow-slate-900/5 overflow-hidden animate-slide-up">
-        {/* Clean Brand Header */}
-        <div className="border-t-4 border-t-[#1E3A8A] border-b border-slate-200 bg-slate-50/70 px-6 py-6 sm:px-8 sm:py-7 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
-          <VutechLogo className="w-14 h-14 sm:w-16 sm:h-16 shrink-0" />
+        {/* Distinct Navy Brand Header (matches TopBar) */}
+        <div className="bg-gradient-to-r from-[#162A5E] via-[#1C3578] to-[#1E3A8A] text-white border-b border-[#12224D] px-6 py-6 sm:px-8 sm:py-7 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
+          <VutechLogo className="w-14 h-14 sm:w-16 sm:h-16 shrink-0 drop-shadow-sm" />
           <div className="min-w-0">
-            <h1 className="font-display text-lg font-bold text-slate-900 flex flex-wrap items-center gap-2 leading-snug">
+            <h1 className="font-display text-lg font-bold text-white flex flex-wrap items-center gap-2 leading-snug">
               <span>Trường Đại học Công nghệ Kỹ thuật Vinh — VUTECH</span>
               {isTestSite && (
-                <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide bg-amber-50 text-amber-800 border border-amber-300 rounded-md">
+                <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide bg-blue-100/95 text-[#162A5E] rounded-md">
                   TEST · dev
                 </span>
               )}
             </h1>
-            <p className="text-sm text-[#1E3A8A] font-semibold mt-1">
+            <p className="text-sm text-blue-100 font-semibold mt-1">
               AI Agent Chuyển đổi số Học liệu · Soạn bài giảng chuẩn PLO/CLO
             </p>
-            <p className="text-xs text-slate-500 mt-1 italic">
+            <p className="text-xs text-blue-200/85 mt-1 italic">
               “Giữ vững truyền thống – Đổi mới sáng tạo – Làm chủ công nghệ – Vươn tới tương lai”
             </p>
           </div>

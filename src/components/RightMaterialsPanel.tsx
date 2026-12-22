@@ -261,13 +261,13 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
           ? ({ "--right-panel-w": `${desktopWidthPx}px` } as React.CSSProperties)
           : undefined
       }
-      className="w-full lg:w-[305px] xl:w-[var(--right-panel-w,355px)] lg:h-full shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col lg:overflow-hidden"
+      className="w-full lg:w-[305px] xl:w-[var(--right-panel-w,355px)] lg:h-full shrink-0 bg-[#F4F7F6] border-t lg:border-t-0 lg:border-l border-emerald-200/70 flex flex-col lg:overflow-hidden"
     >
       {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-200 bg-white shrink-0">
+      <div className="px-4 py-3 border-b border-emerald-200/70 bg-[#E8F1EE] shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <FolderArchive className="w-4 h-4 text-[#1E3A8A] shrink-0" />
+            <FolderArchive className="w-4 h-4 text-emerald-800 shrink-0" />
             <h2 className="font-display text-base leading-tight font-semibold text-slate-900 truncate">
               Học liệu &amp; Xuất bản
             </h2>
@@ -282,7 +282,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
             </button>
           )}
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 tabular-nums">
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600 tabular-nums">
           <span>{materials.length} bài giảng</span>
           <span>·</span>
           <span>{totalActiveCards} học liệu</span>
@@ -329,14 +329,14 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
               "--area-a-basis": `${Math.round(areaARatio * 100)}%`,
             } as React.CSSProperties
           }
-          className="lg:basis-[var(--area-a-basis,54%)] lg:shrink-0 lg:min-h-[150px] flex flex-col lg:overflow-hidden bg-slate-50/40"
+          className="lg:basis-[var(--area-a-basis,54%)] lg:shrink-0 lg:min-h-[150px] flex flex-col lg:overflow-hidden bg-[#F5F8F7]"
         >
-          <div className="px-3.5 py-2 bg-white border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0">
-            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5 truncate">
+          <div className="px-3.5 py-2 bg-[#EEF3F7] border-b border-slate-200/90 flex items-center justify-between gap-2 shrink-0">
+            <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5 truncate">
               <span className="w-2 h-2 rounded-full bg-[#1E3A8A] shrink-0" />
               <span className="truncate">Đang xử lý (Bản nháp)</span>
             </span>
-            <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600 tabular-nums shrink-0">
+            <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 tabular-nums shrink-0">
               {totalActiveCards}
             </span>
           </div>
@@ -676,16 +676,16 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
         {/* KHU VỰC B: KẾT QUẢ BÀI GIẢNG (ĐƯỢC KIỂM DUYỆT) */}
         <section
           aria-label="Khu vực B: Kết quả bài giảng được kiểm duyệt"
-          className="lg:flex-1 lg:min-h-[140px] flex flex-col bg-emerald-50/25 border-t lg:border-t-0 border-slate-200 lg:overflow-hidden"
+          className="lg:flex-1 lg:min-h-[140px] flex flex-col bg-emerald-50/55 border-t lg:border-t-0 border-emerald-200/80 lg:overflow-hidden"
         >
-          <div className="px-3.5 py-2 bg-emerald-50/90 border-b border-emerald-200/80 text-emerald-950 flex items-center justify-between gap-2 shrink-0">
-            <span className="text-xs font-bold flex items-center gap-1.5 truncate">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          <div className="px-3.5 py-2 bg-emerald-100/80 border-b border-emerald-200/90 text-emerald-950 flex items-center justify-between gap-2 shrink-0">
+            <span className="text-xs font-semibold flex items-center gap-1.5 truncate">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
               <span className="truncate">
                 Đã kiểm duyệt (Xuất bản)
               </span>
             </span>
-            <span className="px-1.5 py-0.5 rounded-full bg-emerald-200/70 text-[11px] font-semibold text-emerald-900 tabular-nums shrink-0">
+            <span className="px-1.5 py-0.5 rounded-md bg-white/90 border border-emerald-200 text-[11px] font-semibold text-emerald-800 tabular-nums shrink-0">
               {totalApprovedCount}
             </span>
           </div>

@@ -1,7 +1,4 @@
-import { synthesizeGeminiTtsDirectOrFallback } from "../services/geminiService";
 import type { DigitalMaterial, JpgPageAsset } from "../types/vutech";
-
-const CANVAS_FONT_FAMILY = "'Plus Jakarta Sans', 'DM Sans', Arial, sans-serif";
 
 function slugifyVietnamese(input: string): string {
   return (
@@ -165,11 +162,11 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
 
     if (pageNum === 1) {
       ctx.fillStyle = "#1E3A8A";
-      ctx.font = `bold 22px ${CANVAS_FONT_FAMILY}`;
+      ctx.font = "bold 22px 'Be Vietnam Pro', Arial, sans-serif";
       ctx.fillText("TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH (VUTECH)", MARGIN_X, 74);
 
       ctx.fillStyle = "#334155";
-      ctx.font = `600 18px ${CANVAS_FONT_FAMILY}`;
+      ctx.font = "600 18px 'Be Vietnam Pro', Arial, sans-serif";
       ctx.fillText(
         `${material.faculty.toUpperCase()} · ${material.courseCode} — ${material.courseName} (${material.credits} TC)`,
         MARGIN_X,
@@ -180,7 +177,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
       ctx.fillRect(MARGIN_X, 128, 180, 4);
 
       ctx.fillStyle = "#0F172A";
-      ctx.font = `bold 30px ${CANVAS_FONT_FAMILY}`;
+      ctx.font = "bold 30px 'Be Vietnam Pro', Arial, sans-serif";
       const titleLines = wrapTextLines(ctx, material.lessonTitle.toUpperCase(), CONTENT_W);
       let ty = 176;
       for (const tl of titleLines) {
@@ -189,7 +186,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
       }
 
       ctx.fillStyle = "#475569";
-      ctx.font = `16px ${CANVAS_FONT_FAMILY}`;
+      ctx.font = "16px 'Be Vietnam Pro', Arial, sans-serif";
       ctx.fillText(
         `Phiên bản v${material.version} · Rubric: ${material.rubric.totalScore}/${material.rubric.maxScore} (${material.rubric.passed ? "Đạt chuẩn" : "Cần bổ sung"}) · vutech.edu.vn`,
         MARGIN_X,
@@ -207,7 +204,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
     }
 
     ctx.fillStyle = "#475569";
-    ctx.font = `600 16px ${CANVAS_FONT_FAMILY}`;
+    ctx.font = "600 16px 'Be Vietnam Pro', Arial, sans-serif";
     ctx.fillText(
       `VUTECH · ${material.courseCode} — ${material.lessonTitle} (v${material.version})`,
       MARGIN_X,
@@ -233,7 +230,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
     ctx.stroke();
 
     ctx.fillStyle = "#64748B";
-    ctx.font = `15px ${CANVAS_FONT_FAMILY}`;
+    ctx.font = "15px 'Be Vietnam Pro', Arial, sans-serif";
     ctx.fillText(
       "Trường Đại học Công nghệ Kỹ thuật Vinh (VUTECH) · Học liệu số chuẩn PLO/CLO",
       MARGIN_X,
@@ -246,7 +243,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
     pages.push({
       pageNumber: pageNum,
       title: `Trang ${pageNum} (.jpg)`,
-      dataUrl: canvas.toDataURL("image/jpeg", 0.85),
+      dataUrl: canvas.toDataURL("image/jpeg", 0.92),
     });
   };
 
@@ -265,7 +262,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
     if (block.heading) {
       ensureSpace(70);
       current.ctx.fillStyle = "#1E3A8A";
-      current.ctx.font = `bold 22px ${CANVAS_FONT_FAMILY}`;
+      current.ctx.font = "bold 22px 'Be Vietnam Pro', Arial, sans-serif";
       const hLines = wrapTextLines(current.ctx, block.heading, CONTENT_W);
       for (const hl of hLines) {
         ensureSpace(34);
@@ -275,7 +272,7 @@ export function renderMaterialToJpgPages(material: DigitalMaterial): JpgPageAsse
       current.cursorY += 6;
     }
 
-    current.ctx.font = `19px ${CANVAS_FONT_FAMILY}`;
+    current.ctx.font = "19px 'Be Vietnam Pro', Arial, sans-serif";
     current.ctx.fillStyle = block.highlight ? "#0F172A" : "#1E293B";
 
     for (const rawParagraph of block.bodyLines) {
@@ -422,9 +419,104 @@ function arrayBufferToBase64DataUrl(buffer: ArrayBuffer, mimeType: string): stri
   return `data:${mimeType};base64,${btoa(binary)}`;
 }
 
+function wrapPcmBase64ToWavDataUrlInBrowser(
+  base64Pcm: string,
+  sampleRate = 24000
+): string {
+  const binary = atob(base64Pcm);
+  const pcmBytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    pcmBytes[i] = binary.charCodeAt(i);
+  }
+  const wavBuf = new ArrayBuffer(44 + pcmBytes.length);
+  const view = new DataView(wavBuf);
+  const writeStr = (off: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + pcmBytes.length, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, pcmBytes.length, true);
+  new Uint8Array(wavBuf, 44).set(pcmBytes);
+  return arrayBufferToBase64DataUrl(wavBuf, "audio/wav");
+}
+
+async function tryDirectGeminiTts(
+  userKey: string,
+  text: string
+): Promise<{ audioDataUrl: string; audioMimeType: string } | null> {
+  const safeText = text.slice(0, 2400);
+  try {
+    const res = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": userKey,
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: `Đọc rõ ràng, tự nhiên theo giọng giảng viên đại học Việt Nam:\n${safeText}`,
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: "Kore" },
+              },
+            },
+          },
+        }),
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => ({}))) as {
+      candidates?: Array<{
+        content?: {
+          parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
+        };
+      }>;
+    };
+    const part = data.candidates?.[0]?.content?.parts?.find(
+      (p) => p.inlineData?.data
+    );
+    if (!part?.inlineData?.data) return null;
+    const rawMime = part.inlineData.mimeType || "audio/L16;codec=pcm;rate=24000";
+    if (rawMime.includes("L16") || rawMime.includes("pcm")) {
+      return {
+        audioDataUrl: wrapPcmBase64ToWavDataUrlInBrowser(part.inlineData.data),
+        audioMimeType: "audio/wav",
+      };
+    }
+    return {
+      audioDataUrl: `data:${rawMime};base64,${part.inlineData.data}`,
+      audioMimeType: rawMime,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Tạo bản âm thanh Audio (.mp3 / .wav) từ bài giảng:
- * - Gọi TTS qua Gemini nếu khóa hỗ trợ (từ /api/personal-gemini/tts),
+ * - Ưu tiên gọi trực tiếp Gemini TTS từ trình duyệt (tiết kiệm quota Vercel Free),
+ * - Dự phòng qua /api/personal-gemini/tts,
  * - Nếu không khả dụng TTS cloud, tổng hợp tệp âm thanh giảng dạy thực tế kèm kịch bản thuyết minh giọng Việt (`speechSynthesis`).
  */
 export async function synthesizeLessonAudio(
@@ -438,17 +530,36 @@ export async function synthesizeLessonAudio(
   const audioScript = buildLessonAudioScript(material);
 
   if (userKey && userKey.trim().length >= 20) {
+    const directAudio = await tryDirectGeminiTts(userKey.trim(), audioScript);
+    if (directAudio) {
+      return {
+        audioScript,
+        audioDataUrl: directAudio.audioDataUrl,
+        audioMimeType: directAudio.audioMimeType,
+      };
+    }
+
     try {
-      const ttsAudio = await synthesizeGeminiTtsDirectOrFallback(
-        userKey.trim(),
-        audioScript
-      );
-      if (ttsAudio?.audioDataUrl) {
-        return {
-          audioScript,
-          audioDataUrl: ttsAudio.audioDataUrl,
-          audioMimeType: ttsAudio.mimeType || "audio/wav",
+      const res = await fetch("/api/personal-gemini/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          apiKey: userKey.trim(),
+          text: audioScript.slice(0, 900),
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          audioDataUrl?: string;
+          mimeType?: string;
         };
+        if (data.audioDataUrl) {
+          return {
+            audioScript,
+            audioDataUrl: data.audioDataUrl,
+            audioMimeType: data.mimeType || "audio/wav",
+          };
+        }
       }
     } catch {
       // Fallback cleanly to local audio synthesis
@@ -492,7 +603,10 @@ export async function synthesizeLessonAudio(
   };
 }
 
-export function downloadAudioFile(material: DigitalMaterial): void {
+export function downloadAudioFile(
+  material: DigitalMaterial,
+  customFileName?: string
+): void {
   if (!material.audioDataUrl) return;
   const base64Part = material.audioDataUrl.split(",")[1];
   if (!base64Part) return;
@@ -506,7 +620,8 @@ export function downloadAudioFile(material: DigitalMaterial): void {
   const blob = new Blob([bytes], { type: mime });
   triggerDownload(
     blob,
-    `${slugifyVietnamese(material.courseCode)}-${slugifyVietnamese(material.lessonTitle)}-audio-v${material.version}.${ext}`
+    customFileName ||
+      `${slugifyVietnamese(material.courseCode)}-${slugifyVietnamese(material.lessonTitle)}-audio-v${material.version}.${ext}`
   );
 }
 
@@ -604,22 +719,10 @@ export async function renderLessonVideo(
   const canvas = document.createElement("canvas");
   canvas.width = 1280;
   canvas.height = 720;
-  const ctx = canvas.getContext("2d");
-  if (
-    !ctx ||
-    typeof MediaRecorder === "undefined" ||
-    typeof canvas.captureStream !== "function"
-  ) {
-    throw new Error(
-      "Trình duyệt hiện tại chưa hỗ trợ dựng Video trực tiếp (MediaRecorder/Canvas Capture). Thầy/Cô vui lòng dùng Chrome hoặc Edge bản mới trên máy tính."
-    );
-  }
+  const ctx = canvas.getContext("2d")!;
 
   const canvasStream = canvas.captureStream(24);
   const audioCtx = new AudioContext();
-  if (audioCtx.state === "suspended") {
-    await audioCtx.resume().catch(() => undefined);
-  }
   const dest = audioCtx.createMediaStreamDestination();
   const combinedStream = new MediaStream([
     ...canvasStream.getVideoTracks(),
@@ -662,16 +765,16 @@ export async function renderLessonVideo(
     ctx.fillRect(0, 0, 1280, 118);
 
     ctx.fillStyle = "#FCD34D";
-    ctx.font = `bold 18px ${CANVAS_FONT_FAMILY}`;
+    ctx.font = "bold 18px 'Be Vietnam Pro', Arial, sans-serif";
     ctx.fillText(frame.badge, 60, 42);
 
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = `bold 30px ${CANVAS_FONT_FAMILY}`;
+    ctx.font = "bold 30px 'Be Vietnam Pro', Arial, sans-serif";
     const titleWrapped = wrapTextLines(ctx, frame.title, 1020);
     ctx.fillText(titleWrapped[0] || frame.title, 60, 88);
 
     ctx.fillStyle = "#DBEAFE";
-    ctx.font = `600 18px ${CANVAS_FONT_FAMILY}`;
+    ctx.font = "600 18px 'Be Vietnam Pro', Arial, sans-serif";
     ctx.fillText(`${index + 1} / ${total}`, 1165, 72);
 
     // Main Card
@@ -682,7 +785,7 @@ export async function renderLessonVideo(
     ctx.strokeRect(60, 150, 1160, 415);
 
     ctx.fillStyle = "#0F172A";
-    ctx.font = `24px ${CANVAS_FONT_FAMILY}`;
+    ctx.font = "24px 'Be Vietnam Pro', Arial, sans-serif";
     let y = 205;
     for (const b of frame.bullets) {
       const bLines = wrapTextLines(ctx, `• ${b}`, 1080);
@@ -698,7 +801,7 @@ export async function renderLessonVideo(
     ctx.fillStyle = "#0F172A";
     ctx.fillRect(60, 588, 1160, 82);
     ctx.fillStyle = "#F8FAFC";
-    ctx.font = `20px ${CANVAS_FONT_FAMILY}`;
+    ctx.font = "20px 'Be Vietnam Pro', Arial, sans-serif";
     const capLines = wrapTextLines(ctx, frame.caption, 1100);
     if (capLines[0]) ctx.fillText(capLines[0], 86, 624);
     if (capLines[1]) ctx.fillText(capLines[1], 86, 652);
@@ -753,7 +856,10 @@ export async function renderLessonVideo(
   return { videoDataUrl, videoMimeType: baseMime };
 }
 
-export function downloadVideoFile(material: DigitalMaterial): void {
+export function downloadVideoFile(
+  material: DigitalMaterial,
+  customFileName?: string
+): void {
   if (!material.videoDataUrl) return;
   const base64Part = material.videoDataUrl.split(",")[1];
   if (!base64Part) return;
@@ -767,6 +873,7 @@ export function downloadVideoFile(material: DigitalMaterial): void {
   const blob = new Blob([bytes], { type: mime });
   triggerDownload(
     blob,
-    `${slugifyVietnamese(material.courseCode)}-${slugifyVietnamese(material.lessonTitle)}-v${material.version}.${ext}`
+    customFileName ||
+      `${slugifyVietnamese(material.courseCode)}-${slugifyVietnamese(material.lessonTitle)}-v${material.version}.${ext}`
   );
 }

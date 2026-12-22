@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "node -e \"import('fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\"",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/obe.test.ts"
+    "test": "tsx --test tests/vutech.test.ts"
   },
   "dependencies": {
     "docx": "^9.17.0",

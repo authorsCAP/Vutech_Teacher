@@ -1,20 +1,14 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Loader2, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { AlertCircle, GripVertical, X } from "lucide-react";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { AuthGateScreen } from "./components/AuthGateScreen";
-import { TemplateGuideModal } from "./components/TemplateGuideModal";
 import { TopBar } from "./components/TopBar";
-import {
-  heuristicExtractCourseFromText,
-  heuristicExtractPlosFromText,
-} from "./obe/fileParsers";
-import { createDefaultReferenceTemplates } from "./obe/storage";
-import type { TemplateKind } from "./obe/types";
 import {
   clearLocalLecturerSession,
   getStoredLocalLecturer,
   signInAsLocalLecturer,
 } from "./services/authService";
+import { isTestDeploymentSite } from "./utils/envBadge";
 
 const LeftResourcePanel = lazy(() =>
   import("./components/LeftResourcePanel").then((m) => ({
@@ -29,6 +23,21 @@ const CenterWorkbench = lazy(() =>
 const RightMaterialsPanel = lazy(() =>
   import("./components/RightMaterialsPanel").then((m) => ({
     default: m.RightMaterialsPanel,
+  }))
+);
+const ScheduleBuilderModal = lazy(() =>
+  import("./components/ScheduleBuilderModal").then((m) => ({
+    default: m.ScheduleBuilderModal,
+  }))
+);
+const LessonReadViewModal = lazy(() =>
+  import("./components/LessonReadViewModal").then((m) => ({
+    default: m.LessonReadViewModal,
+  }))
+);
+const LessonRefineModal = lazy(() =>
+  import("./components/LessonRefineModal").then((m) => ({
+    default: m.LessonRefineModal,
   }))
 );
 import {
@@ -52,13 +61,17 @@ import {
   runAgent4ContentBuilder,
   runAgent5AssessmentBuilder,
   runAgent6QualityGateReviewer,
+  setOnModelAutoSwitched,
   setStoredActiveModel,
 } from "./services/geminiService";
 import type {
   AgentStepKey,
   AgentStepState,
   AgentStepStatus,
+  ApprovedArtifactItem,
+  ArtifactFormatKey,
   CourseItem,
+  CourseSchedule,
   DigitalMaterial,
   GoogleLecturerUser,
   LecturerRole,
@@ -67,16 +80,28 @@ import type {
   OutputFormatKey,
   PendingPipelineGate,
   PreviewFormatTab,
+  ScheduleRow,
   SelectedOutputsConfig,
-  VutechTemplateData,
+  SupplementaryMaterialItem,
   VutechWorkspaceData,
 } from "./types/vutech";
 import {
-  exportClassicFullPackageZip,
+  exportAudioScriptToText,
   exportLessonToDocx,
   exportSlidesToPptx,
   exportVideoScriptToText,
 } from "./utils/exporters";
+import {
+  buildApprovedFileName,
+  buildTemplateId,
+  createApprovedArtifactSnapshot,
+  enforceTemplateLockOnBlocks,
+  getActiveTemplateDisplayName,
+  getFormatDraftVersion,
+  hydrateMaterialFromApprovedSnapshot,
+  verifyTemplateStructureFidelity,
+} from "./utils/lessonVersioning";
+import { exportScheduleToTemplateFile } from "./utils/scheduleEngine";
 import {
   downloadAudioFile,
   downloadJpgPage,
@@ -87,65 +112,84 @@ import {
   synthesizeLessonAudio,
 } from "./utils/mediaExporters";
 import {
+  extractTemplateHeadings,
+  isInternalTemplateMarker,
+  stripTemplateMarkers,
+} from "./utils/fileReader";
+import {
   downloadWorkspaceBackup,
   loadWorkspaceData,
   parseWorkspaceBackupFile,
   saveWorkspaceData,
 } from "./utils/storage";
-import { isTestDeploymentSite } from "./utils/envBadge";
 
 const INITIAL_AGENT_STEPS: AgentStepState[] = [
   {
     key: "orchestrator",
     stepNumber: 1,
-    title: "Orchestrator",
-    subtitle: "Kiểm tra dữ liệu 3 tầng",
+    title: "Sync & Parser Agent",
+    subtitle: "Xác thực & khóa cấu trúc mẫu mới nhất",
     status: "idle",
   },
   {
     key: "obe_mapper",
     stepNumber: 2,
-    title: "OBE Mapper",
-    subtitle: "Ánh xạ PLO–CLO–Bloom",
+    title: "Content Drafting Agent",
+    subtitle: "Tổng hợp nội dung 3 tầng",
     status: "idle",
   },
   {
     key: "knowledge_grounder",
     stepNumber: 3,
-    title: "Knowledge Grounder",
-    subtitle: "Trích xuất nguồn",
+    title: "Alignment Agent",
+    subtitle: "Đối soát CLO/PLO & thời lượng",
     status: "idle",
   },
   {
     key: "content_builder",
     stepNumber: 4,
-    title: "Content Builder",
-    subtitle: "Soạn bài chuẩn VUTECH",
+    title: "Pedagogy & Interactive Agent",
+    subtitle: "Câu hỏi & tương tác đúng mẫu",
     status: "idle",
   },
   {
     key: "assessment_builder",
     stepNumber: 5,
-    title: "Assessment Builder",
-    subtitle: "Câu hỏi đầu/giữa/cuối",
+    title: "Template Mapping Agent",
+    subtitle: "Đổ nội dung đúng slot mẫu",
     status: "idle",
   },
   {
     key: "quality_gate",
     stepNumber: 6,
-    title: "Quality Gate",
-    subtitle: "Thẩm định 28 điểm",
+    title: "QA Format Audit Agent",
+    subtitle: "Kiểm tra chéo & khóa mẫu",
     status: "idle",
   },
 ];
 
 const DEFAULT_SELECTED_OUTPUTS: SelectedOutputsConfig = {
   docx: true,
-  pptx: true,
-  pdf: true,
+  pptx: false,
+  pdf: false,
   mp3: false,
   mp4: false,
 };
+
+const LEFT_WIDTH_KEY = "vutech_left_panel_width";
+const RIGHT_WIDTH_KEY = "vutech_right_panel_width";
+
+function buildFreshAgentSteps(activeTemplateName?: string): AgentStepState[] {
+  return INITIAL_AGENT_STEPS.map((step) =>
+    step.key === "orchestrator" && activeTemplateName
+      ? { ...step, subtitle: `Khóa cấu trúc: ${activeTemplateName}` }
+      : step.key === "content_builder" && activeTemplateName
+        ? { ...step, subtitle: `Hoạt động theo ${activeTemplateName}` }
+        : step.key === "assessment_builder" && activeTemplateName
+          ? { ...step, subtitle: `Đổ slot vào ${activeTemplateName}` }
+          : { ...step }
+  );
+}
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<GoogleLecturerUser | null>(() =>
@@ -161,24 +205,51 @@ export default function App() {
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false);
 
   const [selectedCourseId, setSelectedCourseId] = useState("");
+  const [selectedScheduleSessionNumber, setSelectedScheduleSessionNumber] = useState<
+    number | null
+  >(null);
+  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [allowStandardKnowledgeFallback, setAllowStandardKnowledgeFallback] =
+    useState(false);
   const [lessonTitle, setLessonTitle] = useState("");
-  const [sourceText, setSourceText] = useState("");
-  const [sourceFileName, setSourceFileName] = useState<string | undefined>();
-  const [lecturerNote, setLecturerNote] = useState("");
-  const [requestedTier, setRequestedTier] = useState<{
-    tier: 1 | 2 | 3;
-    openForm?: boolean;
-    nonce: number;
-  } | null>(null);
-  const [templateModalState, setTemplateModalState] = useState<{
-    isOpen: boolean;
-    kind: TemplateKind;
-  }>({ isOpen: false, kind: "lesson_plan" });
+  const [draftMainText, setDraftMainText] = useState("");
+  const [draftMainFileName, setDraftMainFileName] = useState<string | undefined>();
+  const [supplementaryDocs, setSupplementaryDocs] = useState<
+    SupplementaryMaterialItem[]
+  >([]);
+  const [lecturerIdeas, setLecturerIdeas] = useState("");
 
   const [selectedOutputs, setSelectedOutputs] =
     useState<SelectedOutputsConfig>(DEFAULT_SELECTED_OUTPUTS);
 
   const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(null);
+  const [readViewTarget, setReadViewTarget] = useState<{
+    materialId: string;
+    format: ArtifactFormatKey;
+    approvedItem?: ApprovedArtifactItem;
+  } | null>(null);
+  const [refineTarget, setRefineTarget] = useState<{
+    materialId: string;
+    format: ArtifactFormatKey;
+  } | null>(null);
+  const [leftPanelWidth, setLeftPanelWidth] = useState<number>(() => {
+    try {
+      const n = Number(localStorage.getItem(LEFT_WIDTH_KEY));
+      if (Number.isFinite(n) && n >= 260 && n <= 620) return n;
+    } catch {
+      // ignore
+    }
+    return 375;
+  });
+  const [rightPanelWidth, setRightPanelWidth] = useState<number>(() => {
+    try {
+      const n = Number(localStorage.getItem(RIGHT_WIDTH_KEY));
+      if (Number.isFinite(n) && n >= 290 && n <= 680) return n;
+    } catch {
+      // ignore
+    }
+    return 405;
+  });
   const [checkedMaterialIds, setCheckedMaterialIds] = useState<string[]>([]);
   const [activePreviewTab, setActivePreviewTab] = useState<PreviewFormatTab>("docx");
   const [refinementPrompt, setRefinementPrompt] = useState("");
@@ -199,7 +270,7 @@ export default function App() {
   const [materialActionResult, setMaterialActionResult] =
     useState<MaterialActionResult | null>(null);
 
-  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [lastSyncNotice, setLastSyncNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
@@ -214,14 +285,72 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (isTestDeploymentSite() && !document.title.endsWith("[TEST]")) {
-      document.title = `${document.title} [TEST]`;
+    if (isTestDeploymentSite() && !document.title.startsWith("[TEST]")) {
+      document.title = `[TEST] ${document.title}`;
     }
   }, []);
 
   useEffect(() => {
     void loadWorkspaceData().then((loaded) => {
-      setWorkspace(loaded);
+      const cleanedTemplate = loaded.templateData
+        ? {
+            ...loaded.templateData,
+            templateId:
+              loaded.templateData.templateId ||
+              buildTemplateId(loaded.templateData.source),
+            content: stripTemplateMarkers(loaded.templateData.content || ""),
+            detectedHeadings: (loaded.templateData.detectedHeadings || []).filter(
+              (h) => !isInternalTemplateMarker(h)
+            ),
+          }
+        : loaded.templateData;
+      const cleanedMaterials = loaded.materials.map((m) => ({
+        ...m,
+        lessonObjectives: (m.lessonObjectives || [])
+          .map((o) => stripTemplateMarkers(String(o || "")))
+          .filter(Boolean),
+        lessonSections: (m.lessonSections || []).map((s) => ({
+          ...s,
+          heading: stripTemplateMarkers(s.heading || ""),
+          content: stripTemplateMarkers(s.content || ""),
+          examples: s.examples ? stripTemplateMarkers(s.examples) : undefined,
+          keyTakeaways: s.keyTakeaways
+            ? s.keyTakeaways.map((k) => stripTemplateMarkers(String(k || ""))).filter(Boolean)
+            : undefined,
+          slideContent: s.slideContent ? stripTemplateMarkers(s.slideContent) : undefined,
+          speakerNotes: s.speakerNotes ? stripTemplateMarkers(s.speakerNotes) : undefined,
+        })),
+        references: (m.references || [])
+          .map((r) => stripTemplateMarkers(String(r || "")))
+          .filter(Boolean),
+        templateAlignedBlocks:
+          m.templateAlignedBlocks && m.templateAlignedBlocks.length > 0
+            ? m.templateAlignedBlocks.map((b) => ({
+                ...b,
+                heading: stripTemplateMarkers(b.heading || ""),
+                paragraphs: (b.paragraphs || [])
+                  .map((p) => stripTemplateMarkers(String(p || "")))
+                  .filter(Boolean),
+                tableHeaders: b.tableHeaders?.map((h) =>
+                  stripTemplateMarkers(String(h || ""))
+                ),
+                tableRows: b.tableRows?.map((r) =>
+                  Array.isArray(r)
+                    ? r.map((c) => stripTemplateMarkers(String(c || "")))
+                    : []
+                ),
+              }))
+            : m.templateAlignedBlocks,
+      }));
+      setWorkspace({
+        ...loaded,
+        templateData: cleanedTemplate,
+        materials: cleanedMaterials,
+      });
+      if (cleanedTemplate) {
+        const name = getActiveTemplateDisplayName(cleanedTemplate);
+        setAgentSteps(buildFreshAgentSteps(name));
+      }
       if (loaded.courses.length > 0) {
         setSelectedCourseId(loaded.courses[0].id);
       }
@@ -230,6 +359,13 @@ export default function App() {
       }
       setWorkspaceLoaded(true);
     });
+  }, []);
+
+  useEffect(() => {
+    setOnModelAutoSwitched((newModel) => {
+      setActiveModel(newModel);
+    });
+    return () => setOnModelAutoSwitched(null);
   }, []);
 
   useEffect(() => {
@@ -249,22 +385,61 @@ export default function App() {
     setCurrentUser(user);
   };
 
-  const handleNotify = (message: string, isError = false) => {
-    if (isError) {
-      setInfoMessage(null);
-      setErrorMessage(message);
-    } else {
-      setErrorMessage(null);
-      setInfoMessage(message);
-    }
-  };
-
   const handleSignOut = () => {
     clearLocalLecturerSession();
     setCurrentUser(null);
   };
 
   const centerWorkbenchRef = useRef<HTMLDivElement | null>(null);
+  const dragPanelRef = useRef<"left" | "right" | null>(null);
+  const dragStartXRef = useRef(0);
+  const dragStartWidthRef = useRef(0);
+
+  useEffect(() => {
+    const onMouseMove = (ev: MouseEvent) => {
+      if (!dragPanelRef.current) return;
+      const dx = ev.clientX - dragStartXRef.current;
+      const maxWidth = Math.min(680, Math.max(320, window.innerWidth - 460));
+      if (dragPanelRef.current === "left") {
+        const next = Math.max(260, Math.min(maxWidth, dragStartWidthRef.current + dx));
+        setLeftPanelWidth(next);
+      } else {
+        const next = Math.max(290, Math.min(maxWidth, dragStartWidthRef.current - dx));
+        setRightPanelWidth(next);
+      }
+    };
+    const onMouseUp = () => {
+      if (!dragPanelRef.current) return;
+      const which = dragPanelRef.current;
+      dragPanelRef.current = null;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      try {
+        if (which === "left") {
+          localStorage.setItem(LEFT_WIDTH_KEY, String(leftPanelWidth));
+        } else {
+          localStorage.setItem(RIGHT_WIDTH_KEY, String(rightPanelWidth));
+        }
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+  }, [leftPanelWidth, rightPanelWidth]);
+
+  const startPanelResize = (side: "left" | "right", ev: React.MouseEvent) => {
+    ev.preventDefault();
+    dragPanelRef.current = side;
+    dragStartXRef.current = ev.clientX;
+    dragStartWidthRef.current = side === "left" ? leftPanelWidth : rightPanelWidth;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  };
 
   const ensureAuthenticated = (): boolean => {
     const key = getStoredPersonalApiKey();
@@ -321,7 +496,7 @@ export default function App() {
     if (outputs.docx) formats.push("docx");
 
     if (outputs.pptx) {
-      const slides = await generateSlidesWithAI(mat, workspace.templateData);
+      const slides = await generateSlidesWithAI(mat);
       mat = { ...mat, slides };
       formats.push("pptx");
     }
@@ -365,53 +540,66 @@ export default function App() {
   };
 
   const handleSavePlo = async (rawText: string, fileName?: string) => {
+    if (!ensureAuthenticated()) return;
     setErrorMessage(null);
-    const hasAi =
-      isValidApiKeyFormat(getStoredPersonalApiKey()) &&
-      Boolean(getStoredActiveModel());
     try {
-      let ploItems = hasAi
-        ? await parsePloItemsWithAI(rawText)
-        : heuristicExtractPlosFromText(rawText, fileName).map((p) => ({
-            code: p.code,
-            description: p.description,
-          }));
-      if (ploItems.length === 0) {
-        ploItems = heuristicExtractPlosFromText(rawText, fileName).map((p) => ({
-          code: p.code,
-          description: p.description,
-        }));
-      }
+      const ploItems = await parsePloItemsWithAI(rawText);
       setWorkspace((prev) => ({
         ...prev,
         ploData: {
-          ...prev.ploData,
           rawText,
           ploItems,
           fileName,
-          mappingScale: prev.ploData?.mappingScale || "IRM",
           savedAt: Date.now(),
         },
       }));
-      handleNotify(
-        `Đã lưu Mẫu 3 với ${ploItems.length} PLO (${hasAi ? "trích xuất AI" : "trích xuất tự động"}).`
-      );
     } catch (err) {
       handleAiError(err);
     }
   };
 
-  const handleUploadTemplate = (content: string, fileName?: string) => {
+  const invalidatePipelineOnResourceChange = (
+    reason: string,
+    nextTemplateName?: string
+  ) => {
+    const resolvedName =
+      nextTemplateName ?? getActiveTemplateDisplayName(workspace.templateData);
+    setPendingGate(null);
+    setAgentSteps(buildFreshAgentSteps(resolvedName || undefined));
+    setLastSyncNotice(reason);
+  };
+
+  const handleUploadTemplate = (payload: {
+    content: string;
+    fileName?: string;
+    originalDocxBase64?: string;
+    detectedHeadings?: string[];
+  }) => {
+    const prevName = getActiveTemplateDisplayName(workspace.templateData);
+    const cleanContent = stripTemplateMarkers(payload.content);
+    const cleanHeadings = (
+      payload.detectedHeadings || extractTemplateHeadings(cleanContent)
+    ).filter((h) => !isInternalTemplateMarker(h));
+    const newId = buildTemplateId("upload");
+    const newName = (payload.fileName || "").trim() || "Mẫu bài giảng VUTECH hiện hành";
     setWorkspace((prev) => ({
       ...prev,
       templateData: {
-        ...prev.templateData,
-        content,
+        templateId: newId,
+        content: cleanContent,
         source: "upload",
-        fileName,
+        fileName: payload.fileName,
+        originalDocxBase64: payload.originalDocxBase64,
+        detectedHeadings: cleanHeadings,
         updatedAt: Date.now(),
       },
     }));
+    invalidatePipelineOnResourceChange(
+      prevName && prevName !== newName
+        ? `Đã xóa cache mẫu cũ (${prevName}) và nạp cấu trúc mới (${cleanHeadings.length} mục).`
+        : `Đã đồng bộ mẫu mới (${cleanHeadings.length} đề mục).`,
+      newName
+    );
   };
 
   const handleDesignTemplateWithAI = async () => {
@@ -419,16 +607,27 @@ export default function App() {
     setErrorMessage(null);
     setIsDesigningTemplate(true);
     try {
+      const prevName = getActiveTemplateDisplayName(workspace.templateData);
       const content = await designVutechTemplateWithAI();
+      const headings = extractTemplateHeadings(content);
+      const newName = "Mẫu thiết kế AI VUTECH";
       setWorkspace((prev) => ({
         ...prev,
         templateData: {
-          ...prev.templateData,
+          templateId: buildTemplateId("ai"),
           content,
           source: "ai",
+          fileName: newName,
+          detectedHeadings: headings,
           updatedAt: Date.now(),
         },
       }));
+      invalidatePipelineOnResourceChange(
+        prevName
+          ? `Đã xóa cache mẫu cũ (${prevName}) và áp dụng ${newName}.`
+          : `Đã đồng bộ ${newName} (${headings.length} đề mục).`,
+        newName
+      );
     } catch (err) {
       handleAiError(err);
     } finally {
@@ -437,45 +636,49 @@ export default function App() {
   };
 
   const handleUpdateTemplateText = (content: string) => {
+    const cleanContent = stripTemplateMarkers(content);
+    const headings = extractTemplateHeadings(cleanContent);
+    const updatedName = getActiveTemplateDisplayName(workspace.templateData);
     setWorkspace((prev) => ({
       ...prev,
       templateData: prev.templateData
-        ? { ...prev.templateData, content, updatedAt: Date.now() }
-        : { content, source: "upload", updatedAt: Date.now() },
-    }));
-  };
-
-  const handleUpdateTemplateInstructions = (aiInstructions: string) => {
-    const defaultLp = createDefaultReferenceTemplates("vutech").find(
-      (t) => t.kind === "lesson_plan"
-    );
-    setWorkspace((prev) => ({
-      ...prev,
-      templateData: prev.templateData
-        ? { ...prev.templateData, aiInstructions, updatedAt: Date.now() }
+        ? {
+            ...prev.templateData,
+            templateId: buildTemplateId(prev.templateData.source),
+            content: cleanContent,
+            detectedHeadings: headings,
+            updatedAt: Date.now(),
+          }
         : {
-            content: defaultLp?.content || "",
+            templateId: buildTemplateId("upload"),
+            content: cleanContent,
             source: "upload",
-            aiInstructions,
-            sectionRules: defaultLp?.sectionRules || [],
+            detectedHeadings: headings,
             updatedAt: Date.now(),
           },
     }));
+    invalidatePipelineOnResourceChange(
+      `Đã cập nhật & khóa lại cấu trúc mẫu (${headings.length} đề mục).`,
+      updatedName
+    );
   };
 
-  const handleSaveTemplateData = (next: VutechTemplateData) => {
+  const handleDeleteTemplate = () => {
+    const removedName = getActiveTemplateDisplayName(workspace.templateData);
     setWorkspace((prev) => ({
       ...prev,
-      templateData: next,
+      templateData: null,
     }));
-  };
-
-  const handleOpenTemplateModal = (kind: TemplateKind = "lesson_plan") => {
-    setTemplateModalState({ isOpen: true, kind });
+    setPendingGate(null);
+    setAgentSteps(buildFreshAgentSteps());
+    setLastSyncNotice(
+      removedName
+        ? `Đã xóa file mẫu "${removedName}" và dọn sạch cache/schema cũ.`
+        : "Đã xóa file mẫu và dọn sạch cache/schema cũ."
+    );
   };
 
   const handleAddCourse = async (payload: {
-    id?: string;
     name: string;
     code: string;
     credits: number;
@@ -483,61 +686,17 @@ export default function App() {
     syllabusText: string;
     syllabusFileName?: string;
   }) => {
+    if (!ensureAuthenticated()) {
+      throw new Error("Cần kết nối Gemini API Key cá nhân trước.");
+    }
     setErrorMessage(null);
     setIsAddingCourse(true);
-    const hasAi =
-      isValidApiKeyFormat(getStoredPersonalApiKey()) &&
-      Boolean(getStoredActiveModel());
     try {
-      let extracted: {
-        clos: CourseItem["clos"];
-        chapters: string[];
-      };
-      if (hasAi) {
-        extracted = await extractCourseSyllabusWithAI({
-          courseName: payload.name,
-          courseCode: payload.code,
-          syllabusText: payload.syllabusText,
-        });
-      } else {
-        const local = heuristicExtractCourseFromText(
-          payload.syllabusText,
-          payload.syllabusFileName
-        );
-        extracted = {
-          clos: local.clos.map((c) => ({
-            code: c.code,
-            description: c.description,
-            bloomLevel: c.bloomLevel || "Vận dụng",
-          })),
-          chapters: local.chapters,
-        };
-      }
-
-      if (payload.id) {
-        setWorkspace((prev) => ({
-          ...prev,
-          courses: prev.courses.map((c) =>
-            c.id === payload.id
-              ? {
-                  ...c,
-                  name: payload.name,
-                  code: payload.code,
-                  credits: payload.credits,
-                  faculty: payload.faculty,
-                  syllabusText: payload.syllabusText,
-                  syllabusFileName: payload.syllabusFileName,
-                  clos: extracted.clos.length > 0 ? extracted.clos : c.clos,
-                  chapters:
-                    extracted.chapters.length > 0 ? extracted.chapters : c.chapters,
-                }
-              : c
-          ),
-        }));
-        setSelectedCourseId(payload.id);
-        handleNotify(`Đã cập nhật môn ${payload.code}.`);
-        return;
-      }
+      const extracted = await extractCourseSyllabusWithAI({
+        courseName: payload.name,
+        courseCode: payload.code,
+        syllabusText: payload.syllabusText,
+      });
 
       const newCourse: CourseItem = {
         id: `course_${Date.now()}`,
@@ -549,6 +708,10 @@ export default function App() {
         syllabusFileName: payload.syllabusFileName,
         clos: extracted.clos,
         chapters: extracted.chapters,
+        syllabusLessons: extracted.syllabusLessons,
+        mainTextbookText: draftMainText.trim() || undefined,
+        mainTextbookFileName: draftMainFileName,
+        mainTextbookSavedAt: draftMainText.trim() ? Date.now() : undefined,
         createdAt: Date.now(),
       };
 
@@ -557,9 +720,6 @@ export default function App() {
         courses: [newCourse, ...prev.courses],
       }));
       setSelectedCourseId(newCourse.id);
-      handleNotify(
-        `Đã lưu môn ${newCourse.code} (${newCourse.clos.length} CLO).`
-      );
     } catch (err) {
       handleAiError(err);
       throw err;
@@ -578,52 +738,177 @@ export default function App() {
     }
   };
 
+  const activeCourse =
+    workspace.courses.find((c) => c.id === selectedCourseId) || null;
+  const activeMainTextbookText =
+    activeCourse?.mainTextbookText ?? draftMainText;
+  const activeMainTextbookFileName =
+    activeCourse?.mainTextbookText !== undefined
+      ? activeCourse.mainTextbookFileName
+      : draftMainFileName;
+
+  const handleSaveMainTextbook = (text: string, fileName?: string) => {
+    if (selectedCourseId) {
+      setWorkspace((prev) => ({
+        ...prev,
+        courses: prev.courses.map((c) =>
+          c.id === selectedCourseId
+            ? {
+                ...c,
+                mainTextbookText: text,
+                mainTextbookFileName: fileName,
+                mainTextbookSavedAt: Date.now(),
+              }
+            : c
+        ),
+      }));
+    } else {
+      setDraftMainText(text);
+      setDraftMainFileName(fileName);
+    }
+    if (pendingGate) {
+      invalidatePipelineOnResourceChange(
+        `Đã thay đổi giáo trình chính (${fileName || "nội dung mới"}) — cần chạy lại 6 AI Agents để đồng bộ.`
+      );
+    }
+  };
+
   const handleLaunchAgents = async () => {
     if (isPipelineRunning) return;
     if (!ensureAuthenticated()) return;
     setErrorMessage(null);
 
-    if (!workspace.ploData?.rawText?.trim()) {
+    if (!workspace.ploData) {
       setErrorMessage(
-        "Bắt buộc tải lên tệp Mẫu 3 (Chương trình đào tạo – PLO) ở Tầng 1 trước khi chạy 6 AI Agents."
+        "Tầng 1 chưa có Chuẩn đầu ra PLO. Thầy/Cô vui lòng nạp Danh mục PLO trước khi chạy AI Agents."
       );
-      setRequestedTier({ tier: 1, nonce: Date.now() });
       return;
     }
-    const effectiveTemplate: VutechTemplateData =
-      workspace.templateData ||
-      (() => {
-        const defLp = createDefaultReferenceTemplates("vutech").find(
-          (t) => t.kind === "lesson_plan"
-        );
-        return {
-          content: defLp?.content || "",
-          source: "upload",
-          aiInstructions: "",
-          sectionRules: defLp?.sectionRules || [],
-          updatedAt: Date.now(),
-        };
-      })();
     if (!workspace.templateData) {
-      setWorkspace((prev) => ({ ...prev, templateData: effectiveTemplate }));
+      setErrorMessage(
+        "Tầng 1 chưa có Mẫu bài giảng chuẩn VUTECH. Thầy/Cô vui lòng tải mẫu hoặc bấm 'AI tự thiết kế mẫu chuẩn VUTECH'."
+      );
+      return;
     }
     const course = workspace.courses.find((c) => c.id === selectedCourseId);
-    if (!course || !course.syllabusText?.trim()) {
+    if (!course) {
       setErrorMessage(
-        "Bắt buộc tải lên tệp Mẫu 4 (Đề cương chi tiết học phần – CLO) ở Tầng 2 trước khi chạy 6 AI Agents."
+        "Tầng 2 chưa chọn Học phần giảng dạy. Thầy/Cô vui lòng chọn hoặc thêm môn học mới."
       );
-      setRequestedTier({ tier: 2, openForm: !course, nonce: Date.now() });
       return;
     }
-    if (!lessonTitle.trim() || !sourceText.trim()) {
+    const mainText = (course.mainTextbookText ?? draftMainText).trim();
+    const mainFileName =
+      course.mainTextbookText !== undefined
+        ? course.mainTextbookFileName
+        : draftMainFileName;
+    const ideasText = lecturerIdeas.trim();
+
+    const hasAnySource = Boolean(
+      mainText || supplementaryDocs.length > 0 || ideasText
+    );
+    if (!lessonTitle.trim()) {
       setErrorMessage(
-        "Tầng 3: Thầy/Cô vui lòng nhập Tên bài/chương cần soạn và nạp Tài liệu nguồn bài giảng."
+        "Tầng 3 (Bước 3): Thầy/Cô vui lòng chọn bài giảng từ Lịch trình hoặc nhập Tên bài/chương cần soạn."
+      );
+      return;
+    }
+    if (!hasAnySource && !allowStandardKnowledgeFallback) {
+      setErrorMessage(
+        "Tầng 3: Cả 3 nguồn (Tài liệu chính, Tài liệu tham khảo, Ý tưởng GV) đang trống. Vui lòng cung cấp ít nhất 01 nguồn hoặc tick xác nhận cho phép sinh theo kiến thức chuẩn & đề cương Tầng 2."
       );
       return;
     }
 
-    setAgentSteps(INITIAL_AGENT_STEPS);
+    const activeRow =
+      course.schedule?.rows.find(
+        (r) => !r.isSectionHeader && r.sessionNumber === selectedScheduleSessionNumber
+      ) ||
+      course.schedule?.rows.find(
+        (r) => !r.isSectionHeader && r.lessonContent.trim() === lessonTitle.trim()
+      ) ||
+      null;
+
+    const scheduleMeta = activeRow
+      ? {
+          sessionNumber: activeRow.sessionNumber,
+          date: activeRow.date,
+          dayLabel: activeRow.dayLabel,
+          periods: activeRow.periods,
+          periodCount: activeRow.periodCount,
+          expectedDurationMinutes:
+            activeRow.durationMinutes ??
+            (course.schedule?.scheduleType === "practice"
+              ? 240
+              : activeRow.periodCount * 50),
+          room: activeRow.room,
+          lecturer: activeRow.lecturer,
+        }
+      : undefined;
+
+    const primaryDocNames = mainText
+      ? [mainFileName || "Giáo trình chính học phần"]
+      : [];
+    const referenceDocNames = supplementaryDocs.map((d) => d.fileName);
+
+    const sourceParts: string[] = [];
+    if (ideasText) {
+      sourceParts.push(
+        `=== [ƯU TIÊN 1 - KỊCH BẢN & Ý TƯỞNG GIẢNG VIÊN (lecturer_prompt)] ===\n${ideasText}`
+      );
+    }
+    if (mainText) {
+      sourceParts.push(
+        `=== [ƯU TIÊN 2 - TÀI LIỆU CHÍNH (primary_docs): ${mainFileName || "Giáo trình học phần"}] ===\n${mainText}`
+      );
+    }
+    if (supplementaryDocs.length > 0) {
+      sourceParts.push(
+        `=== [ƯU TIÊN 3 - TÀI LIỆU THAM KHẢO (reference_docs): ${supplementaryDocs.length} tài liệu] ===\n${supplementaryDocs
+          .map((d, idx) => `--- Tài liệu tham khảo ${idx + 1}: ${d.fileName} ---\n${d.text}`)
+          .join("\n\n")}`
+      );
+    }
+    if (!hasAnySource && allowStandardKnowledgeFallback) {
+      sourceParts.push(
+        `=== [ĐỀ CƯƠNG TẦNG 2 & KIẾN THỨC CHUẨN ĐẠI HỌC] ===\nHọc phần: ${course.code} - ${course.name}\nĐề cương:\n${course.syllabusText.slice(0, 8000)}`
+      );
+    }
+    const combinedSourceText = sourceParts.join("\n\n");
+    const combinedSourceLabel = [
+      mainText ? `Chính: ${mainFileName || "Giáo trình"}` : null,
+      supplementaryDocs.length > 0 ? `+${supplementaryDocs.length} tham khảo` : null,
+      ideasText ? "Kèm kịch bản GV" : null,
+      !hasAnySource && allowStandardKnowledgeFallback ? "Đề cương Tầng 2 + Kiến thức chuẩn" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    // Pre-flight Validation: cross-check latest template, course & lesson before Agent 1 starts
+    const latestTemplate = workspace.templateData;
+    const activeTemplateName = getActiveTemplateDisplayName(latestTemplate);
+    const activeTemplateSnapshot = {
+      templateId: latestTemplate.templateId || buildTemplateId(latestTemplate.source),
+      fileName: activeTemplateName,
+      source: latestTemplate.source,
+      updatedAt: latestTemplate.updatedAt,
+      detectedHeadings: latestTemplate.detectedHeadings || [],
+    };
+    const hadStaleGate =
+      Boolean(pendingGate) &&
+      (pendingGate!.templateSnapshot?.templateId !== activeTemplateSnapshot.templateId ||
+        pendingGate!.templateSnapshot?.fileName !== activeTemplateSnapshot.fileName ||
+        pendingGate!.templateSnapshot?.updatedAt !== activeTemplateSnapshot.updatedAt ||
+        pendingGate!.course.id !== course.id ||
+        pendingGate!.lessonTitle !== lessonTitle.trim());
+
+    setAgentSteps(buildFreshAgentSteps(activeTemplateName));
     setPendingGate(null);
+    setLastSyncNotice(
+      hadStaleGate
+        ? `Pre-flight Check: Đã tự đồng bộ lại ${activeTemplateName}, ${course.code} & "${lessonTitle.trim()}".`
+        : `Pre-flight Check đạt: ${activeTemplateName} · ${course.code} · "${lessonTitle.trim()}".`
+    );
     setIsPipelineRunning(true);
     setTimeout(() => {
       centerWorkbenchRef.current?.scrollIntoView({
@@ -633,22 +918,33 @@ export default function App() {
     }, 60);
 
     try {
-      updateStepStatus("orchestrator", "running", "Đang kiểm tra 3 tầng...");
+      updateStepStatus(
+        "orchestrator",
+        "running",
+        `Đang đồng bộ & khóa ${activeTemplateName}...`
+      );
       const orchestratorSummary = await runAgent1Orchestrator({
         ploData: workspace.ploData,
-        templateData: effectiveTemplate,
+        templateData: latestTemplate,
         course,
         lessonTitle: lessonTitle.trim(),
-        sourceText: sourceText.trim(),
+        sourceText: combinedSourceText,
+        supplementaryCount: supplementaryDocs.length,
+        hasLecturerIdeas: Boolean(ideasText),
       });
-      updateStepStatus("orchestrator", "done", "Đã đồng bộ 3 tầng");
+      updateStepStatus(
+        "orchestrator",
+        "done",
+        `Đã khóa ${activeTemplateName}`
+      );
 
       updateStepStatus("obe_mapper", "running", "Đang ánh xạ PLO–CLO...");
       const obeResult = await runAgent2ObeMapper({
         ploData: workspace.ploData,
         course,
         lessonTitle: lessonTitle.trim(),
-        sourceText: sourceText.trim(),
+        sourceText: combinedSourceText,
+        scheduleMeta,
       });
       updateStepStatus(
         "obe_mapper",
@@ -659,7 +955,7 @@ export default function App() {
       updateStepStatus("knowledge_grounder", "running", "Đang trích xuất giáo trình...");
       const grounding = await runAgent3KnowledgeGrounder({
         lessonTitle: lessonTitle.trim(),
-        sourceText: sourceText.trim(),
+        sourceText: combinedSourceText,
       });
       updateStepStatus(
         "knowledge_grounder",
@@ -670,14 +966,20 @@ export default function App() {
       setPendingGate({
         course,
         lessonTitle: lessonTitle.trim(),
-        sourceFileName,
-        sourceText: sourceText.trim(),
-        lecturerNote: lecturerNote.trim() || undefined,
+        sourceFileName: combinedSourceLabel || undefined,
+        sourceText: combinedSourceText,
+        lecturerIdeas: ideasText || undefined,
+        supplementaryCount: supplementaryDocs.length,
+        primaryDocNames,
+        referenceDocNames,
+        allowStandardKnowledgeFallback: !hasAnySource && allowStandardKnowledgeFallback,
+        scheduleMeta,
         orchestratorSummary,
         mappings: obeResult.mappings,
         pacing: obeResult.pacing,
         grounding,
         selectedOutputs,
+        templateSnapshot: activeTemplateSnapshot,
       });
       setTimeout(() => {
         centerWorkbenchRef.current?.scrollIntoView({
@@ -704,10 +1006,27 @@ export default function App() {
     updateStepStatus("obe_mapper", "done");
     updateStepStatus("knowledge_grounder", "done");
 
+    const latestTemplate = workspace.templateData;
+    const latestTemplateName = getActiveTemplateDisplayName(latestTemplate);
+    if (
+      pendingGate.templateSnapshot &&
+      (pendingGate.templateSnapshot.templateId !== latestTemplate.templateId ||
+        pendingGate.templateSnapshot.fileName !== latestTemplateName ||
+        pendingGate.templateSnapshot.updatedAt !== latestTemplate.updatedAt)
+    ) {
+      setLastSyncNotice(
+        `Đã tự nạp lại file mẫu mới nhất (${latestTemplateName}) trước khi xuất.`
+      );
+    }
+
     try {
-      updateStepStatus("content_builder", "running", "Đang soạn theo Mẫu VUTECH...");
+      updateStepStatus(
+        "content_builder",
+        "running",
+        `Đang soạn theo ${latestTemplateName}...`
+      );
       const builtContent = await runAgent4ContentBuilder({
-        templateData: workspace.templateData,
+        templateData: latestTemplate,
         gateData: pendingGate,
       });
       updateStepStatus(
@@ -716,19 +1035,43 @@ export default function App() {
         `${builtContent.lessonSections.length} mục nội dung`
       );
 
-      updateStepStatus("assessment_builder", "running", "Đang tạo lượng giá, thực hành & Rubric...");
+      updateStepStatus("assessment_builder", "running", `Đang đổ vào slot ${latestTemplateName}...`);
       const assessments = await runAgent5AssessmentBuilder({
         gateData: pendingGate,
         lessonSections: builtContent.lessonSections,
-        templateData: workspace.templateData,
       });
       updateStepStatus(
         "assessment_builder",
         "done",
-        `${assessments.mcqQuestions.length} TN · ${assessments.essayQuestions.length} TL · ${assessments.labExercises?.length || 0} Lab`
+        `${assessments.mcqQuestions.length} TN · ${assessments.essayQuestions.length} TL`
       );
 
-      updateStepStatus("quality_gate", "running", "Đang chấm Rubric & xuất tệp...");
+      updateStepStatus(
+        "quality_gate",
+        "running",
+        `Đang kiểm tra chéo với ${latestTemplateName}...`
+      );
+      let finalBlocks = builtContent.templateAlignedBlocks;
+      let qaAuditNote = `Khớp 100% ${latestTemplateName}`;
+      if (
+        latestTemplate.source === "upload" &&
+        latestTemplate.detectedHeadings &&
+        latestTemplate.detectedHeadings.length > 0
+      ) {
+        const check = verifyTemplateStructureFidelity(
+          finalBlocks,
+          latestTemplate.detectedHeadings
+        );
+        if (!check.passed) {
+          finalBlocks = enforceTemplateLockOnBlocks(
+            finalBlocks,
+            latestTemplate.detectedHeadings,
+            builtContent.lessonSections
+          );
+          qaAuditNote = `Đã khóa lại ${latestTemplateName}`;
+        }
+      }
+
       const rubric = await runAgent6QualityGateReviewer({
         lessonTitle: pendingGate.lessonTitle,
         mappings: pendingGate.mappings,
@@ -749,9 +1092,9 @@ export default function App() {
         lessonTitle: pendingGate.lessonTitle,
         sourceFileName: pendingGate.sourceFileName,
         sourceText: pendingGate.sourceText,
-        sessionRef: pendingGate.sessionRef,
-        lecturerNote: pendingGate.lecturerNote,
         version: 1,
+        versionLabel: "v1.0",
+        status: "Draft",
         createdAt: now,
         updatedAt: now,
         orchestratorSummary: pendingGate.orchestratorSummary,
@@ -760,10 +1103,25 @@ export default function App() {
         grounding: pendingGate.grounding,
         lessonObjectives: builtContent.lessonObjectives,
         lessonSections: builtContent.lessonSections,
+        templateAlignedBlocks: finalBlocks,
+        usedUploadedTemplate: latestTemplate.source === "upload",
+        templateFileName: latestTemplateName,
         references: builtContent.references,
         assessments,
         rubric,
         generatedFormats: ["docx"],
+        sessionNumber: pendingGate.scheduleMeta?.sessionNumber,
+        scheduleDate: pendingGate.scheduleMeta?.date,
+        scheduleDayLabel: pendingGate.scheduleMeta?.dayLabel,
+        periods: pendingGate.scheduleMeta?.periods,
+        periodCount: pendingGate.scheduleMeta?.periodCount,
+        expectedDurationMinutes: pendingGate.scheduleMeta?.expectedDurationMinutes,
+        room: pendingGate.scheduleMeta?.room,
+        lecturer: pendingGate.scheduleMeta?.lecturer,
+        usedPrimaryDocs: pendingGate.primaryDocNames,
+        usedReferenceDocs: pendingGate.referenceDocNames,
+        usedLecturerPrompt: Boolean(pendingGate.lecturerIdeas?.trim()),
+        allowStandardKnowledgeFallback: pendingGate.allowStandardKnowledgeFallback,
       };
 
       const finalMaterial = await buildMaterialOutputs(baseMaterial, selectedOutputs);
@@ -771,7 +1129,7 @@ export default function App() {
       updateStepStatus(
         "quality_gate",
         "done",
-        `${rubric.totalScore}/${rubric.maxScore} (${finalMaterial.generatedFormats.length} định dạng)`
+        `${qaAuditNote} · ${rubric.totalScore}/${rubric.maxScore}`
       );
 
       setWorkspace((prev) => ({
@@ -821,7 +1179,6 @@ export default function App() {
       const updated = await refineMaterialAndRegradeWithAI({
         material: selectedMaterial,
         refinementPrompt: refinementPrompt.trim(),
-        templateData: workspace.templateData,
       });
 
       const upgraded: DigitalMaterial = {
@@ -830,6 +1187,7 @@ export default function App() {
         lessonSections: updated.lessonSections,
         assessments: updated.assessments,
         references: updated.references,
+        templateAlignedBlocks: updated.templateAlignedBlocks,
         rubric: updated.rubric,
         version: selectedMaterial.version + 1,
         updatedAt: Date.now(),
@@ -845,29 +1203,32 @@ export default function App() {
     }
   };
 
-  const handleGenerateSlides = async () => {
-    if (!selectedMaterial || isGeneratingSlides) return;
+  const handleGenerateSlidesFor = async (target: DigitalMaterial) => {
+    if (isGeneratingSlides) return;
     if (!ensureAuthenticated()) return;
 
     setErrorMessage(null);
     setIsGeneratingSlides(true);
     try {
-      const slides = await generateSlidesWithAI(
-        selectedMaterial,
-        workspace.templateData
-      );
+      const slides = await generateSlidesWithAI(target);
       updateMaterialInWorkspace({
-        ...selectedMaterial,
+        ...target,
         slides,
-        generatedFormats: ensureFormatFlag(selectedMaterial.generatedFormats, "pptx"),
+        generatedFormats: ensureFormatFlag(target.generatedFormats, "pptx"),
         updatedAt: Date.now(),
       });
+      setSelectedMaterialId(target.id);
       setActivePreviewTab("slides");
     } catch (err) {
       handleAiError(err);
     } finally {
       setIsGeneratingSlides(false);
     }
+  };
+
+  const handleGenerateSlides = async () => {
+    if (!selectedMaterial) return;
+    await handleGenerateSlidesFor(selectedMaterial);
   };
 
   const handleGeneratePdfJpg = () => {
@@ -903,28 +1264,26 @@ export default function App() {
         updatedAt: Date.now(),
       });
     }
-    void exportJpgPagesToPdf(mat, pages).catch((err) => {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
-    });
+    void exportJpgPagesToPdf(mat, pages).catch((err) =>
+      setErrorMessage(err instanceof Error ? err.message : String(err))
+    );
   };
 
-  const handleGenerateAudio = async () => {
-    if (!selectedMaterial || isGeneratingAudio) return;
+  const handleGenerateAudioFor = async (target: DigitalMaterial) => {
+    if (isGeneratingAudio) return;
     setErrorMessage(null);
     setIsGeneratingAudio(true);
     try {
-      const audio = await synthesizeLessonAudio(
-        selectedMaterial,
-        getStoredPersonalApiKey()
-      );
+      const audio = await synthesizeLessonAudio(target, getStoredPersonalApiKey());
       updateMaterialInWorkspace({
-        ...selectedMaterial,
+        ...target,
         audioScript: audio.audioScript,
         audioDataUrl: audio.audioDataUrl,
         audioMimeType: audio.audioMimeType,
-        generatedFormats: ensureFormatFlag(selectedMaterial.generatedFormats, "mp3"),
+        generatedFormats: ensureFormatFlag(target.generatedFormats, "mp3"),
         updatedAt: Date.now(),
       });
+      setSelectedMaterialId(target.id);
       setActivePreviewTab("audio");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
@@ -933,25 +1292,37 @@ export default function App() {
     }
   };
 
-  const handleGenerateVideo = async () => {
-    if (!selectedMaterial || isGeneratingVideo) return;
+  const handleGenerateAudio = async () => {
+    if (!selectedMaterial) return;
+    await handleGenerateAudioFor(selectedMaterial);
+  };
+
+  const handleGenerateVideoFor = async (target: DigitalMaterial) => {
+    if (isGeneratingVideo) return;
     if (!ensureAuthenticated()) return;
 
     setErrorMessage(null);
     setIsGeneratingVideo(true);
     try {
-      const videoScenes = await generateVideoScenesWithAI(selectedMaterial);
+      const videoScenes = await generateVideoScenesWithAI(target);
       updateMaterialInWorkspace({
-        ...selectedMaterial,
+        ...target,
         videoScenes,
+        generatedFormats: ensureFormatFlag(target.generatedFormats, "mp4"),
         updatedAt: Date.now(),
       });
+      setSelectedMaterialId(target.id);
       setActivePreviewTab("video");
     } catch (err) {
       handleAiError(err);
     } finally {
       setIsGeneratingVideo(false);
     }
+  };
+
+  const handleGenerateVideo = async () => {
+    if (!selectedMaterial) return;
+    await handleGenerateVideoFor(selectedMaterial);
   };
 
   const handleRenderMp4 = async () => {
@@ -978,6 +1349,100 @@ export default function App() {
     } finally {
       setIsRenderingMp4(false);
     }
+  };
+
+  const handleDownloadArtifact = async (
+    mat: DigitalMaterial,
+    format: ArtifactFormatKey,
+    approvedItem?: ApprovedArtifactItem
+  ) => {
+    const sourceMat = approvedItem
+      ? hydrateMaterialFromApprovedSnapshot(mat, approvedItem)
+      : mat;
+    const versionNum = approvedItem
+      ? approvedItem.versionNumber
+      : getFormatDraftVersion(mat, format);
+    const targetName =
+      approvedItem?.fileName ||
+      buildApprovedFileName(sourceMat.lessonTitle, format, versionNum);
+
+    if (format === "docx") {
+      await exportLessonToDocx(sourceMat, workspace.templateData, targetName);
+    } else if (format === "pptx") {
+      if (sourceMat.slides && sourceMat.slides.length > 0) {
+        await exportSlidesToPptx(sourceMat, sourceMat.slides, targetName);
+      } else {
+        setErrorMessage("Chưa có dữ liệu Slide (.pptx) để tải xuống.");
+      }
+    } else if (format === "mp3") {
+      if (sourceMat.audioDataUrl) {
+        downloadAudioFile(sourceMat, targetName);
+      } else if (sourceMat.audioScript?.trim()) {
+        exportAudioScriptToText(
+          sourceMat,
+          sourceMat.audioScript,
+          targetName.replace(/\.mp3$/i, ".txt")
+        );
+      } else {
+        setErrorMessage("Chưa có tệp Audio hoặc kịch bản lời thoại để tải.");
+      }
+    } else if (format === "mp4") {
+      if (sourceMat.videoDataUrl) {
+        downloadVideoFile(sourceMat, targetName);
+      } else if (sourceMat.videoScenes && sourceMat.videoScenes.length > 0) {
+        exportVideoScriptToText(sourceMat, sourceMat.videoScenes);
+      } else {
+        setErrorMessage("Chưa có Video hoặc phân cảnh 3C để tải xuống.");
+      }
+    }
+  };
+
+  const handleSaveDraftArtifact = (
+    updated: DigitalMaterial,
+    format: ArtifactFormatKey
+  ) => {
+    const next: DigitalMaterial = {
+      ...updated,
+      formatStatuses: {
+        ...(updated.formatStatuses || {}),
+        [format]: "Đang sửa",
+      },
+      updatedAt: Date.now(),
+    };
+    updateMaterialInWorkspace(next);
+    setSelectedMaterialId(next.id);
+  };
+
+  const handleApproveArtifact = (
+    updated: DigitalMaterial,
+    format: ArtifactFormatKey,
+    summary: string
+  ) => {
+    const snapshot = {
+      ...createApprovedArtifactSnapshot(updated, format, summary),
+      appliedTemplateName:
+        updated.templateFileName?.trim() ||
+        getActiveTemplateDisplayName(workspace.templateData) ||
+        undefined,
+      appliedTemplateId: workspace.templateData?.templateId,
+    };
+    const nextApproved = [snapshot, ...(updated.approvedArtifacts || [])];
+    const next: DigitalMaterial = {
+      ...updated,
+      approvedArtifacts: nextApproved,
+      formatVersions: {
+        ...(updated.formatVersions || {}),
+        [format]: snapshot.versionNumber + 1,
+      },
+      formatStatuses: {
+        ...(updated.formatStatuses || {}),
+        [format]: "Bản nháp",
+      },
+      status: "Approved",
+      updatedAt: Date.now(),
+    };
+    updateMaterialInWorkspace(next);
+    setSelectedMaterialId(next.id);
   };
 
   const handleToggleCheckedMaterial = (id: string) => {
@@ -1048,7 +1513,6 @@ export default function App() {
           const updated = await refineMaterialAndRegradeWithAI({
             material: mat,
             refinementPrompt: prompt.trim(),
-            templateData: workspace.templateData,
           });
           const upgraded: DigitalMaterial = {
             ...mat,
@@ -1056,6 +1520,7 @@ export default function App() {
             lessonSections: updated.lessonSections,
             assessments: updated.assessments,
             references: updated.references,
+            templateAlignedBlocks: updated.templateAlignedBlocks,
             rubric: updated.rubric,
             version: mat.version + 1,
             updatedAt: Date.now(),
@@ -1095,11 +1560,26 @@ export default function App() {
     setErrorMessage(null);
     try {
       const imported = await parseWorkspaceBackupFile(file);
-      setWorkspace(imported);
+      const nextTemplate = imported.templateData
+        ? {
+            ...imported.templateData,
+            templateId:
+              imported.templateData.templateId ||
+              buildTemplateId(imported.templateData.source),
+          }
+        : null;
+      setWorkspace({ ...imported, templateData: nextTemplate });
       setSelectedCourseId(imported.courses[0]?.id || "");
       setSelectedMaterialId(imported.materials[0]?.id || null);
       setCheckedMaterialIds([]);
       setPendingGate(null);
+      const tplName = getActiveTemplateDisplayName(nextTemplate);
+      setAgentSteps(buildFreshAgentSteps(tplName || undefined));
+      setLastSyncNotice(
+        tplName
+          ? `Đã nhập bản sao lưu & đồng bộ file mẫu ${tplName}.`
+          : "Đã nhập bản sao lưu."
+      );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     }
@@ -1133,9 +1613,6 @@ export default function App() {
     );
   }
 
-  const selectedCourse =
-    workspace.courses.find((c) => c.id === selectedCourseId) || null;
-
   return (
     <div className="min-h-screen lg:h-screen flex flex-col bg-slate-50 text-slate-900 lg:overflow-hidden">
       <TopBar
@@ -1143,7 +1620,6 @@ export default function App() {
         isGeminiConnected={isGeminiConnected}
         activeModel={activeModel}
         availableModels={availableModels}
-        onOpenTemplateModal={() => handleOpenTemplateModal("lesson_plan")}
         onSignOut={handleSignOut}
         onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
         onSelectModel={(model) => {
@@ -1153,26 +1629,6 @@ export default function App() {
         onExportBackup={() => downloadWorkspaceBackup(workspace)}
         onImportBackup={(f) => void handleImportBackup(f)}
       />
-
-      {infoMessage && (
-        <div
-          role="status"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,680px)] shadow-lg rounded-xl bg-emerald-50 border border-emerald-300 px-4 py-3 flex items-start justify-between gap-3 text-xs text-emerald-900"
-        >
-          <div className="flex items-start gap-2.5 leading-relaxed">
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
-            <span>{infoMessage}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setInfoMessage(null)}
-            aria-label="Đóng thông báo"
-            className="text-emerald-600 hover:text-emerald-900 shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
 
       {errorMessage && (
         <div
@@ -1196,171 +1652,328 @@ export default function App() {
 
       <Suspense
         fallback={
-          <div className="flex-1 flex items-center justify-center gap-2 text-sm font-semibold text-[#1E3A8A]">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            <span>Đang tải không gian soạn bài giảng VUTECH...</span>
+          <div className="flex-1 flex items-center justify-center text-sm text-slate-500">
+            Đang tải không gian làm việc VUTECH...
           </div>
         }
       >
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
           <LeftResourcePanel
-            ploData={workspace.ploData}
-            templateData={workspace.templateData}
-            courses={workspace.courses}
-            selectedCourseId={selectedCourseId}
-            lessonTitle={lessonTitle}
-            sourceText={sourceText}
-            sourceFileName={sourceFileName}
-            lecturerNote={lecturerNote}
-            requestedTier={requestedTier}
-            isDesigningTemplate={isDesigningTemplate}
-            isAddingCourse={isAddingCourse}
-            isPipelineRunning={isPipelineRunning}
-            onSavePlo={handleSavePlo}
-            onUploadTemplate={handleUploadTemplate}
-            onDesignTemplateWithAI={handleDesignTemplateWithAI}
-            onUpdateTemplateText={handleUpdateTemplateText}
-            onUpdateTemplateInstructions={handleUpdateTemplateInstructions}
-            onOpenTemplateModal={handleOpenTemplateModal}
-            onAddCourse={handleAddCourse}
-            onDeleteCourse={handleDeleteCourse}
-            onSelectCourseId={setSelectedCourseId}
-            onLessonTitleChange={setLessonTitle}
-            onSourceChange={(text, fName) => {
-              setSourceText(text);
-              setSourceFileName(fName);
-            }}
-            onLecturerNoteChange={setLecturerNote}
-            onLaunchAgents={() => void handleLaunchAgents()}
-            onNotifyError={(msg) => setErrorMessage(msg)}
-          />
-
-          <div ref={centerWorkbenchRef} className="flex-1 min-w-0 flex flex-col">
-            <CenterWorkbench
-              isGeminiConnected={isGeminiConnected}
-              ploData={workspace.ploData}
-              templateData={workspace.templateData}
-              selectedCourse={selectedCourse}
-              allMaterials={workspace.materials}
-              hasSourceText={Boolean(sourceText.trim())}
-              agentSteps={agentSteps}
-              isPipelineRunning={isPipelineRunning}
-              selectedOutputs={selectedOutputs}
-              pendingGate={pendingGate}
-              selectedMaterial={selectedMaterial}
-              activePreviewTab={activePreviewTab}
-              refinementPrompt={refinementPrompt}
-              isRefining={isRefining}
-              isGeneratingSlides={isGeneratingSlides}
-              isGeneratingVideo={isGeneratingVideo}
-              isGeneratingPdfJpg={isGeneratingPdfJpg}
-              isGeneratingAudio={isGeneratingAudio}
-              isRenderingMp4={isRenderingMp4}
-              materialActionResult={materialActionResult}
-              isRunningMaterialAction={isRunningMaterialAction}
-              onFocusLeftTier={(tier, openForm) =>
-                setRequestedTier({ tier, openForm, nonce: Date.now() })
-              }
-              onOpenTemplateModal={handleOpenTemplateModal}
-              onToggleOutputFormat={handleToggleOutputFormat}
-              onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
-              onUpdateGateMappings={(mappings) =>
-                setPendingGate((prev) => (prev ? { ...prev, mappings } : null))
-              }
-              onUpdateGatePacing={(pacing) =>
-                setPendingGate((prev) => (prev ? { ...prev, pacing } : null))
-              }
-              onApproveGate={() => void handleApproveGate()}
-              onCancelGate={() => {
-                setPendingGate(null);
-                setAgentSteps(INITIAL_AGENT_STEPS);
-              }}
-              onPreviewTabChange={setActivePreviewTab}
-              onRefinementPromptChange={setRefinementPrompt}
-              onRefineAndRegrade={() => void handleRefineAndRegrade()}
-              onGenerateSlides={() => void handleGenerateSlides()}
-              onGenerateVideo={() => void handleGenerateVideo()}
-              onGeneratePdfJpg={handleGeneratePdfJpg}
-              onDownloadPdf={handleDownloadPdf}
-              onDownloadSingleJpg={downloadJpgPage}
-              onGenerateAudio={() => void handleGenerateAudio()}
-              onDownloadAudio={downloadAudioFile}
-              onRenderMp4={() => void handleRenderMp4()}
-              onDownloadMp4={downloadVideoFile}
-              onDismissActionResult={() => setMaterialActionResult(null)}
-            />
-          </div>
-
-          <RightMaterialsPanel
-            materials={workspace.materials}
-            selectedMaterialId={selectedMaterialId}
-            checkedMaterialIds={checkedMaterialIds}
-            isRunningMaterialAction={isRunningMaterialAction}
-            isGeneratingSlides={isGeneratingSlides}
-            isGeneratingVideo={isGeneratingVideo}
-            isGeneratingPdfJpg={isGeneratingPdfJpg}
-            isGeneratingAudio={isGeneratingAudio}
-            isRenderingMp4={isRenderingMp4}
-            onSelectMaterial={(id) => {
-              setSelectedMaterialId(id);
-              setPendingGate(null);
-            }}
-            onToggleCheckedMaterial={handleToggleCheckedMaterial}
-            onToggleCheckAll={handleToggleCheckAll}
-            onRunMaterialAction={handleRunMaterialAction}
-            onDeleteMaterial={(id) => {
+          desktopWidthPx={leftPanelWidth}
+          ploData={workspace.ploData}
+          templateData={workspace.templateData}
+          courses={workspace.courses}
+          selectedCourseId={selectedCourseId}
+          selectedScheduleSessionNumber={selectedScheduleSessionNumber}
+          lessonTitle={lessonTitle}
+          mainTextbookText={activeMainTextbookText}
+          mainTextbookFileName={activeMainTextbookFileName}
+          supplementaryDocs={supplementaryDocs}
+          lecturerIdeas={lecturerIdeas}
+          allowStandardKnowledgeFallback={allowStandardKnowledgeFallback}
+          isDesigningTemplate={isDesigningTemplate}
+          isAddingCourse={isAddingCourse}
+          isPipelineRunning={isPipelineRunning}
+          errorMessage={errorMessage}
+          onSavePlo={handleSavePlo}
+          onUploadTemplate={handleUploadTemplate}
+          onDesignTemplateWithAI={handleDesignTemplateWithAI}
+          onUpdateTemplateText={handleUpdateTemplateText}
+          onDeleteTemplate={handleDeleteTemplate}
+          onAddCourse={handleAddCourse}
+          onDeleteCourse={handleDeleteCourse}
+          onSelectCourseId={(courseId) => {
+            setSelectedCourseId(courseId);
+            setSelectedScheduleSessionNumber(null);
+            if (pendingGate && pendingGate.course.id !== courseId) {
+              const target = workspace.courses.find((c) => c.id === courseId);
+              invalidatePipelineOnResourceChange(
+                `Đã đổi học phần sang ${target ? target.code : "môn mới"} — cần chạy lại 6 AI Agents.`
+              );
+            }
+            if (draftMainText.trim() && courseId) {
               setWorkspace((prev) => ({
                 ...prev,
-                materials: prev.materials.filter((m) => m.id !== id),
+                courses: prev.courses.map((c) =>
+                  c.id === courseId && !c.mainTextbookText
+                    ? {
+                        ...c,
+                        mainTextbookText: draftMainText,
+                        mainTextbookFileName: draftMainFileName,
+                        mainTextbookSavedAt: Date.now(),
+                      }
+                    : c
+                ),
               }));
-              setCheckedMaterialIds((prev) => prev.filter((item) => item !== id));
-              if (selectedMaterialId === id) {
-                setSelectedMaterialId(null);
-              }
-            }}
-            onPreviewFormat={setActivePreviewTab}
-            onDownloadDocx={(mat, aud) => exportLessonToDocx(mat, aud)}
-            onDownloadFullZip={(mat) =>
-              exportClassicFullPackageZip({
-                material: mat,
-                course:
-                  workspace.courses.find((c) => c.id === mat.courseId) ||
-                  selectedCourse,
-                ploData: workspace.ploData,
-              })
             }
-            onGenerateSlides={handleGenerateSlides}
-            onDownloadPptx={async (mat) => {
-              if (mat.slides && mat.slides.length > 0) {
-                await exportSlidesToPptx(mat, mat.slides);
+          }}
+          onOpenScheduleBuilder={() => setIsScheduleModalOpen(true)}
+          onExportCourseSchedule={(course, schedule) => {
+            void exportScheduleToTemplateFile(course, schedule).catch((err) =>
+              setErrorMessage(err instanceof Error ? err.message : String(err))
+            );
+          }}
+          onSelectScheduleRow={(row: ScheduleRow | null) => {
+            setSelectedScheduleSessionNumber(row ? row.sessionNumber : null);
+            if (row) {
+              setLessonTitle(row.lessonContent);
+              if (pendingGate && pendingGate.lessonTitle !== row.lessonContent.trim()) {
+                invalidatePipelineOnResourceChange(
+                  `Đã đổi bài giảng sang "${row.lessonContent}" — cần chạy lại 6 AI Agents.`
+                );
               }
-            }}
-            onGeneratePdfJpg={handleGeneratePdfJpg}
-            onDownloadPdf={handleDownloadPdf}
-            onGenerateAudio={handleGenerateAudio}
-            onDownloadAudio={downloadAudioFile}
-            onGenerateVideo={handleGenerateVideo}
-            onRenderMp4={handleRenderMp4}
-            onDownloadMp4={downloadVideoFile}
-            onDownloadVideoScript={(mat) => {
-              if (mat.videoScenes && mat.videoScenes.length > 0) {
-                exportVideoScriptToText(mat, mat.videoScenes);
-              }
-            }}
+            }
+          }}
+          onLessonTitleChange={(val) => {
+            setLessonTitle(val);
+            if (pendingGate && pendingGate.lessonTitle !== val.trim()) {
+              setPendingGate(null);
+              setAgentSteps(
+                buildFreshAgentSteps(getActiveTemplateDisplayName(workspace.templateData))
+              );
+            }
+          }}
+          onSaveMainTextbook={handleSaveMainTextbook}
+          onAddSupplementaryDocs={(docs) => {
+            setSupplementaryDocs((prev) => [...prev, ...docs]);
+            if (pendingGate) {
+              invalidatePipelineOnResourceChange(
+                `Đã bổ sung ${docs.length} tài liệu tham khảo — cần chạy lại 6 AI Agents.`
+              );
+            }
+          }}
+          onRemoveSupplementaryDoc={(id) => {
+            setSupplementaryDocs((prev) => prev.filter((item) => item.id !== id));
+            if (pendingGate) {
+              invalidatePipelineOnResourceChange(
+                "Đã cập nhật danh sách tài liệu tham khảo — cần chạy lại 6 AI Agents."
+              );
+            }
+          }}
+          onLecturerIdeasChange={(val) => {
+            setLecturerIdeas(val);
+            if (pendingGate) {
+              setPendingGate(null);
+              setLastSyncNotice("Kịch bản giảng viên vừa thay đổi — cần chạy lại 6 AI Agents để đồng bộ.");
+            }
+          }}
+          onToggleStandardKnowledgeFallback={setAllowStandardKnowledgeFallback}
+          onLaunchAgents={() => void handleLaunchAgents()}
+          onNotifyError={(msg) => setErrorMessage(msg)}
+        />
+
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Kéo thả điều chỉnh chiều rộng Panel trái"
+          onMouseDown={(ev) => startPanelResize("left", ev)}
+          className="hidden lg:flex w-2 shrink-0 bg-slate-200 hover:bg-[#1E3A8A]/25 border-x border-slate-300 items-center justify-center cursor-col-resize select-none group transition-colors"
+        >
+          <GripVertical className="w-3 h-4 text-slate-500 group-hover:text-[#1E3A8A]" />
+        </div>
+
+        <div ref={centerWorkbenchRef} className="flex-1 min-w-0 flex flex-col">
+          <CenterWorkbench
+          isGeminiConnected={isGeminiConnected}
+          agentSteps={agentSteps}
+          isPipelineRunning={isPipelineRunning}
+          activeTemplate={workspace.templateData}
+          lastSyncNotice={lastSyncNotice}
+          selectedOutputs={selectedOutputs}
+          pendingGate={pendingGate}
+          selectedMaterial={selectedMaterial}
+          activePreviewTab={activePreviewTab}
+          refinementPrompt={refinementPrompt}
+          isRefining={isRefining}
+          isGeneratingSlides={isGeneratingSlides}
+          isGeneratingVideo={isGeneratingVideo}
+          isGeneratingPdfJpg={isGeneratingPdfJpg}
+          isGeneratingAudio={isGeneratingAudio}
+          isRenderingMp4={isRenderingMp4}
+          materialActionResult={materialActionResult}
+          isRunningMaterialAction={isRunningMaterialAction}
+          errorMessage={errorMessage}
+          onToggleOutputFormat={handleToggleOutputFormat}
+          onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
+          onUpdateGateMappings={(mappings) =>
+            setPendingGate((prev) => (prev ? { ...prev, mappings } : null))
+          }
+          onUpdateGatePacing={(pacing) =>
+            setPendingGate((prev) => (prev ? { ...prev, pacing } : null))
+          }
+          onApproveGate={() => void handleApproveGate()}
+          onCancelGate={() => {
+            setPendingGate(null);
+            setAgentSteps(
+              buildFreshAgentSteps(getActiveTemplateDisplayName(workspace.templateData))
+            );
+          }}
+          onPreviewTabChange={setActivePreviewTab}
+          onRefinementPromptChange={setRefinementPrompt}
+          onRefineAndRegrade={() => void handleRefineAndRegrade()}
+          onGenerateSlides={() => void handleGenerateSlides()}
+          onGenerateVideo={() => void handleGenerateVideo()}
+          onGeneratePdfJpg={handleGeneratePdfJpg}
+          onDownloadPdf={handleDownloadPdf}
+          onDownloadSingleJpg={downloadJpgPage}
+          onGenerateAudio={() => void handleGenerateAudio()}
+          onDownloadAudio={downloadAudioFile}
+          onRenderMp4={() => void handleRenderMp4()}
+          onDownloadMp4={downloadVideoFile}
+          onDismissActionResult={() => setMaterialActionResult(null)}
+          onDismissError={() => setErrorMessage(null)}
           />
+        </div>
+
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Kéo thả điều chỉnh chiều rộng Panel phải"
+          onMouseDown={(ev) => startPanelResize("right", ev)}
+          className="hidden lg:flex w-2 shrink-0 bg-slate-200 hover:bg-[#1E3A8A]/25 border-x border-slate-300 items-center justify-center cursor-col-resize select-none group transition-colors"
+        >
+          <GripVertical className="w-3 h-4 text-slate-500 group-hover:text-[#1E3A8A]" />
+        </div>
+
+        <RightMaterialsPanel
+          desktopWidthPx={rightPanelWidth}
+          materials={workspace.materials}
+          selectedMaterialId={selectedMaterialId}
+          checkedMaterialIds={checkedMaterialIds}
+          isRunningMaterialAction={isRunningMaterialAction}
+          isGeneratingSlides={isGeneratingSlides}
+          isGeneratingVideo={isGeneratingVideo}
+          isGeneratingAudio={isGeneratingAudio}
+          isRenderingMp4={isRenderingMp4}
+          onSelectMaterial={(id) => {
+            setSelectedMaterialId(id);
+            setPendingGate(null);
+          }}
+          onToggleCheckedMaterial={handleToggleCheckedMaterial}
+          onToggleCheckAll={handleToggleCheckAll}
+          onRunMaterialAction={handleRunMaterialAction}
+          onDeleteMaterial={(id) => {
+            setWorkspace((prev) => ({
+              ...prev,
+              materials: prev.materials.filter((m) => m.id !== id),
+            }));
+            setCheckedMaterialIds((prev) => prev.filter((item) => item !== id));
+            if (selectedMaterialId === id) {
+              setSelectedMaterialId(null);
+            }
+            if (readViewTarget?.materialId === id) setReadViewTarget(null);
+            if (refineTarget?.materialId === id) setRefineTarget(null);
+          }}
+          onOpenReadView={(mat, format, approvedItem) =>
+            setReadViewTarget({ materialId: mat.id, format, approvedItem })
+          }
+          onOpenRefineModal={(mat, format) =>
+            setRefineTarget({ materialId: mat.id, format })
+          }
+          onDownloadArtifact={handleDownloadArtifact}
+          onGenerateSlidesFor={handleGenerateSlidesFor}
+          onGenerateAudioFor={handleGenerateAudioFor}
+          onGenerateVideoFor={handleGenerateVideoFor}
+        />
         </div>
       </Suspense>
 
-      <TemplateGuideModal
-        isOpen={templateModalState.isOpen}
-        initialKind={templateModalState.kind}
-        templateData={workspace.templateData}
-        onClose={() =>
-          setTemplateModalState((prev) => ({ ...prev, isOpen: false }))
-        }
-        onSaveTemplateData={handleSaveTemplateData}
-        onNotify={(msg) => handleNotify(msg)}
-      />
+      {isScheduleModalOpen && (
+        <Suspense fallback={null}>
+          <ScheduleBuilderModal
+            isOpen={isScheduleModalOpen}
+            course={activeCourse}
+            defaultLecturerName={currentUser.displayName || ""}
+            onClose={() => setIsScheduleModalOpen(false)}
+            onReanalyzeSyllabus={async (courseToAnalyze) => {
+              if (!ensureAuthenticated()) {
+                throw new Error("Cần kết nối Gemini API Key cá nhân trước.");
+              }
+              const extracted = await extractCourseSyllabusWithAI({
+                courseName: courseToAnalyze.name,
+                courseCode: courseToAnalyze.code,
+                syllabusText: courseToAnalyze.syllabusText,
+              });
+              setWorkspace((prev) => ({
+                ...prev,
+                courses: prev.courses.map((c) =>
+                  c.id === courseToAnalyze.id
+                    ? {
+                        ...c,
+                        clos: extracted.clos.length > 0 ? extracted.clos : c.clos,
+                        chapters:
+                          extracted.chapters.length > 0 ? extracted.chapters : c.chapters,
+                        syllabusLessons: extracted.syllabusLessons,
+                      }
+                    : c
+                ),
+              }));
+            }}
+            onSaveSchedule={(courseId: string, schedule: CourseSchedule) => {
+              setWorkspace((prev) => ({
+                ...prev,
+                courses: prev.courses.map((c) =>
+                  c.id === courseId ? { ...c, schedule } : c
+                ),
+              }));
+              if (pendingGate && pendingGate.course.id === courseId) {
+                invalidatePipelineOnResourceChange(
+                  "Lịch trình giảng dạy đã cập nhật — cần chạy lại 6 AI Agents để khớp thời lượng mới."
+                );
+              }
+            }}
+            onProceedToStep3={(_courseId: string, schedule: CourseSchedule) => {
+              setIsScheduleModalOpen(false);
+              const firstLesson = schedule.rows.find((r) => !r.isSectionHeader);
+              if (firstLesson) {
+                setSelectedScheduleSessionNumber(firstLesson.sessionNumber);
+                setLessonTitle(firstLesson.lessonContent);
+                if (pendingGate && pendingGate.lessonTitle !== firstLesson.lessonContent.trim()) {
+                  invalidatePipelineOnResourceChange(
+                    `Đã chuyển sang bài giảng "${firstLesson.lessonContent}" theo lịch mới.`
+                  );
+                }
+              }
+            }}
+          />
+        </Suspense>
+      )}
+
+      {readViewTarget && (
+        <Suspense fallback={null}>
+          <LessonReadViewModal
+            isOpen={Boolean(readViewTarget)}
+            material={
+              workspace.materials.find((m) => m.id === readViewTarget.materialId) || null
+            }
+            targetFormat={readViewTarget.format}
+            approvedSnapshot={readViewTarget.approvedItem}
+            onClose={() => setReadViewTarget(null)}
+            onOpenRefine={(mat, format) =>
+              setRefineTarget({ materialId: mat.id, format })
+            }
+            onDownloadArtifact={handleDownloadArtifact}
+          />
+        </Suspense>
+      )}
+
+      {refineTarget && (
+        <Suspense fallback={null}>
+          <LessonRefineModal
+            isOpen={Boolean(refineTarget)}
+            material={
+              workspace.materials.find((m) => m.id === refineTarget.materialId) || null
+            }
+            targetFormat={refineTarget.format}
+            expectedTemplateHeadings={workspace.templateData?.detectedHeadings}
+            activeTemplateName={getActiveTemplateDisplayName(workspace.templateData)}
+            onClose={() => setRefineTarget(null)}
+            onSaveDraft={handleSaveDraftArtifact}
+            onApproveArtifact={handleApproveArtifact}
+            onAuthError={handleAiError}
+          />
+        </Suspense>
+      )}
 
       <ApiKeyModal
         isOpen={isApiKeyModalOpen}

@@ -6,7 +6,6 @@ import {
   synthesizeGeminiTts,
   verifyGeminiModels,
 } from "./lib/geminiProxy.js";
-import { runServerObeValidation } from "./lib/obeServerValidate.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,11 +32,6 @@ async function startServer() {
 
   app.post("/api/personal-gemini/tts", async (req: Request, res: Response) => {
     const result = await synthesizeGeminiTts(req.body);
-    res.status(result.status).json(result.body);
-  });
-
-  app.post("/api/obe/validate", (req: Request, res: Response) => {
-    const result = runServerObeValidation(req.body);
     res.status(result.status).json(result.body);
   });
 

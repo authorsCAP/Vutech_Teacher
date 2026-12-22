@@ -1,13 +1,12 @@
-import { createDefaultReferenceTemplates } from "../obe/storage";
 import type {
   CourseClo,
   CourseItem,
-  CoursePeriodBreakdown,
-  CoursePloCloCell,
-  CourseScheduleSession,
   DigitalMaterial,
   GrounderExtract,
   LessonAssessments,
+  LessonAuditReport,
+  LessonRefineScope,
+  LessonScopedEditResult,
   LessonSection,
   PacingSegment,
   PendingPipelineGate,
@@ -16,10 +15,21 @@ import type {
   PloMatrixData,
   RubricReport,
   SlideItem,
-  TemplateSectionGuidance,
+  SyllabusLessonItem,
+  TemplateAlignedBlock,
   VideoSceneItem,
   VutechTemplateData,
 } from "../types/vutech";
+import { isInternalTemplateMarker, stripTemplateMarkers } from "../utils/fileReader";
+import {
+  computeMaterialDiffs,
+  enforceTemplateLockOnBlocks,
+  estimateTotalLessonMinutes,
+  getLessonVersionLabel,
+  incrementVersionLabel,
+  syncTemplateBlocksFromSections,
+  verifyTemplateStructureFidelity,
+} from "../utils/lessonVersioning";
 
 export const PERSONAL_API_KEY_STORAGE = "vutech_personal_api_key";
 export const ACTIVE_MODEL_STORAGE = "vutech_active_model";
@@ -27,7 +37,7 @@ export const AVAILABLE_MODELS_STORAGE = "vutech_available_models";
 
 export class MissingPersonalApiKeyError extends Error {
   constructor(
-    message = "Thầy/Cô vui lòng kết nối API Key Gemini cá nhân trước khi sử dụng tính năng AI."
+    message = "Thầy/Cô vui lòng đăng nhập tài khoản Google hoặc kết nối API Key Gemini cá nhân trước khi sử dụng tính năng AI."
   ) {
     super(message);
     this.name = "MissingPersonalApiKeyError";
@@ -134,26 +144,24 @@ function saveVerifiedSession(
   }
 }
 
-const CLIENT_PRIORITY_MODELS = [
+const DIRECT_PRIORITY_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
   "gemini-3.5-flash-lite",
   "gemini-3.6-flash",
   "gemini-3.8-flash",
   "gemini-3-flash-preview",
-  "gemini-2.5-flash-lite",
+  "gemini-2.5-pro",
 ];
 
-const CLIENT_FALLBACK_MODELS = [
+const DIRECT_FALLBACK_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
   "gemini-3.5-flash-lite",
   "gemini-3.6-flash",
-  "gemini-2.5-flash-lite",
 ];
 
-const CLIENT_TTS_MODELS = [
-  "gemini-3.8-flash-lite-tts",
-  "gemini-3.8-flash-tts",
-];
-
-const CLIENT_EXCLUDED_KEYWORDS = [
+const EXCLUDED_MODEL_KEYWORDS = [
   "nano-banana",
   "neon",
   "image",
@@ -170,19 +178,15 @@ const CLIENT_EXCLUDED_KEYWORDS = [
   "omni",
 ];
 
-const CLIENT_RETIRED_PREFIXES = ["gemini-1.", "gemini-2.0"];
+const RETIRED_MODEL_PREFIXES = ["gemini-1.", "gemini-2.0"];
 
-function isLikelyNetworkOrCorsError(err: unknown): boolean {
-  return err instanceof TypeError;
-}
-
-async function fetchDirectWithTimeout(
+async function fetchWithTimeout(
   url: string,
   options: RequestInit,
   timeoutMs: number
 ): Promise<Response> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (err) {
@@ -193,40 +197,53 @@ async function fetchDirectWithTimeout(
     }
     throw err;
   } finally {
-    window.clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 
-async function callDirectGoogleGenerateContent({
+function isFailoverEligibleError(message: string): boolean {
+  return /503|429|404|overloaded|unavailable|high demand|resource_exhausted|quota|not found|does not exist/i.test(
+    message
+  );
+}
+
+async function callGoogleDirectGenerateContent({
   userKey,
   model,
   text,
   responseMimeType,
   maxOutputTokens = 8192,
-  timeoutMs = 90_000,
+  timeoutMs = 95_000,
 }: {
   userKey: string;
   model: string;
   text: string;
-  responseMimeType?: string;
+  responseMimeType?: "application/json" | "text/plain";
   maxOutputTokens?: number;
   timeoutMs?: number;
 }): Promise<string> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
-  )}:generateContent?key=${encodeURIComponent(userKey)}`;
+  )}:generateContent`;
 
-  const requestWithConfig = async (mimeType?: string): Promise<string> => {
-    const generationConfig: Record<string, unknown> = { maxOutputTokens };
+  const requestWithMime = async (
+    mimeType?: "application/json" | "text/plain"
+  ): Promise<string> => {
+    const generationConfig: Record<string, unknown> = {
+      maxOutputTokens,
+    };
     if (mimeType) {
       generationConfig.responseMimeType = mimeType;
     }
 
-    const response = await fetchDirectWithTimeout(
+    const response = await fetchWithTimeout(
       endpoint,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": userKey,
+        },
         body: JSON.stringify({
           contents: [{ parts: [{ text }] }],
           generationConfig,
@@ -236,10 +253,10 @@ async function callDirectGoogleGenerateContent({
     );
 
     const data = (await response.json().catch(() => ({}))) as {
-      error?: { message?: string };
       candidates?: Array<{
         content?: { parts?: Array<{ text?: string; thought?: boolean }> };
       }>;
+      error?: { message?: string };
     };
 
     if (!response.ok) {
@@ -249,7 +266,7 @@ async function callDirectGoogleGenerateContent({
         response.status === 400 &&
         /response_mime_type|responseMimeType|json/i.test(errMsg)
       ) {
-        return requestWithConfig(undefined);
+        return requestWithMime(undefined);
       }
       throw new Error(errMsg);
     }
@@ -272,62 +289,88 @@ async function callDirectGoogleGenerateContent({
     return outputText;
   };
 
-  return requestWithConfig(responseMimeType);
+  return requestWithMime(responseMimeType);
 }
 
-async function verifyDirectlyWithGoogle(userKey: string): Promise<DiscoveryResult> {
+async function verifyModelsDirectFromBrowser(
+  userKey: string
+): Promise<DiscoveryResult> {
   const discoveredCandidates: string[] = [];
   let listErrorMessage = "";
 
-  const listResponse = await fetchDirectWithTimeout(
-    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
-      userKey
-    )}`,
-    { method: "GET" },
-    15_000
-  );
+  try {
+    const listResponse = await fetchWithTimeout(
+      "https://generativelanguage.googleapis.com/v1beta/models",
+      {
+        method: "GET",
+        headers: { "x-goog-api-key": userKey },
+      },
+      15_000
+    );
 
-  if (listResponse.ok) {
-    const listData = (await listResponse.json()) as {
-      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
-    };
-    const rawModels = Array.isArray(listData.models) ? listData.models : [];
-    const filteredIds = rawModels
-      .filter((m) => {
-        const methods = m.supportedGenerationMethods || [];
-        if (!methods.includes("generateContent")) return false;
-        const fullName = (m.name || "").trim();
-        if (!fullName.startsWith("models/gemini-")) return false;
-        const cleanId = fullName.replace(/^models\//, "");
-        const lower = cleanId.toLowerCase();
-        if (CLIENT_RETIRED_PREFIXES.some((p) => lower.startsWith(p))) return false;
-        if (!lower.includes("flash") && !lower.includes("pro")) return false;
-        if (CLIENT_EXCLUDED_KEYWORDS.some((kw) => lower.includes(kw))) return false;
-        return true;
-      })
-      .map((m) => (m.name || "").replace(/^models\//, ""));
+    if (listResponse.ok) {
+      const listData = (await listResponse.json()) as {
+        models?: Array<{
+          name?: string;
+          supportedGenerationMethods?: string[];
+        }>;
+      };
+      const rawModels = Array.isArray(listData.models) ? listData.models : [];
+      const filteredIds = rawModels
+        .filter((m) => {
+          const methods = m.supportedGenerationMethods || [];
+          if (!methods.includes("generateContent")) return false;
+          const fullName = (m.name || "").trim();
+          if (!fullName.startsWith("models/gemini-")) return false;
+          const cleanId = fullName.replace(/^models\//, "");
+          const lower = cleanId.toLowerCase();
+          if (RETIRED_MODEL_PREFIXES.some((p) => lower.startsWith(p))) {
+            return false;
+          }
+          if (!lower.includes("flash") && !lower.includes("pro")) return false;
+          if (EXCLUDED_MODEL_KEYWORDS.some((kw) => lower.includes(kw))) {
+            return false;
+          }
+          return true;
+        })
+        .map((m) => (m.name || "").replace(/^models\//, ""));
 
-    const uniqueIds = Array.from(new Set(filteredIds));
-    for (const preferred of CLIENT_PRIORITY_MODELS) {
-      if (uniqueIds.includes(preferred)) discoveredCandidates.push(preferred);
+      const uniqueIds = Array.from(new Set(filteredIds));
+      for (const preferred of DIRECT_PRIORITY_MODELS) {
+        if (uniqueIds.includes(preferred)) discoveredCandidates.push(preferred);
+      }
+      for (const id of uniqueIds) {
+        if (!discoveredCandidates.includes(id)) discoveredCandidates.push(id);
+      }
+    } else {
+      listErrorMessage = `HTTP ${listResponse.status}`;
+      try {
+        const errJson = (await listResponse.json()) as {
+          error?: { message?: string };
+        };
+        if (errJson?.error?.message) {
+          listErrorMessage = errJson.error.message;
+        }
+      } catch {
+        // ignore
+      }
     }
-    for (const id of uniqueIds) {
-      if (!discoveredCandidates.includes(id)) discoveredCandidates.push(id);
+  } catch (err) {
+    if (err instanceof TypeError) {
+      throw err; // Cho phép rơi sang proxy dự phòng khi mạng nội bộ/CORS chặn gọi trực tiếp
     }
-  } else {
-    const errJson = (await listResponse.json().catch(() => ({}))) as {
-      error?: { message?: string };
-    };
-    listErrorMessage = errJson?.error?.message || `HTTP ${listResponse.status}`;
+    listErrorMessage = err instanceof Error ? err.message : String(err);
   }
 
   const candidatesToTest =
-    discoveredCandidates.length > 0 ? discoveredCandidates : CLIENT_FALLBACK_MODELS;
+    discoveredCandidates.length > 0
+      ? discoveredCandidates
+      : DIRECT_FALLBACK_MODELS;
 
   let lastGoogleError = "";
   for (const candidate of candidatesToTest.slice(0, 5)) {
     try {
-      await callDirectGoogleGenerateContent({
+      await callGoogleDirectGenerateContent({
         userKey,
         model: candidate,
         text: "Hi",
@@ -339,16 +382,15 @@ async function verifyDirectlyWithGoogle(userKey: string): Promise<DiscoveryResul
         availableModels: candidatesToTest,
       };
     } catch (err) {
-      if (isLikelyNetworkOrCorsError(err)) {
-        throw err;
-      }
+      if (err instanceof TypeError) throw err;
       lastGoogleError = err instanceof Error ? err.message : String(err);
     }
   }
 
-  const reason = lastGoogleError || listErrorMessage || "Không xác định";
   throw new Error(
-    `Không có mô hình nào phản hồi thành công (200 OK). Lỗi từ Google: ${reason}`
+    `Không có mô hình nào phản hồi thành công (200 OK). Lỗi từ Google: ${
+      lastGoogleError || listErrorMessage || "Không xác định"
+    }`
   );
 }
 
@@ -362,22 +404,18 @@ export async function verifyAndDiscoverModels(
     );
   }
 
-  // Ưu tiên gọi trực tiếp trình duyệt -> Google API (0 lượt gọi Serverless Vercel)
+  // Ưu tiên gọi trực tiếp trình duyệt -> Google Gemini API để tiết kiệm quota Vercel Hobby Free
   try {
-    const directResult = await verifyDirectlyWithGoogle(userKey);
-    saveVerifiedSession(
-      userKey,
-      directResult.activeModel,
-      directResult.availableModels
-    );
-    return directResult;
-  } catch (err) {
-    if (!isLikelyNetworkOrCorsError(err)) {
-      throw err;
+    const direct = await verifyModelsDirectFromBrowser(userKey);
+    saveVerifiedSession(userKey, direct.activeModel, direct.availableModels);
+    return direct;
+  } catch (directErr) {
+    if (!(directErr instanceof TypeError)) {
+      throw directErr;
     }
   }
 
-  // Fallback qua /api/* chỉ khi mạng nội bộ / CORS chặn gọi trực tiếp
+  // Chỉ dự phòng qua /api/gemini/verify-models khi mạng nội bộ hoặc CORS chặn gọi trực tiếp
   const response = await fetch("/api/gemini/verify-models", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -404,150 +442,12 @@ export async function verifyAndDiscoverModels(
   };
 }
 
-function extractDirectInteractionAudio(result: unknown): {
-  data: string;
-  mimeType: string;
-} | null {
-  const obj = result as {
-    steps?: Array<{
-      type?: string;
-      content?: Array<{
-        type?: string;
-        data?: string;
-        mime_type?: string;
-        mimeType?: string;
-      }>;
-    }>;
-    outputs?: Array<{
-      type?: string;
-      data?: string;
-      mime_type?: string;
-      mimeType?: string;
-    }>;
-  };
+let onModelAutoSwitchedCallback: ((newModel: string) => void) | null = null;
 
-  const steps = Array.isArray(obj?.steps) ? obj.steps : [];
-  for (let i = steps.length - 1; i >= 0; i--) {
-    const step = steps[i];
-    if (step?.type && step.type !== "model_output") continue;
-    const contents = Array.isArray(step?.content) ? step.content : [];
-    for (let j = contents.length - 1; j >= 0; j--) {
-      const part = contents[j];
-      if (part?.type === "audio" && typeof part?.data === "string" && part.data) {
-        return {
-          data: part.data,
-          mimeType: part.mime_type || part.mimeType || "audio/wav",
-        };
-      }
-    }
-  }
-
-  const outputs = Array.isArray(obj?.outputs) ? obj.outputs : [];
-  for (let i = outputs.length - 1; i >= 0; i--) {
-    const item = outputs[i];
-    if (item?.type === "audio" && typeof item?.data === "string" && item.data) {
-      return {
-        data: item.data,
-        mimeType: item.mime_type || item.mimeType || "audio/wav",
-      };
-    }
-  }
-  return null;
-}
-
-export async function synthesizeGeminiTtsDirectOrFallback(
-  userKey: string,
-  text: string
-): Promise<{ audioDataUrl: string; mimeType: string } | null> {
-  const cleanKey = userKey.trim();
-  const cleanText = text.trim();
-  if (cleanKey.length < 20 || !cleanText) return null;
-
-  let hitNetworkError = false;
-  for (const ttsModel of CLIENT_TTS_MODELS) {
-    try {
-      const res = await fetchDirectWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(
-          cleanKey
-        )}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: ttsModel,
-            input: [
-              {
-                type: "user_input",
-                content: [
-                  {
-                    type: "text",
-                    text: cleanText.slice(0, 2500),
-                    annotations: [
-                      {
-                        type: "speech_metadata",
-                        style:
-                          "clear, natural, academic Vietnamese university lecture narration",
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-            response_format: { type: "audio" },
-            generation_config: {
-              speech_config: [{ voice: "Kore" }],
-            },
-          }),
-        },
-        60_000
-      );
-
-      if (!res.ok) continue;
-      const result = await res.json().catch(() => null);
-      const audio = extractDirectInteractionAudio(result);
-      if (audio?.data) {
-        const mime = audio.mimeType || "audio/wav";
-        return {
-          audioDataUrl: `data:${mime};base64,${audio.data}`,
-          mimeType: mime,
-        };
-      }
-    } catch (err) {
-      if (isLikelyNetworkOrCorsError(err)) {
-        hitNetworkError = true;
-        break;
-      }
-    }
-  }
-
-  if (!hitNetworkError) return null;
-
-  // Fallback qua /api/personal-gemini/tts nếu trình duyệt bị CORS/mạng chặn
-  try {
-    const res = await fetch("/api/personal-gemini/tts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        apiKey: cleanKey,
-        text: cleanText.slice(0, 900),
-      }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        audioDataUrl?: string;
-        mimeType?: string;
-      };
-      if (data.audioDataUrl) {
-        return {
-          audioDataUrl: data.audioDataUrl,
-          mimeType: data.mimeType || "audio/wav",
-        };
-      }
-    }
-  } catch {
-    // Fallback handled by caller
-  }
-  return null;
+export function setOnModelAutoSwitched(
+  cb: ((newModel: string) => void) | null
+): void {
+  onModelAutoSwitchedCallback = cb;
 }
 
 async function runGeminiPrompt({
@@ -565,33 +465,55 @@ async function runGeminiPrompt({
   const fullText = systemInstruction
     ? `${systemInstruction}\n\n${prompt}`
     : prompt;
+  const storedModels = getStoredAvailableModels();
+  const candidateModels = Array.from(
+    new Set([activeModel, ...storedModels, ...DIRECT_FALLBACK_MODELS])
+  ).slice(0, 4);
 
-  // Ưu tiên gọi trực tiếp trình duyệt -> Google API (0 tốn quota Vercel Serverless)
-  try {
-    return await callDirectGoogleGenerateContent({
-      userKey,
-      model: activeModel,
-      text: fullText,
-      responseMimeType,
-      maxOutputTokens,
-    });
-  } catch (err) {
-    if (!isLikelyNetworkOrCorsError(err)) {
-      throw new Error(
-        `Lỗi gọi Gemini (${activeModel}): ${
-          err instanceof Error ? err.message : String(err)
-        }`
-      );
+  // 1. Gọi trực tiếp từ trình duyệt tới Google Gemini REST API (không bị giới hạn timeout 10s Vercel Hobby Free)
+  let networkBlocked = false;
+  let lastDirectError = "";
+
+  for (const candidate of candidateModels) {
+    try {
+      const output = await callGoogleDirectGenerateContent({
+        userKey,
+        model: candidate,
+        text: fullText,
+        responseMimeType,
+        maxOutputTokens,
+      });
+      if (candidate !== activeModel) {
+        setStoredActiveModel(candidate);
+        onModelAutoSwitchedCallback?.(candidate);
+      }
+      return output;
+    } catch (err) {
+      if (err instanceof TypeError) {
+        networkBlocked = true;
+        break;
+      }
+      lastDirectError = err instanceof Error ? err.message : String(err);
+      if (!isFailoverEligibleError(lastDirectError)) {
+        throw new Error(`Lỗi gọi Gemini (${candidate}): ${lastDirectError}`);
+      }
     }
   }
 
-  // Fallback dự phòng qua /api/gemini/generate nếu trình duyệt bị chặn gọi trực tiếp
+  if (!networkBlocked) {
+    throw new Error(
+      `Lỗi gọi Gemini (${activeModel}): ${lastDirectError || "Không xác định"}`
+    );
+  }
+
+  // 2. Dự phòng qua /api/gemini/generate khi mạng nội bộ/CORS chặn gọi trực tiếp
   const response = await fetch("/api/gemini/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       apiKey: userKey,
       model: activeModel,
+      fallbackModels: storedModels,
       text: fullText,
       responseMimeType,
       maxOutputTokens,
@@ -600,6 +522,7 @@ async function runGeminiPrompt({
 
   const data = (await response.json().catch(() => ({}))) as {
     text?: string;
+    usedModel?: string;
     error?: string;
   };
 
@@ -607,6 +530,11 @@ async function runGeminiPrompt({
     throw new Error(
       data.error || `Lỗi gọi Gemini (${activeModel}): HTTP ${response.status}`
     );
+  }
+
+  if (data.usedModel && data.usedModel !== activeModel) {
+    setStoredActiveModel(data.usedModel);
+    onModelAutoSwitchedCallback?.(data.usedModel);
   }
 
   return data.text;
@@ -767,15 +695,17 @@ function parseJsonSafe<T>(rawText: string): T {
 async function runGeminiJsonPrompt<T>({
   prompt,
   systemInstruction,
+  maxOutputTokens = 8192,
 }: {
   prompt: string;
   systemInstruction: string;
+  maxOutputTokens?: number;
 }): Promise<T> {
   const raw = await runGeminiPrompt({
     systemInstruction,
     prompt,
     responseMimeType: "application/json",
-    maxOutputTokens: 8192,
+    maxOutputTokens,
   });
 
   try {
@@ -785,108 +715,14 @@ async function runGeminiJsonPrompt<T>({
       systemInstruction,
       prompt: `${prompt}\n\nLƯU Ý BẮT BUỘC: Chỉ trả về DUY NHẤT một khối JSON hợp lệ chuẩn RFC-8259. Mọi dấu ngoặc kép (") hoặc xuống dòng bên trong chuỗi giá trị đều phải thoát ký tự (\\" và \\n), không dùng markdown \`\`\`.`,
       responseMimeType: "application/json",
-      maxOutputTokens: 8192,
+      maxOutputTokens,
     });
     return parseJsonSafe<T>(retryRaw);
   }
 }
 
-export async function runPersonalGeminiRaw({
-  prompt,
-  systemInstruction,
-  responseMimeType,
-  maxOutputTokens = 8192,
-}: {
-  prompt: string;
-  systemInstruction: string;
-  responseMimeType?: "application/json" | "text/plain";
-  maxOutputTokens?: number;
-}): Promise<string> {
-  return runGeminiPrompt({
-    prompt,
-    systemInstruction,
-    responseMimeType,
-    maxOutputTokens,
-  });
-}
-
-export function parseGeminiJsonSafe<T>(rawText: string): T {
-  return parseJsonSafe<T>(rawText);
-}
-
-export async function runPersonalGeminiJson<T>({
-  prompt,
-  systemInstruction,
-}: {
-  prompt: string;
-  systemInstruction: string;
-}): Promise<T> {
-  return runGeminiJsonPrompt<T>({ prompt, systemInstruction });
-}
-
 const VUTECH_SYSTEM_PROMPT =
   "Bạn là Hệ thống Trợ lý Sư phạm AI của Trường Đại học Công nghệ Kỹ thuật Vinh (VUTECH - vutech.edu.vn). Giao tiếp 100% bằng Tiếng Việt chuẩn mực học thuật đại học, xưng hô 'Trợ lý VUTECH' và 'Thầy/Cô'. Không sử dụng thuật ngữ lập trình phức tạp.";
-
-export function formatClassicTemplateGuidanceForAi(
-  templateData?: VutechTemplateData | null,
-  customKind?: string
-): string {
-  const targetKind = customKind || "lesson_plan";
-  const builtInDefault = createDefaultReferenceTemplates("vutech").find(
-    (t) => t.kind === targetKind
-  );
-  const override = customKind
-    ? templateData?.customTemplates?.[customKind]
-    : undefined;
-  const content = (
-    override?.content ||
-    (!customKind || customKind === "lesson_plan" ? templateData?.content : "") ||
-    builtInDefault?.content ||
-    ""
-  ).trim();
-  const aiInstructions = (
-    override?.aiInstructions?.trim() ||
-    (!customKind || customKind === "lesson_plan"
-      ? templateData?.aiInstructions?.trim()
-      : "") ||
-    builtInDefault?.aiInstructions ||
-    ""
-  ).trim();
-  const sectionRules: TemplateSectionGuidance[] =
-    (override?.sectionRules?.length ? override.sectionRules : undefined) ??
-    (!customKind || customKind === "lesson_plan"
-      ? templateData?.sectionRules?.length
-        ? templateData.sectionRules
-        : undefined
-      : undefined) ??
-    builtInDefault?.sectionRules ??
-    [];
-
-  if (!content && !aiInstructions && sectionRules.length === 0) return "";
-
-  const lines: string[] = [
-    `=== BIỂU MẪU & MÔ TẢ CHI TIẾT BẮT BUỘC ĐỂ AI LÀM THEO${
-      customKind ? ` (${customKind.toUpperCase()})` : ""
-    } ===`,
-  ];
-  if (aiInstructions) {
-    lines.push(`- QUY TẮC TỔNG QUÁT TỪ GIẢNG VIÊN:\n${aiInstructions}`);
-  }
-  if (sectionRules.length > 0) {
-    lines.push("- ĐẶC TẢ CHI TIẾT TỪNG MỤC TRONG FORM:");
-    sectionRules.forEach((rule, idx) => {
-      lines.push(
-        `  ${idx + 1}. ${rule.title}: ${rule.requirement}${
-          rule.example ? ` (Ví dụ tham khảo: ${rule.example})` : ""
-        }`
-      );
-    });
-  }
-  if (content) {
-    lines.push(`- KHUÔN MẪU CẤU TRÚC THAM CHIẾU:\n${content.slice(0, 3200)}`);
-  }
-  return lines.join("\n");
-}
 
 export async function parsePloItemsWithAI(rawText: string): Promise<PloItem[]> {
   const parsed = await runGeminiJsonPrompt<PloItem[]>({
@@ -930,166 +766,85 @@ export async function extractCourseSyllabusWithAI({
 }): Promise<{
   clos: CourseClo[];
   chapters: string[];
-  periodBreakdown?: CoursePeriodBreakdown;
+  syllabusLessons: SyllabusLessonItem[];
 }> {
   const parsed = await runGeminiJsonPrompt<{
     clos?: CourseClo[];
     chapters?: string[];
-    periodBreakdown?: Partial<CoursePeriodBreakdown>;
+    syllabusLessons?: Array<{
+      title?: string;
+      isSectionHeader?: boolean;
+      parentHeaderTitle?: string;
+      totalHours?: number | string | null;
+    }>;
   }>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Hãy phân tích Đề cương chi tiết học phần (Mẫu 4) "${courseCode} - ${courseName}" và trích xuất:
-1. Danh sách Chuẩn đầu ra học phần (CLO) kèm mức độ nhận thức Bloom (giữ nguyên văn mô tả CLO).
-2. Danh mục các Chương / Bài học chính trong đề cương.
-3. Phân bổ số tiết (Lý thuyết, Thực hành, Thảo luận, Tự học) nếu có ghi trong đề cương (không có thì để 0).
+    maxOutputTokens: 16384,
+    prompt: `Hãy phân tích Đề cương chi tiết học phần "${courseCode} - ${courseName}" và trích xuất CHÍNH XÁC:
+1. Danh sách Chuẩn đầu ra học phần (CLO) kèm mức độ nhận thức Bloom.
+2. Cấu trúc Chương / Mục lớn và TOÀN BỘ từng Bài học cụ thể theo ĐÚNG thứ tự trong đề cương (căn cứ vào bảng phân bố thời gian / cột "Tổng số" giờ của từng bài!).
+
+QUY TẮC BẮT BUỘC ĐỂ KHÔNG TÍNH TRÙNG GIỜ:
+- Mục lớn / Chương (VD: "Chương 1: ...", "Phần I: ...", "Mục A: ...", dòng tiêu đề nhóm có giờ bằng tổng các bài con bên dưới) => đánh dấu "isSectionHeader": true.
+- Từng bài học cụ thể bên trong (VD: "Bài 1: ...", "1.1. ...", "Bài thực hành 2: ...") => đánh dấu "isSectionHeader": false, ghi "parentHeaderTitle" là tên chương/mục lớn chứa nó (nếu có), và ghi "totalHours" là con số CHÍNH XÁC lấy từ cột "Tổng số" (hoặc cột số giờ / số tiết tổng cộng của riêng bài đó).
+- Nếu đề cương chỉ có các bài độc lập (không có chương cha bao ngoài) thì mỗi bài đều là "isSectionHeader": false.
+- PHẢI liệt kê ĐẦY ĐỦ tất cả các bài trong đề cương, không bỏ sót và không gộp bài!
 
 Trả về duy nhất JSON hợp lệ (không bọc markdown):
 {
   "clos": [{"code": "CLO1", "description": "...", "bloomLevel": "Vận dụng"}],
-  "chapters": ["Chương 1: ...", "Bài 2: ..."],
-  "periodBreakdown": {"theory": 30, "practice": 15, "discussion": 0, "selfStudy": 90}
+  "syllabusLessons": [
+    {"title": "Chương 1: Tổng quan...", "isSectionHeader": true, "parentHeaderTitle": "", "totalHours": null},
+    {"title": "Bài 1: ...", "isSectionHeader": false, "parentHeaderTitle": "Chương 1: Tổng quan...", "totalHours": 4},
+    {"title": "Bài 2: ...", "isSectionHeader": false, "parentHeaderTitle": "Chương 1: Tổng quan...", "totalHours": 4}
+  ]
 }
 
-NỘI DUNG ĐỀ CƯƠNG (MẪU 4):
-${syllabusText.slice(0, 22000)}`,
+NỘI DUNG ĐỀ CƯƠNG:
+${syllabusText.slice(0, 26000)}`,
   });
 
-  const pb = parsed.periodBreakdown;
-  const periodBreakdown: CoursePeriodBreakdown | undefined = pb
-    ? {
-        theory: Math.max(0, Number(pb.theory) || 0),
-        practice: Math.max(0, Number(pb.practice) || 0),
-        discussion: Math.max(0, Number(pb.discussion) || 0),
-        selfStudy: Math.max(0, Number(pb.selfStudy) || 0),
-      }
-    : undefined;
+  const rawLessons = Array.isArray(parsed.syllabusLessons)
+    ? parsed.syllabusLessons
+    : [];
+
+  let syllabusLessons: SyllabusLessonItem[] = rawLessons
+    .filter((item) => item && typeof item.title === "string" && item.title.trim())
+    .map((item, idx) => {
+      const parsedHours =
+        item.totalHours !== null && item.totalHours !== undefined && item.totalHours !== ""
+          ? Number(String(item.totalHours).replace(/[^\d.]/g, ""))
+          : NaN;
+      return {
+        id: `sl_${Date.now()}_${idx}`,
+        title: item.title!.trim(),
+        isSectionHeader: Boolean(item.isSectionHeader),
+        parentHeaderTitle: item.parentHeaderTitle?.trim() || undefined,
+        totalHours: Number.isFinite(parsedHours) && parsedHours > 0 ? parsedHours : undefined,
+      };
+    });
+
+  // Fallback if AI only returned chapters
+  const rawChapters = Array.isArray(parsed.chapters)
+    ? parsed.chapters.filter((c) => typeof c === "string" && c.trim())
+    : [];
+  if (syllabusLessons.length === 0 && rawChapters.length > 0) {
+    syllabusLessons = rawChapters.map((title, idx) => ({
+      id: `sl_${Date.now()}_${idx}`,
+      title: title.trim(),
+      isSectionHeader: false,
+    }));
+  }
+
+  const lessonTitlesOnly = syllabusLessons
+    .filter((item) => !item.isSectionHeader)
+    .map((item) => item.title);
 
   return {
     clos: Array.isArray(parsed.clos) ? parsed.clos : [],
-    chapters: Array.isArray(parsed.chapters) ? parsed.chapters : [],
-    periodBreakdown,
+    chapters: lessonTitlesOnly.length > 0 ? lessonTitlesOnly : rawChapters,
+    syllabusLessons,
   };
-}
-
-export async function suggestCoursePloCloMatrixWithAI({
-  ploItems,
-  course,
-  mappingScale = "IRM",
-}: {
-  ploItems: PloItem[];
-  course: CourseItem;
-  mappingScale?: "IRM" | "0-3";
-}): Promise<CoursePloCloCell[]> {
-  const allowed = mappingScale === "IRM" ? ["I", "R", "M"] : ["1", "2", "3"];
-  const validClos = new Set(course.clos.map((c) => c.code.toUpperCase()));
-  const validPlos = new Set(ploItems.map((p) => p.code.toUpperCase()));
-
-  const parsed = await runGeminiJsonPrompt<{
-    cells?: Array<{
-      cloCode?: string;
-      ploCode?: string;
-      level?: string;
-      note?: string;
-      evidence?: string;
-    }>;
-  }>({
-    systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Hãy đề xuất Ma trận liên kết PLO – CLO cho học phần "${course.code} - ${course.name}" theo thang mức "${mappingScale}" (chỉ dùng: ${allowed.join(", ")}).
-- Danh sách PLO (Mẫu 3): ${JSON.stringify(ploItems)}
-- Danh sách CLO (Mẫu 4): ${JSON.stringify(course.clos)}
-
-Trả về JSON thuần:
-{
-  "cells": [
-    {"cloCode": "CLO1", "ploCode": "PLO1", "level": "${allowed[0]}", "note": "Lý do đóng góp", "evidence": "Minh chứng dự kiến"}
-  ]
-}`,
-  });
-
-  return (Array.isArray(parsed.cells) ? parsed.cells : [])
-    .map((c) => ({
-      cloCode: String(c.cloCode || "").trim().toUpperCase(),
-      ploCode: String(c.ploCode || "").trim().toUpperCase(),
-      level: String(c.level || "").trim().toUpperCase(),
-      note: String(c.note || "").trim(),
-      evidence: String(c.evidence || "").trim(),
-      origin: "ai_suggested" as const,
-      approved: false,
-    }))
-    .filter(
-      (c) =>
-        validClos.has(c.cloCode) &&
-        validPlos.has(c.ploCode) &&
-        allowed.includes(c.level)
-    );
-}
-
-export async function suggestCourseScheduleWithAI({
-  course,
-  totalWeeks = 10,
-  minutesPerPeriod = 50,
-  templateData,
-}: {
-  course: CourseItem;
-  totalWeeks?: number;
-  minutesPerPeriod?: number;
-  templateData?: VutechTemplateData | null;
-}): Promise<CourseScheduleSession[]> {
-  const pb = course.periodBreakdown || {
-    theory: course.credits * 10,
-    practice: course.credits * 5,
-    discussion: 0,
-    selfStudy: 0,
-  };
-  const validCloCodes = new Set(course.clos.map((c) => c.code.toUpperCase()));
-  const guidance = formatClassicTemplateGuidanceForAi(templateData, "schedule");
-
-  const parsed = await runGeminiJsonPrompt<{
-    sessions?: Array<Record<string, unknown>>;
-  }>({
-    systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Hãy lập Lịch trình giảng dạy cho học phần "${course.code} - ${course.name}" (${course.credits} TC).
-RÀNG BUỘC BẮT BUỘC:
-- Tổng tiết của tất cả các buổi PHẢI KHỚP phân bổ Mẫu 4: Lý thuyết=${pb.theory}, Thực hành=${pb.practice}, Thảo luận=${pb.discussion} (${minutesPerPeriod} phút/tiết, tối đa ${totalWeeks} tuần).
-- Các chương/bài từ Mẫu 4: ${JSON.stringify(course.chapters)}
-- Danh sách CLO: ${JSON.stringify(course.clos)}
-${guidance}
-
-Trả về JSON thuần:
-{
-  "sessions": [
-    {
-      "week": 1,
-      "order": 1,
-      "title": "Buổi 1: ...",
-      "chapterRef": "Chương 1",
-      "theory": 3,
-      "practice": 0,
-      "discussion": 0,
-      "cloCodes": ["CLO1"],
-      "teachingMethods": "Thuyết giảng + thảo luận",
-      "assessmentNotes": "Câu hỏi ngắn đầu/cuối buổi"
-    }
-  ]
-}`,
-  });
-
-  const now = Date.now();
-  return (Array.isArray(parsed.sessions) ? parsed.sessions : []).map((s, idx) => ({
-    id: `sch_${now}_${idx + 1}`,
-    week: Math.max(1, Number(s.week) || idx + 1),
-    order: Math.max(1, Number(s.order) || idx + 1),
-    title: String(s.title || `Buổi ${idx + 1}`).trim(),
-    chapterRef: String(s.chapterRef || "").trim(),
-    theory: Math.max(0, Number(s.theory) || 0),
-    practice: Math.max(0, Number(s.practice) || 0),
-    discussion: Math.max(0, Number(s.discussion) || 0),
-    cloCodes: (Array.isArray(s.cloCodes) ? s.cloCodes : [])
-      .map((c) => String(c).trim().toUpperCase())
-      .filter((c) => validCloCodes.size === 0 || validCloCodes.has(c)),
-    teachingMethods: String(s.teachingMethods || "Thuyết giảng tương tác").trim(),
-    assessmentNotes: String(s.assessmentNotes || "").trim(),
-  }));
 }
 
 export async function runAgent1Orchestrator({
@@ -1098,28 +853,32 @@ export async function runAgent1Orchestrator({
   course,
   lessonTitle,
   sourceText,
-  sessionRef,
+  supplementaryCount = 0,
+  hasLecturerIdeas = false,
 }: {
   ploData: PloMatrixData;
   templateData: VutechTemplateData;
   course: CourseItem;
   lessonTitle: string;
   sourceText: string;
-  sessionRef?: PendingPipelineGate["sessionRef"];
+  supplementaryCount?: number;
+  hasLecturerIdeas?: boolean;
 }): Promise<string> {
-  const matrixCount = course.ploCloMatrix?.length || 0;
-  const rulesCount = templateData.sectionRules?.length || 0;
+  const activeTemplateName =
+    templateData.fileName?.trim() ||
+    (templateData.source === "ai"
+      ? "Mẫu thiết kế AI VUTECH"
+      : "Mẫu bài giảng VUTECH hiện hành");
+  const headingCount = (templateData.detectedHeadings || []).length;
   return runGeminiPrompt({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Vai trò: Agent 1 - Orchestrator (Kiểm tra và đồng bộ dữ liệu theo kiến trúc OBE VUTECH trước khi soạn bài giảng).
+    prompt: `Vai trò: Agent 1 - Sync & Parser Agent (Xác thực, đồng bộ động và khóa cấu trúc khung mới nhất từ file mẫu "${activeTemplateName}" trước khi soạn bài giảng VUTECH).
 Hãy kiểm tra nhanh sự đầy đủ và tính nhất quán giữa:
-- Mẫu 3 (CTĐT/PLO): ${ploData.ploItems.length} PLO đã nạp (thang ${ploData.mappingScale || "IRM"}).
-- Mẫu 4 (Đề cương học phần): ${course.code} - ${course.name} (${course.credits} TC, ${course.faculty}), ${course.clos.length} CLO.
-- Ma trận PLO–CLO học phần: ${matrixCount > 0 ? `đã lập ${matrixCount} ô liên kết` : "chưa lập riêng (Agent 2 sẽ đề xuất)"}.
-- Mẫu bài giảng & Quy tắc AI: ${templateData.source === "ai" ? "AI thiết kế" : "Mẫu chuẩn hóa"}${templateData.aiInstructions?.trim() ? `, có mô tả quy tắc chi tiết cho AI (${rulesCount} đặc tả mục)` : ""}.
-- Buổi học / Bài giảng: "${lessonTitle}"${sessionRef ? ` (Tuần ${sessionRef.week} · Buổi ${sessionRef.order} · ${sessionRef.durationMinutes} phút)` : ""}, độ dài giáo trình nguồn ${sourceText.length} ký tự.
+- Tầng 1 (Chương trình/Ngành): ${ploData.ploItems.length} PLO đã nạp; File mẫu hiện hành: "${activeTemplateName}" (${templateData.source === "ai" ? "AI thiết kế" : "Mẫu tải lên"}, ${headingCount} đề mục nhận diện).
+- Tầng 2 (Học phần): ${course.code} - ${course.name} (${course.credits} TC, ${course.faculty}), ${course.clos.length} CLO.
+- Tầng 3 (Bài giảng): "${lessonTitle}", Tài liệu chính (${course.mainTextbookFileName || "đã nạp"}), ${supplementaryCount} tài liệu bổ sung, ${hasLecturerIdeas ? "có kèm ý tưởng/kịch bản giảng dạy của giảng viên" : "chưa có ghi chú kịch bản riêng"}, tổng dữ liệu nguồn ${sourceText.length} ký tự.
 
-Viết 2-3 câu tóm tắt kiểm định sẵn sàng bằng Tiếng Việt (xưng hô "Trợ lý VUTECH – Thầy/Cô").`,
+Viết 2-3 câu tóm tắt kiểm định sẵn sàng bằng Tiếng Việt (xưng hô "Trợ lý VUTECH – Thầy/Cô"), BẮT BUỘC nêu đúng tên file mẫu hiện hành "${activeTemplateName}".`,
   });
 }
 
@@ -1128,28 +887,25 @@ export async function runAgent2ObeMapper({
   course,
   lessonTitle,
   sourceText,
-  sessionRef,
-  targetCloCodes,
+  scheduleMeta,
 }: {
   ploData: PloMatrixData;
   course: CourseItem;
   lessonTitle: string;
   sourceText: string;
-  sessionRef?: PendingPipelineGate["sessionRef"];
-  targetCloCodes?: string[];
+  scheduleMeta?: {
+    sessionNumber: number;
+    date: string;
+    dayLabel: string;
+    periods: string;
+    periodCount: number;
+    expectedDurationMinutes: number;
+    room: string;
+    lecturer: string;
+  };
 }): Promise<{ mappings: PloCloMappingRow[]; pacing: PacingSegment[] }> {
-  const confirmedMatrix =
-    course.ploCloMatrix && course.ploCloMatrix.length > 0
-      ? `\nMa trận liên kết PLO–CLO ĐÃ LẬP của học phần (ƯU TIÊN TUÂN THỦ CHÍNH XÁC các mức ${ploData.mappingScale || "IRM"} này):\n${JSON.stringify(
-          course.ploCloMatrix
-        )}`
-      : "";
-  const sessionContext = sessionRef
-    ? `\nBuổi học từ Lịch giảng dạy: Tuần ${sessionRef.week} · Buổi ${sessionRef.order} · Tổng thời lượng bắt buộc = ${sessionRef.durationMinutes} phút${
-        targetCloCodes && targetCloCodes.length > 0
-          ? ` · CLO mục tiêu buổi này: ${targetCloCodes.join(", ")}`
-          : ""
-      }. Tổng thời lượng các nhịp pacing PHẢI cộng đúng ${sessionRef.durationMinutes} phút.`
+  const timeAlignmentRule = scheduleMeta
+    ? `\nRÀNG BUỘC THỜI LƯỢNG TỪ LỊCH TRÌNH (BẮT BUỘC): Buổi ${scheduleMeta.sessionNumber} (${scheduleMeta.dayLabel}, ${scheduleMeta.date}), ${scheduleMeta.periods} = ${scheduleMeta.periodCount} tiết (${scheduleMeta.expectedDurationMinutes} phút). Tổng thời lượng các nhịp trong "pacing" PHẢI xấp xỉ chính xác ${scheduleMeta.expectedDurationMinutes} phút.`
     : "";
 
   const parsed = await runGeminiJsonPrompt<{
@@ -1157,10 +913,10 @@ export async function runAgent2ObeMapper({
     pacing?: PacingSegment[];
   }>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Vai trò: Agent 2 - OBE Mapper (Ánh xạ PLO – CLO – Bloom & Chia nhịp nhận thức 15–20 phút trên lớp / 3–7 phút video vi mô).
-Dữ liệu PLO (Mẫu 3): ${JSON.stringify(ploData.ploItems)}
-Dữ liệu CLO học phần ${course.code} (Mẫu 4): ${JSON.stringify(course.clos)}${confirmedMatrix}${sessionContext}
-Tên bài giảng: ${lessonTitle}
+    prompt: `Vai trò: Agent 2 - OBE Mapper (Ánh xạ PLO – CLO – Bloom & Chia nhịp nhận thức khớp số tiết dạy).
+Dữ liệu PLO: ${JSON.stringify(ploData.ploItems)}
+Dữ liệu CLO học phần ${course.code}: ${JSON.stringify(course.clos)}
+Tên bài giảng: ${lessonTitle}${timeAlignmentRule}
 Trích đoạn nguồn: ${sourceText.slice(0, 7000)}
 
 Trả về JSON hợp lệ (không bọc markdown):
@@ -1169,14 +925,14 @@ Trả về JSON hợp lệ (không bọc markdown):
     {
       "cloCode": "CLO1",
       "cloDescription": "...",
-      "ploCodes": "PLO1 (I), PLO3 (R)",
+      "ploCodes": "PLO1, PLO3",
       "bloomLevel": "Hiểu / Vận dụng",
       "contributionNote": "Giải thích ngắn gọn mức đóng góp"
     }
   ],
   "pacing": [
     {
-      "phase": "Khởi động & Đặt vấn đề",
+      "phase": "Khởi động / Dẫn nhập",
       "durationMinutes": "15 phút",
       "topic": "...",
       "pedagogicalActivity": "...",
@@ -1184,7 +940,7 @@ Trả về JSON hợp lệ (không bọc markdown):
     }
   ]
 }
-Tạo tối thiểu 2–3 dòng mappings (ưu tiên bám sát Ma trận PLO–CLO và CLO của buổi học) và 3–5 nhịp pacing phân bổ hợp lý.`,
+Tạo tối thiểu 3 dòng mappings (hoặc theo CLO liên quan) và 4–6 nhịp pacing bao phủ đủ: Khởi động/Dẫn nhập, Nội dung chính (chia nhịp 15–20 phút), Hoạt động tương tác/Bài tập, Tổng kết & Dặn dò.`,
   });
 
   return {
@@ -1202,28 +958,156 @@ export async function runAgent3KnowledgeGrounder({
 }): Promise<GrounderExtract> {
   const parsed = await runGeminiJsonPrompt<Partial<GrounderExtract>>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Vai trò: Agent 3 - Knowledge Grounder (Trích xuất chính xác khái niệm, công thức, ví dụ thực tiễn từ giáo trình nguồn của giảng viên, tuyệt đối bám sát tài liệu nguồn).
+    prompt: `Vai trò: Agent 3 - Knowledge Grounder (Trích xuất chính xác khái niệm, công thức, ví dụ thực tiễn từ Chương trình đào tạo, Đề cương môn học và Giáo trình đã cung cấp).
 Tên bài giảng: ${lessonTitle}
+QUY TẮC GROUNDING & LÀM SẠCH VĂN BẢN:
+- Giữ chính xác định nghĩa/khái niệm/công thức từ tài liệu nguồn, không suy diễn sai lệch.
+- TUYỆT ĐỐI KHÔNG gắn các nhãn thẻ nguồn dư thừa như [Tài liệu chính], [Tài liệu tham khảo], [Nguồn: ...], [Ý tưởng GV] vào nội dung trả về. Viết văn bản học thuật sạch, liền mạch.
 Tài liệu nguồn:
 ${sourceText.slice(0, 20000)}
 
 Trả về JSON hợp lệ (không bọc markdown):
 {
-  "keyConcepts": [{"term": "...", "definition": "..."}],
+  "keyConcepts": [{"term": "...", "definition": "Định nghĩa sạch, chính xác, không gắn thẻ nguồn"}],
   "formulasOrRules": ["Công thức hoặc nguyên lý 1", "..."],
-  "practicalExamples": ["Ví dụ thực tiễn gắn với kỹ thuật/công nghệ 1", "..."],
+  "practicalExamples": ["Ví dụ thực tiễn 1", "..."],
   "sourceHighlights": "Tóm tắt mạch kiến thức cốt lõi trích từ tài liệu nguồn"
 }`,
   });
 
   return {
-    keyConcepts: Array.isArray(parsed.keyConcepts) ? parsed.keyConcepts : [],
-    formulasOrRules: Array.isArray(parsed.formulasOrRules) ? parsed.formulasOrRules : [],
-    practicalExamples: Array.isArray(parsed.practicalExamples)
-      ? parsed.practicalExamples
+    keyConcepts: Array.isArray(parsed.keyConcepts)
+      ? parsed.keyConcepts.map((kc) => ({
+          term: stripTemplateMarkers(kc.term || ""),
+          definition: stripTemplateMarkers(kc.definition || ""),
+        }))
       : [],
-    sourceHighlights: parsed.sourceHighlights || "",
+    formulasOrRules: Array.isArray(parsed.formulasOrRules)
+      ? parsed.formulasOrRules.map((f) => stripTemplateMarkers(String(f || "")))
+      : [],
+    practicalExamples: Array.isArray(parsed.practicalExamples)
+      ? parsed.practicalExamples.map((e) => stripTemplateMarkers(String(e || "")))
+      : [],
+    sourceHighlights: stripTemplateMarkers(parsed.sourceHighlights || ""),
   };
+}
+
+function formatSectionsAsParagraphs(sections: LessonSection[]): string[] {
+  const lines: string[] = [];
+  sections.forEach((sec, idx) => {
+    const title = `${idx + 1}. ${sec.heading}${
+      sec.durationMinutes ? ` (${sec.durationMinutes})` : ""
+    }`;
+    lines.push(title);
+    if (sec.content?.trim()) {
+      lines.push(sec.content.trim());
+    }
+    if (sec.examples?.trim()) {
+      lines.push(`Ví dụ minh họa:\n${sec.examples.trim()}`);
+    }
+    if (sec.keyTakeaways && sec.keyTakeaways.length > 0) {
+      lines.push(
+        `Kiến thức – Kỹ năng – Thái độ cần đạt (CLO):\n${sec.keyTakeaways
+          .map((k) => `• ${k}`)
+          .join("\n")}`
+      );
+    }
+    if (sec.slideContent?.trim()) {
+      lines.push(`Gợi ý hiển thị trên Slide:\n${sec.slideContent.trim()}`);
+    }
+    if (sec.speakerNotes?.trim()) {
+      lines.push(`Ghi chú giảng viên (Speaker Notes):\n${sec.speakerNotes.trim()}`);
+    }
+  });
+  return lines;
+}
+
+function ensureDetailedContentInBlocks(
+  blocks: TemplateAlignedBlock[],
+  sections: LessonSection[]
+): TemplateAlignedBlock[] {
+  if (sections.length === 0) return blocks;
+  const fullSectionChars = sections.reduce(
+    (sum, s) =>
+      sum + (s.heading?.length || 0) + (s.content?.length || 0) + (s.examples?.length || 0),
+    0
+  );
+  const firstHeadingLower = (sections[0]?.heading || "").toLowerCase().slice(0, 24);
+
+  let expandedAny = false;
+  const nextBlocks = blocks.map((b) => {
+    const cleanHeading = stripTemplateMarkers(b.heading || "");
+    const cleanParagraphs = (b.paragraphs || [])
+      .map((p) => stripTemplateMarkers(String(p || "")))
+      .filter(Boolean);
+    const cleanHeaders = b.tableHeaders
+      ? b.tableHeaders.map((h) => stripTemplateMarkers(String(h || "")))
+      : undefined;
+    const cleanRows = b.tableRows
+      ? b.tableRows.map((row) =>
+          Array.isArray(row)
+            ? row.map((cell) => stripTemplateMarkers(String(cell || "")))
+            : []
+        )
+      : undefined;
+
+    const cleanedBlock: TemplateAlignedBlock = {
+      ...b,
+      heading: cleanHeading,
+      paragraphs: cleanParagraphs,
+      tableHeaders: cleanHeaders,
+      tableRows: cleanRows,
+    };
+
+    const headingLower = cleanHeading.toLowerCase();
+    const joinedText = cleanParagraphs.join("\n");
+    const isContentBlock =
+      /nội dung|chi tiết|kiến thức|bài giảng/i.test(headingLower) &&
+      !/mục tiêu|lượng giá|đánh giá|tham khảo|ánh xạ|tiến trình|câu hỏi|kiểm tra/i.test(
+        headingLower
+      );
+
+    if (!isContentBlock) return cleanedBlock;
+
+    const looksLikeLazySummary =
+      joinedText.length < Math.min(800, fullSectionChars * 0.65) ||
+      /trợ lý vutech đã biên soạn|đã trình bày chi tiết toàn bộ/i.test(joinedText) ||
+      (firstHeadingLower.length >= 6 &&
+        !joinedText.toLowerCase().includes(firstHeadingLower));
+
+    if (looksLikeLazySummary) {
+      expandedAny = true;
+      return {
+        ...cleanedBlock,
+        paragraphs: formatSectionsAsParagraphs(sections),
+      };
+    }
+    return cleanedBlock;
+  });
+
+  if (!expandedAny && blocks.length > 0) {
+    const hasAnyHeadingMatch = nextBlocks.some((b) =>
+      firstHeadingLower.length >= 6
+        ? (b.paragraphs || []).join("\n").toLowerCase().includes(firstHeadingLower)
+        : false
+    );
+    if (!hasAnyHeadingMatch) {
+      const targetIdx = nextBlocks.findIndex(
+        (b) => b.blockType === "section" && (!b.tableRows || b.tableRows.length === 0)
+      );
+      if (targetIdx !== -1) {
+        nextBlocks[targetIdx] = {
+          ...nextBlocks[targetIdx],
+          paragraphs: [
+            ...(nextBlocks[targetIdx].paragraphs || []),
+            ...formatSectionsAsParagraphs(sections),
+          ],
+        };
+      }
+    }
+  }
+
+  return nextBlocks;
 }
 
 export async function runAgent4ContentBuilder({
@@ -1235,80 +1119,172 @@ export async function runAgent4ContentBuilder({
 }): Promise<{
   lessonObjectives: string[];
   lessonSections: LessonSection[];
+  templateAlignedBlocks: TemplateAlignedBlock[];
   references: string[];
 }> {
-  const templateGuidance = formatClassicTemplateGuidanceForAi(
-    templateData,
-    "lesson_plan"
+  const isUploadedTemplate = templateData.source === "upload";
+  const cleanedHeadings = (templateData.detectedHeadings || []).filter(
+    (h) => !isInternalTemplateMarker(h)
   );
+  const cleanedTemplateContent = stripTemplateMarkers(templateData.content || "");
+  const detectedHeadingsNote =
+    cleanedHeadings.length > 0
+      ? `\n- Các đề mục nhận diện được trong file mẫu theo đúng thứ tự: ${JSON.stringify(
+          cleanedHeadings
+        )}`
+      : "";
+
   const parsed = await runGeminiJsonPrompt<{
     lessonObjectives?: string[];
     lessonSections?: LessonSection[];
+    templateAlignedBlocks?: TemplateAlignedBlock[];
     references?: string[];
   }>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
+    maxOutputTokens: 16384,
     prompt: `Vai trò: Agent 4 - Content Builder (Chuyên gia chuyên môn & Sư phạm biên soạn bài giảng chuẩn Mẫu VUTECH).
 Giảng viên đã duyệt Khung ánh xạ & Tiến trình:
 - Học phần: ${gateData.course.code} - ${gateData.course.name} (${gateData.course.credits} TC, ${gateData.course.faculty})
-- Bài học: ${gateData.lessonTitle}${gateData.sessionRef ? ` (Tuần ${gateData.sessionRef.week} · Buổi ${gateData.sessionRef.order} · ${gateData.sessionRef.durationMinutes} phút)` : ""}
+- Bài học: ${gateData.lessonTitle}${
+      gateData.scheduleMeta
+        ? `\n- Thông số Lịch trình (Bước 2): Buổi ${gateData.scheduleMeta.sessionNumber} · ${gateData.scheduleMeta.dayLabel}, ${gateData.scheduleMeta.date} · ${gateData.scheduleMeta.periods} (${gateData.scheduleMeta.periodCount} tiết = ${gateData.scheduleMeta.expectedDurationMinutes} phút dự kiến) · Phòng ${gateData.scheduleMeta.room} · GV: ${gateData.scheduleMeta.lecturer}`
+        : ""
+    }
 - Ánh xạ PLO-CLO đã duyệt: ${JSON.stringify(gateData.mappings)}
 - Tiến trình phân nhịp đã duyệt: ${JSON.stringify(gateData.pacing)}
 - Tri thức nguồn đã trích xuất: ${JSON.stringify(gateData.grounding)}${
-      gateData.lecturerNote?.trim()
-        ? `\n- Yêu cầu bổ sung của Giảng viên cho buổi này: ${gateData.lecturerNote.trim()}`
+      gateData.lecturerIdeas?.trim()
+        ? `\n- Ý TƯỞNG / KỊCH BẢN GIẢNG VIÊN (ƯU TIÊN SỐ 1 — quyết định cấu trúc kịch bản, phong cách, tình huống và phân bổ thời lượng): ${gateData.lecturerIdeas.trim()}`
         : ""
     }
-${templateGuidance}
-- Trích tài liệu nguồn gốc: ${gateData.sourceText.slice(0, 12000)}
+- Nguồn sử dụng: Tài liệu chính (${gateData.primaryDocNames?.join(", ") || "Không đính kèm"}) | Tài liệu tham khảo (${gateData.referenceDocNames?.join(", ") || "Không đính kèm"})${
+      gateData.allowStandardKnowledgeFallback ? " | Cho phép bổ sung kiến thức chuẩn ngành & đề cương Tầng 2" : ""
+    }
+- Loại mẫu: ${
+      isUploadedTemplate
+        ? `MẪU HIỆN HÀNH DO GIẢNG VIÊN TẢI LÊN ("${templateData.fileName?.trim() || "Mẫu bài giảng VUTECH"}") — BẮT BUỘC GIỮ ĐÚNG 100% CẤU TRÚC & THỨ TỰ CÁC MỤC/BẢNG CỦA FILE MẪU NÀY, KHÔNG TỰ Ý ĐỔI TÊN MỤC HOẶC BỎ SÓT/THÊM MỤC TRÁI MẪU`
+        : `Mẫu thiết kế AI VUTECH (${templateData.fileName?.trim() || "bản hiện hành"})`
+    }${detectedHeadingsNote}
+- Toàn văn Khuôn mẫu hiện tại:\n${cleanedTemplateContent.slice(0, 7500)}
+- Trích tài liệu nguồn gốc (gồm Tài liệu chính, Tài liệu tham khảo và Ý tưởng giảng viên):\n${gateData.sourceText.slice(0, 13000)}
 
-Hãy biên soạn nội dung bài giảng chi tiết, sâu sắc về chuyên môn, TUÂN THỦ NGHIÊM NGẶT phần "BIỂU MẪU & MÔ TẢ CHI TIẾT BẮT BUỘC ĐỂ AI LÀM THEO" ở trên và chỉ bám sát tài liệu nguồn (không bịa số liệu/tác giả).
+THỨ TỰ ƯU TIÊN & RÀNG BUỘC CỨNG (FILE MẪU LÀ CẤU TRÚC ĐẦU RA DUY NHẤT):
+1. Thứ tự ưu tiên nguồn:
+   - lecturer_prompt quyết định kịch bản, phong cách giảng dạy, ví dụ/tình huống và phân bổ thời lượng.
+   - primary_docs (Chương trình đào tạo, Đề cương môn học, Giáo trình) quyết định khung lý thuyết cốt lõi, định nghĩa, công thức, chuẩn kiến thức bắt buộc (tuyệt đối không làm sai lệch).
+   - reference_docs dùng để mở rộng, bổ sung số liệu, ví dụ thực tiễn hoặc góc nhìn phản biện.
+2. CẤM TUYỆT ĐỐI CHÈN THẺ NGUỒN DƯ THỪA: KHÔNG gắn các nhãn kiểu [Tài liệu chính], [Tài liệu tham khảo], [Tài liệu phụ], [Nguồn: ...], [Ý tưởng GV], [lecturer_prompt], [primary_docs], [reference_docs] vào bất kỳ mục, đoạn văn, ví dụ hay ô bảng nào. Xuất văn bản sạch, liền mạch, sẵn sàng giảng dạy ngay.
+3. ĐIỀN TRỰC TIẾP CHỖ TRỐNG [...]: Mọi vị trí [...] hoặc {{...}} trong file mẫu phải được thay thế trực tiếp bằng nội dung chính xác từ Chương trình đào tạo, Đề cương môn học, Giáo trình đã cung cấp. Không để sót nhãn chỗ trống chưa điền.
+4. CẤM TỰ THÊM MỤC NGOÀI FILE MẪU: File mẫu hiện hành là cấu trúc đầu ra cuối cùng duy nhất. Trong "templateAlignedBlocks", giữ nguyên 100% tên đề mục, thứ tự và bảng biểu của file mẫu — KHÔNG tự thêm mục, KHÔNG đổi tên mục, KHÔNG bỏ sót mục, KHÔNG đưa nội dung ngoài yêu cầu của file mẫu.
+5. Phân bổ thời lượng các mục trong "lessonSections" khớp với tổng số tiết/phút của buổi học${gateData.scheduleMeta ? ` (${gateData.scheduleMeta.expectedDurationMinutes} phút)` : ""}.
+6. TUYỆT ĐỐI CẤM viết câu tóm tắt đại ý kiểu "Trợ lý VUTECH đã biên soạn toàn bộ nội dung..." hoặc "Phần này trình bày về...". Phải viết TOÀN VĂN BÀI GIẢNG CHI TIẾT để giảng viên giảng dạy trực tiếp trên lớp và sinh viên tự học được ngay.
+7. Trong "lessonSections", xây dựng đủ 4 nhóm theo tiến trình thời gian (tối thiểu 4–6 mục):
+   - "sectionType": "warmup" (Khởi động / Dẫn nhập)
+   - "sectionType": "main" (Nội dung chính — tối thiểu 2–4 mục lý thuyết chuyên sâu, mỗi mục 200–400 chữ, đầy đủ định nghĩa, cú pháp/công thức, lưu đồ/nguyên lý, kỹ năng thực hành, thái độ nghề nghiệp)
+   - "sectionType": "activity" (Hoạt động tương tác / Câu hỏi thảo luận / Bài tập)
+   - "sectionType": "summary" (Tổng kết & Dặn dò)
+   MỖI MỤC BẮT BUỘC có đủ:
+   - "examples": Ví dụ minh họa ĐẦY ĐỦ (với lập trình: mã nguồn hoàn chỉnh + giải thích + kết quả chạy; với kỹ thuật/kinh tế: bài toán/tình huống trọn vẹn).
+   - "keyTakeaways": 2–4 điểm Kiến thức – Kỹ năng – Thái độ gắn CLO.
+   - "slideContent": 3–4 gạch đầu dòng súc tích hiển thị trên slide trình chiếu (tách bạch khỏi lời dẫn).
+   - "speakerNotes": Lời dẫn/chú thích gợi ý nói trên lớp dành cho giảng viên.
+8. TUYỆT ĐỐI KHÔNG đưa các nhãn kỹ thuật đánh dấu mẫu như "[BẢNG BIỂU TRONG MẪU]", "[BẢNG TRONG MẪU]", "[ĐIỀN NỘI DUNG]" vào bất kỳ tiêu đề, đoạn văn hay ô bảng nào.
+
 Trả về JSON hợp lệ (không bọc markdown):
 {
-  "lessonObjectives": ["Mục tiêu 1 theo Bloom...", "Mục tiêu 2..."],
+  "lessonObjectives": ["Mục tiêu Kiến thức / Kỹ năng / Thái độ theo Bloom gắn CLO..."],
   "lessonSections": [
     {
-      "heading": "Tên mục kiến thức 1",
-      "durationMinutes": "20 phút",
-      "content": "Nội dung giảng dạy chi tiết nhiều đoạn văn rõ ràng, giải thích bản chất, công thức, quy trình...",
-      "examples": "Ví dụ minh họa thực tế kỹ thuật/ứng dụng cụ thể",
-      "keyTakeaways": ["Điểm cốt lõi 1", "Điểm cốt lõi 2"]
+      "sectionType": "warmup | main | activity | summary",
+      "heading": "Tên mục",
+      "durationMinutes": "15 phút",
+      "content": "Nội dung giảng dạy toàn văn đầy đủ, sạch sẽ, KHÔNG gắn thẻ nguồn...",
+      "examples": "Ví dụ minh họa hoàn chỉnh...",
+      "keyTakeaways": ["Kiến thức...", "Kỹ năng...", "Thái độ..."],
+      "slideContent": "• Ý chính 1 hiển thị trên slide\\n• Ý chính 2\\n• Ý chính 3",
+      "speakerNotes": "Lời dẫn, câu hỏi gợi mở và lưu ý giảng dạy cho giảng viên..."
+    }
+  ],
+  "templateAlignedBlocks": [
+    {
+      "heading": "Đúng 100% tiêu đề mục/bảng trong file mẫu hiện hành (đúng thứ tự từ trên xuống dưới)",
+      "blockType": "header | info | table | section | assessment | references",
+      "paragraphs": ["Nội dung chi tiết sạch sẽ điền đúng chỗ trống của mục này..."],
+      "tableHeaders": ["Cột 1 (nếu mục này trong mẫu là bảng)"],
+      "tableRows": [["Ô 1", "Ô 2"]]
     }
   ],
   "references": ["Giáo trình / Tài liệu tham khảo 1", "..."]
 }`,
   });
 
+  const sections = Array.isArray(parsed.lessonSections)
+    ? parsed.lessonSections.map((s) => ({
+        ...s,
+        heading: stripTemplateMarkers(s.heading || ""),
+        content: stripTemplateMarkers(s.content || ""),
+        examples: s.examples ? stripTemplateMarkers(s.examples) : undefined,
+        keyTakeaways: Array.isArray(s.keyTakeaways)
+          ? s.keyTakeaways.map((k) => stripTemplateMarkers(String(k || ""))).filter(Boolean)
+          : undefined,
+        slideContent: s.slideContent ? stripTemplateMarkers(s.slideContent) : undefined,
+        speakerNotes: s.speakerNotes ? stripTemplateMarkers(s.speakerNotes) : undefined,
+      }))
+    : [];
+  const rawBlocks = Array.isArray(parsed.templateAlignedBlocks)
+    ? parsed.templateAlignedBlocks.map((b) => ({
+        heading: stripTemplateMarkers(b.heading || ""),
+        blockType: b.blockType || "section",
+        paragraphs: Array.isArray(b.paragraphs)
+          ? b.paragraphs.map((p) => stripTemplateMarkers(String(p || ""))).filter(Boolean)
+          : [],
+        tableHeaders: Array.isArray(b.tableHeaders)
+          ? b.tableHeaders.map((h) => stripTemplateMarkers(String(h || "")))
+          : undefined,
+        tableRows: Array.isArray(b.tableRows)
+          ? b.tableRows.map((row) =>
+              Array.isArray(row) ? row.map((c) => stripTemplateMarkers(String(c || ""))) : []
+            )
+          : undefined,
+      }))
+    : [];
+
+  const rawAligned = isUploadedTemplate
+    ? rawBlocks
+    : ensureDetailedContentInBlocks(rawBlocks, sections);
+  const lockedAligned =
+    isUploadedTemplate && cleanedHeadings.length > 0
+      ? enforceTemplateLockOnBlocks(rawAligned, cleanedHeadings, sections)
+      : rawAligned;
+
   return {
     lessonObjectives: Array.isArray(parsed.lessonObjectives)
-      ? parsed.lessonObjectives
+      ? parsed.lessonObjectives.map((o) => stripTemplateMarkers(String(o || ""))).filter(Boolean)
       : [],
-    lessonSections: Array.isArray(parsed.lessonSections) ? parsed.lessonSections : [],
-    references: Array.isArray(parsed.references) ? parsed.references : [],
+    lessonSections: sections,
+    templateAlignedBlocks: lockedAligned,
+    references: Array.isArray(parsed.references)
+      ? parsed.references.map((r) => stripTemplateMarkers(String(r || ""))).filter(Boolean)
+      : [],
   };
 }
 
 export async function runAgent5AssessmentBuilder({
   gateData,
   lessonSections,
-  templateData,
 }: {
   gateData: PendingPipelineGate;
   lessonSections: LessonSection[];
-  templateData?: VutechTemplateData | null;
 }): Promise<LessonAssessments> {
-  const labGuidance = formatClassicTemplateGuidanceForAi(templateData, "lab");
-  const rubricGuidance = formatClassicTemplateGuidanceForAi(templateData, "rubric");
   const parsed = await runGeminiJsonPrompt<Partial<LessonAssessments>>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Vai trò: Agent 5 - Assessment Builder (Thiết kế trọn bộ Câu hỏi lượng giá, Bài tập thực hành/Lab và Ma trận đánh giá/Rubric gắn chặt CLO).
+    prompt: `Vai trò: Agent 5 - Assessment Builder (Thiết kế hệ thống câu hỏi lượng giá gắn với CLO).
 Học phần: ${gateData.course.code} - ${gateData.course.name}
 Bài học: ${gateData.lessonTitle}
 Ánh xạ CLO: ${JSON.stringify(gateData.mappings)}
 Tóm tắt các phần bài giảng: ${JSON.stringify(
       lessonSections.map((s) => ({ heading: s.heading, keyTakeaways: s.keyTakeaways }))
     )}
-${labGuidance ? `\n${labGuidance}` : ""}
-${rubricGuidance ? `\n${rubricGuidance}` : ""}
 
 Trả về JSON hợp lệ (không bọc markdown):
 {
@@ -1329,30 +1305,9 @@ Trả về JSON hợp lệ (không bọc markdown):
       "gradingGuide": "Gợi ý đáp án & tiêu chí chấm điểm",
       "cloCode": "CLO2"
     }
-  ],
-  "labExercises": [
-    {
-      "title": "Bài thực hành 1: ...",
-      "cloCode": "CLO2",
-      "objective": "Mục tiêu thực hành đo lường được",
-      "steps": ["Bước 1: ...", "Bước 2: ...", "Bước 3: ..."],
-      "expectedOutput": "Sản phẩm / kết quả sinh viên cần nộp",
-      "rubric": "Tiêu chí chấm điểm bài thực hành (tổng 10 điểm)"
-    }
-  ],
-  "assessmentMatrix": [
-    {
-      "criterion": "Tiêu chí đánh giá cụ thể",
-      "cloCode": "CLO1",
-      "weightPct": 50,
-      "excellent": "Giỏi (85-100%): ...",
-      "good": "Khá (70-84%): ...",
-      "pass": "Đạt (50-69%): ...",
-      "fail": "Chưa đạt (<50%): ..."
-    }
   ]
 }
-Tạo 2 câu đầu giờ, 2 câu giữa giờ, 4 câu trắc nghiệm, 2 câu tự luận, 1-2 bài tập thực hành/Lab và 2-3 dòng Ma trận đánh giá (tổng weightPct = 100).`,
+Tạo 2 câu đầu giờ, 2 câu giữa giờ, 4 câu trắc nghiệm và 2 câu tự luận.`,
   });
 
   return {
@@ -1364,10 +1319,6 @@ Tạo 2 câu đầu giờ, 2 câu giữa giờ, 4 câu trắc nghiệm, 2 câu t
       : [],
     mcqQuestions: Array.isArray(parsed.mcqQuestions) ? parsed.mcqQuestions : [],
     essayQuestions: Array.isArray(parsed.essayQuestions) ? parsed.essayQuestions : [],
-    labExercises: Array.isArray(parsed.labExercises) ? parsed.labExercises : [],
-    assessmentMatrix: Array.isArray(parsed.assessmentMatrix)
-      ? parsed.assessmentMatrix
-      : [],
   };
 }
 
@@ -1452,19 +1403,17 @@ Hãy chấm điểm khách quan, công tâm. Trả về JSON hợp lệ (không 
 export async function refineMaterialAndRegradeWithAI({
   material,
   refinementPrompt,
-  templateData,
 }: {
   material: DigitalMaterial;
   refinementPrompt: string;
-  templateData?: VutechTemplateData | null;
 }): Promise<{
   lessonObjectives: string[];
   lessonSections: LessonSection[];
   assessments: LessonAssessments;
   references: string[];
+  templateAlignedBlocks?: TemplateAlignedBlock[];
   rubric: RubricReport;
 }> {
-  const guidance = formatClassicTemplateGuidanceForAi(templateData, "lesson_plan");
   const updated = await runGeminiJsonPrompt<{
     lessonObjectives?: string[];
     lessonSections?: LessonSection[];
@@ -1472,11 +1421,13 @@ export async function refineMaterialAndRegradeWithAI({
     references?: string[];
   }>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
+    maxOutputTokens: 16384,
     prompt: `Hãy tinh chỉnh và nâng cấp học liệu "${material.lessonTitle}" (${material.courseCode} - ${material.courseName}) theo yêu cầu cụ thể của giảng viên dưới đây, đồng thời khắc phục các tiêu chí còn yếu trong báo cáo Rubric trước đó.
+Lưu ý: Mỗi mục trong lessonSections phải viết TOÀN VĂN đầy đủ kiến thức, kỹ năng, thái độ gắn CLO và ví dụ minh họa hoàn chỉnh (tuyệt đối không viết câu tóm tắt đại ý).
 
 YÊU CẦU CỦA GIẢNG VIÊN:
 ${refinementPrompt}
-${guidance ? `\n${guidance}\n` : ""}
+
 ĐÁNH GIÁ RUBRIC HIỆN TẠI (${material.rubric.totalScore}/${material.rubric.maxScore}):
 ${JSON.stringify(material.rubric)}
 
@@ -1486,7 +1437,7 @@ NỘI DUNG HIỆN TẠI:
 - Lượng giá: ${JSON.stringify(material.assessments)}
 - Tài liệu tham khảo: ${JSON.stringify(material.references)}
 
-Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đã cập nhật hoàn chỉnh (giữ đầy đủ labExercises và assessmentMatrix nếu có):
+Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đã cập nhật hoàn chỉnh:
 {
   "lessonObjectives": ["..."],
   "lessonSections": [
@@ -1506,9 +1457,7 @@ Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đ�
     ],
     "essayQuestions": [
       {"prompt":"...","gradingGuide":"...","cloCode":"CLO2"}
-    ],
-    "labExercises": [],
-    "assessmentMatrix": []
+    ]
   },
   "references": ["..."]
 }`,
@@ -1520,22 +1469,50 @@ Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đ�
   const nextSections = Array.isArray(updated.lessonSections)
     ? updated.lessonSections
     : material.lessonSections;
-  const nextAssessments: LessonAssessments = updated.assessments
-    ? {
-        ...updated.assessments,
-        labExercises:
-          updated.assessments.labExercises?.length
-            ? updated.assessments.labExercises
-            : material.assessments.labExercises,
-        assessmentMatrix:
-          updated.assessments.assessmentMatrix?.length
-            ? updated.assessments.assessmentMatrix
-            : material.assessments.assessmentMatrix,
-      }
-    : material.assessments;
+  const nextAssessments = updated.assessments || material.assessments;
   const nextReferences = Array.isArray(updated.references)
     ? updated.references
     : material.references;
+
+  let nextTemplateBlocks = material.templateAlignedBlocks;
+  if (material.templateAlignedBlocks && material.templateAlignedBlocks.length > 0) {
+    const syncedBlocks = material.templateAlignedBlocks.map((b) => {
+      const headingLower = stripTemplateMarkers(b.heading || "").toLowerCase();
+      const isContentBlock =
+        /nội dung|chi tiết|kiến thức|bài giảng/i.test(headingLower) &&
+        !/mục tiêu|lượng giá|đánh giá|tham khảo|ánh xạ|tiến trình|câu hỏi|kiểm tra/i.test(
+          headingLower
+        );
+
+      if (isContentBlock && nextSections.length > 0) {
+        return {
+          ...b,
+          paragraphs: formatSectionsAsParagraphs(nextSections),
+        };
+      }
+      if (
+        /mục tiêu/i.test(headingLower) &&
+        (!b.tableRows || b.tableRows.length === 0) &&
+        nextObjectives.length > 0
+      ) {
+        return {
+          ...b,
+          paragraphs: nextObjectives,
+        };
+      }
+      if (
+        (b.blockType === "references" || /tài liệu tham khảo/i.test(headingLower)) &&
+        nextReferences.length > 0
+      ) {
+        return {
+          ...b,
+          paragraphs: nextReferences,
+        };
+      }
+      return b;
+    });
+    nextTemplateBlocks = ensureDetailedContentInBlocks(syncedBlocks, nextSections);
+  }
 
   const rubric = await runAgent6QualityGateReviewer({
     lessonTitle: material.lessonTitle,
@@ -1551,15 +1528,14 @@ Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đ�
     lessonSections: nextSections,
     assessments: nextAssessments,
     references: nextReferences,
+    templateAlignedBlocks: nextTemplateBlocks,
     rubric,
   };
 }
 
 export async function generateSlidesWithAI(
-  material: DigitalMaterial,
-  templateData?: VutechTemplateData | null
+  material: DigitalMaterial
 ): Promise<SlideItem[]> {
-  const slideGuidance = formatClassicTemplateGuidanceForAi(templateData, "slide");
   const parsed = await runGeminiJsonPrompt<SlideItem[]>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
     prompt: `Hãy chuyển hóa bài giảng "${material.lessonTitle}" (${material.courseCode} - ${material.courseName}) thành bộ Slide thuyết trình sư phạm (6–10 slide) bằng Tiếng Việt.
@@ -1568,7 +1544,7 @@ Mỗi slide gồm:
 - 3–4 gạch đầu dòng súc tích (không viết thành đoạn văn dài trên slide)
 - Gợi ý sơ đồ / hình ảnh minh họa (chỉ mô tả bằng văn bản, tuyệt đối không tạo URL ảnh)
 - Ghi chú lời giảng (Speaker Notes) chi tiết để giảng viên trình bày trên lớp.
-${slideGuidance ? `\n${slideGuidance}\n` : ""}
+
 DỮ LIỆU BÀI GIẢNG:
 - Mục tiêu: ${JSON.stringify(material.lessonObjectives)}
 - Ánh xạ: ${JSON.stringify(material.mappings)}
@@ -1726,5 +1702,825 @@ Hãy rà soát nghiêm ngặt và báo cáo theo 4 mục rõ ràng:
 DỮ LIỆU HỌC LIỆU ĐÃ CHỌN:
 ${context}`,
   });
+}
+
+/**
+ * Chế độ CHECK (Pop-up Hiệu đính): đối soát 4 tiêu chí chất lượng của 1 bài giảng cụ thể.
+ */
+export async function auditSingleLessonWithAI(
+  material: DigitalMaterial,
+  expectedTemplateHeadings?: string[],
+  activeTemplateName?: string
+): Promise<LessonAuditReport> {
+  const totalEstimatedMinutes = estimateTotalLessonMinutes(material);
+  const expectedMinutes = material.expectedDurationMinutes || 0;
+  const primaryDocs = material.usedPrimaryDocs?.join(", ") || material.sourceFileName || "Không ghi nhận";
+  const referenceDocs = material.usedReferenceDocs?.join(", ") || "Không đính kèm";
+  const resolvedTemplateName =
+    activeTemplateName?.trim() ||
+    material.templateFileName?.trim() ||
+    "Mẫu bài giảng VUTECH hiện hành";
+  const fidelity = verifyTemplateStructureFidelity(
+    material.templateAlignedBlocks,
+    material.usedUploadedTemplate ? expectedTemplateHeadings : undefined
+  );
+  const isTemplateMismatch =
+    Boolean(activeTemplateName?.trim()) &&
+    Boolean(material.templateFileName?.trim()) &&
+    activeTemplateName!.trim() !== material.templateFileName!.trim();
+
+  const sectionSummary = (material.lessonSections || []).map((s, i) => ({
+    blockId: `section_${i}`,
+    heading: s.heading,
+    sectionType: s.sectionType || "main",
+    durationMinutes: s.durationMinutes || "",
+    contentChars: (s.content || "").length,
+    hasExamples: Boolean(s.examples?.trim()),
+    hasSpeakerNotes: Boolean(s.speakerNotes?.trim()),
+    excerpt: (s.content || "").slice(0, 700),
+  }));
+
+  const parsed = await runGeminiJsonPrompt<{
+    overallStatus?: LessonAuditReport["overallStatus"];
+    items?: LessonAuditReport["items"];
+    quickFixes?: LessonAuditReport["quickFixes"];
+  }>({
+    systemInstruction:
+      "Bạn là Chuyên gia kiểm định học liệu đại học VUTECH. Trả lời ngắn gọn, trực diện, không chào hỏi, không văn phong hội thoại dư thừa.",
+    prompt: `Hãy rà soát bản nháp bài giảng "${material.lessonTitle}" (${material.courseCode} - ${material.courseName}) theo ĐÚNG 4 tiêu chí bắt buộc.
+
+THÔNG SỐ ĐỐI CHIẾU:
+- Tài liệu chính: ${primaryDocs}
+- Tài liệu tham khảo: ${referenceDocs}
+- Lịch trình/số tiết: ${material.periods || "Chưa gắn lịch"} | Thời lượng kỳ vọng: ${expectedMinutes > 0 ? `${expectedMinutes} phút` : "Linh hoạt"} | Tổng thời lượng các phần hiện có: ${totalEstimatedMinutes} phút.
+- Kiểm tra cấu trúc file mẫu gốc: ${fidelity.summary}
+- Mục tiêu bài học: ${JSON.stringify(material.lessonObjectives)}
+- Các phần bài giảng: ${JSON.stringify(sectionSummary)}
+- Trích tài liệu nguồn gốc: ${(material.sourceText || "").slice(0, 10000)}
+
+4 TIÊU CHÍ BẮT BUỘC (id chính xác):
+1. "source_grounding" — Độ bám sát nguồn (có nội dung sai lệch hoặc không có trong primary_docs/reference_docs không?).
+2. "duration_alignment" — Độ khớp thời lượng (tổng ${totalEstimatedMinutes} phút có khớp số tiết ${expectedMinutes > 0 ? `${expectedMinutes} phút` : "trong lịch trình"} không?).
+3. "pedagogical_logic" — Tính sư phạm & logic (liền mạch Mục tiêu -> Khởi động -> Nội dung -> Hoạt động -> Tổng kết).
+4. "weaknesses" — Điểm yếu cần sửa (chỉ rõ mục sơ sài, chung chung, thiếu ví dụ, thiếu speaker notes hoặc quá tải chữ).
+
+Trả về duy nhất JSON hợp lệ:
+{
+  "overallStatus": "Đạt chuẩn xuất bản | Cần chỉnh sửa nhẹ | Cần hiệu đính trước khi duyệt",
+  "items": [
+    {"id": "source_grounding", "title": "Độ bám sát nguồn", "status": "Đạt | Cần rà soát | Chưa đạt", "finding": "...", "recommendation": "..."},
+    {"id": "duration_alignment", "title": "Độ khớp thời lượng", "status": "Đạt | Cần rà soát | Chưa đạt", "finding": "...", "recommendation": "..."},
+    {"id": "pedagogical_logic", "title": "Tính sư phạm & logic", "status": "Đạt | Cần rà soát | Chưa đạt", "finding": "...", "recommendation": "..."},
+    {"id": "weaknesses", "title": "Điểm yếu cần sửa", "status": "Đạt | Cần rà soát | Chưa đạt", "finding": "...", "recommendation": "..."}
+  ],
+  "quickFixes": [
+    {"label": "Nhãn đề xuất ngắn gọn", "targetBlockId": "section_0 | objectives | speaker_notes | header", "suggestedPrompt": "Lệnh sửa cụ thể sẵn sàng áp dụng"}
+  ]
+}`,
+  });
+
+  const defaultItems: LessonAuditReport["items"] = [
+    {
+      id: "source_grounding",
+      title: "Độ bám sát nguồn",
+      status: "Đạt",
+      finding: `Đã kiểm tra với nguồn (${primaryDocs}).`,
+      recommendation: "Tiếp tục rà soát các số liệu/công thức trích dẫn trước khi duyệt.",
+    },
+    {
+      id: "duration_alignment",
+      title: "Độ khớp thời lượng",
+      status:
+        expectedMinutes > 0 && Math.abs(totalEstimatedMinutes - expectedMinutes) > 15
+          ? "Cần rà soát"
+          : "Đạt",
+      finding: `Tổng thời lượng các mục: ${totalEstimatedMinutes} phút${
+        expectedMinutes > 0 ? ` / ${expectedMinutes} phút dự kiến.` : "."
+      }`,
+      recommendation: "Điều chỉnh phút của từng mục nếu lệch quá 10–15 phút.",
+    },
+    {
+      id: "pedagogical_logic",
+      title: "Tính sư phạm & logic",
+      status: "Đạt",
+      finding: "Cấu trúc liên kết Mục tiêu -> Nội dung -> Tổng kết ổn định.",
+      recommendation: "Bổ sung câu hỏi gợi mở chuyển tiếp nếu cần.",
+    },
+    {
+      id: "weaknesses",
+      title: "Điểm yếu cần sửa",
+      status: "Cần rà soát",
+      finding: "Có thể bổ sung thêm ví dụ thực tiễn hoặc lời dẫn giảng viên.",
+      recommendation: "Chọn từng khối cụ thể ở cột trái để sửa cục bộ.",
+    },
+  ];
+
+  const baseItems =
+    Array.isArray(parsed.items) && parsed.items.length >= 4
+      ? parsed.items.map((it) => ({
+          id: it.id,
+          title: it.title || it.id,
+          status:
+            it.status === "Đạt" || it.status === "Cần rà soát" || it.status === "Chưa đạt"
+              ? it.status
+              : ("Cần rà soát" as const),
+          finding: it.finding || "",
+          recommendation: it.recommendation || "",
+        }))
+      : defaultItems;
+
+  const templateFidelityItem: LessonAuditReport["items"][number] = {
+    id: "template_fidelity",
+    title: `Khớp cấu trúc ${resolvedTemplateName}`,
+    status: isTemplateMismatch
+      ? "Cần rà soát"
+      : fidelity.passed
+        ? "Đạt"
+        : "Cần rà soát",
+    finding: isTemplateMismatch
+      ? `Bài giảng được tạo từ "${material.templateFileName}", khác với mẫu hiện hành "${resolvedTemplateName}". ${fidelity.summary}`
+      : fidelity.summary,
+    recommendation: isTemplateMismatch
+      ? `Chạy lại pipeline 6 AI Agents để đồng bộ sang file mẫu mới nhất "${resolvedTemplateName}".`
+      : fidelity.passed
+        ? "Chức năng Sửa tiếp tục khóa cứng tên đề mục, thứ tự và bảng biểu của file mẫu."
+        : "Hệ thống sẽ tự động khóa lại khung đề mục gốc khi lưu và xuất file .docx.",
+  };
+
+  const mergedItems = [
+    templateFidelityItem,
+    ...baseItems.filter((it) => it.id !== "template_fidelity"),
+  ];
+
+  return {
+    overallStatus: !fidelity.passed || isTemplateMismatch
+      ? "Cần hiệu đính trước khi duyệt"
+      : parsed.overallStatus || "Cần chỉnh sửa nhẹ",
+    totalEstimatedMinutes,
+    expectedMinutes,
+    items: mergedItems,
+    quickFixes: Array.isArray(parsed.quickFixes) ? parsed.quickFixes : [],
+    checkedAt: Date.now(),
+  };
+}
+
+/**
+ * Chế độ ASK (Pop-up Hiệu đính): trả lời trực diện câu hỏi/phản biện, KHÔNG sửa nội dung bài giảng.
+ */
+export async function askSingleLessonWithAI({
+  material,
+  question,
+  selectedBlockLabel,
+  selectedText,
+}: {
+  material: DigitalMaterial;
+  question: string;
+  selectedBlockLabel?: string;
+  selectedText?: string;
+}): Promise<string> {
+  const focusContext = selectedText
+    ? `\nĐOẠN VĂN ĐANG BÔI ĐEN:\n"${selectedText}"`
+    : selectedBlockLabel
+      ? `\nKHỐI ĐANG CHỌN: ${selectedBlockLabel}`
+      : "";
+
+  return runGeminiPrompt({
+    systemInstruction:
+      "Bạn là Chuyên gia sư phạm AI của VUTECH đang hỗ trợ phản biện bài giảng. Trả lời ngắn gọn, trực diện, không chào hỏi, không văn phong hội thoại dư thừa. KHÔNG tự ý viết lại toàn bộ bài giảng.",
+    prompt: `Câu hỏi / Yêu cầu phản biện của giảng viên:
+${question}${focusContext}
+
+Hãy trả lời trực diện kèm 2–3 phương án gợi ý cụ thể (ngắn gọn, dễ áp dụng nếu giảng viên muốn chuyển sang lệnh Sửa).
+
+BÀI GIẢNG HIỆN TẠI: "${material.lessonTitle}" (${material.courseCode} - ${material.courseName})
+- Mục tiêu: ${material.lessonObjectives.join(" | ")}
+- Các phần: ${material.lessonSections
+      .map(
+        (s, i) =>
+          `${i + 1}. ${s.heading} (${s.durationMinutes || ""}): ${(s.content || "").slice(0, 700)}${
+            s.examples ? ` | Ví dụ: ${(s.examples || "").slice(0, 350)}` : ""
+          }`
+      )
+      .join("\n")}
+- Nguồn tham chiếu: ${(material.sourceText || "").slice(0, 6000)}`,
+  });
+}
+
+/**
+ * Chế độ EDIT (Pop-up Hiệu đính): sửa cục bộ (selected_text / specific_section) hoặc toàn bài (full_lesson).
+ * Ràng buộc cứng bằng code: các phần ngoài phạm vi luôn giữ nguyên 100%.
+ */
+export async function scopedEditLessonWithAI({
+  material,
+  scope,
+  targetBlockId,
+  targetBlockLabel,
+  selectedText,
+  refinementPrompt,
+}: {
+  material: DigitalMaterial;
+  scope: LessonRefineScope;
+  targetBlockId?: string;
+  targetBlockLabel: string;
+  selectedText?: string;
+  refinementPrompt: string;
+}): Promise<LessonScopedEditResult> {
+  const currentVersionLabel = getLessonVersionLabel(material);
+  const sourceGrounding = (material.sourceText || "").slice(0, 10000);
+
+  // Clone material cleanly (base copy — untouched fields remain 100% identical!)
+  let updatedMaterial: DigitalMaterial = {
+    ...material,
+    lessonObjectives: [...(material.lessonObjectives || [])],
+    lessonSections: (material.lessonSections || []).map((s) => ({
+      ...s,
+      keyTakeaways: s.keyTakeaways ? [...s.keyTakeaways] : undefined,
+    })),
+    references: [...(material.references || [])],
+  };
+
+  let summary = "";
+  let versionKind: "minor" | "major" = "minor";
+
+  // CASE 1: Exact selected_text replacement inside target block (deterministic local replace)
+  if (scope === "selected_text" && selectedText && selectedText.trim()) {
+    const snippet = selectedText.trim();
+    const res = await runGeminiJsonPrompt<{
+      replacementText?: string;
+      summary?: string;
+    }>({
+      systemInstruction:
+        "Bạn chỉ được phép sửa ĐÚNG đoạn văn được bôi đen, giữ nguyên văn phong học thuật VUTECH và bám sát tài liệu nguồn. Trả về JSON hợp lệ.",
+      prompt: `ĐOẠN VĂN CẦN SỬA (${targetBlockLabel}):
+"""
+${snippet}
+"""
+
+YÊU CẦU SỬA CỦA GIẢNG VIÊN:
+${refinementPrompt}
+
+NGUỒN GỐC ĐỂ CHỐNG SAI LỆCH:
+${sourceGrounding.slice(0, 6000)}
+
+Chỉ trả về đoạn văn thay thế tương ứng cho đúng đoạn bôi đen trên (không kèm giải thích thừa, không bọc dấu ngoặc kép):
+{"replacementText": "...", "summary": "Tóm tắt 1 câu thay đổi ngắn gọn"}`,
+    });
+
+    const replacement = (res.replacementText || snippet).trim();
+    summary = res.summary || `Đã sửa đoạn văn bôi đen tại ${targetBlockLabel}.`;
+
+    const tryReplace = (raw: string | undefined): { value: string; hit: boolean } => {
+      if (!raw) return { value: raw || "", hit: false };
+      if (raw.includes(snippet)) {
+        return { value: raw.replace(snippet, replacement), hit: true };
+      }
+      return { value: raw, hit: false };
+    };
+
+    let replaced = false;
+    if (targetBlockId === "header") {
+      const r = tryReplace(updatedMaterial.lessonTitle);
+      if (r.hit) {
+        updatedMaterial.lessonTitle = r.value;
+        replaced = true;
+      }
+    } else if (targetBlockId === "objectives") {
+      updatedMaterial.lessonObjectives = updatedMaterial.lessonObjectives.map((obj) => {
+        if (replaced) return obj;
+        const r = tryReplace(obj);
+        if (r.hit) replaced = true;
+        return r.value;
+      });
+    } else if (targetBlockId === "speaker_notes") {
+      updatedMaterial.lessonSections = updatedMaterial.lessonSections.map((sec) => {
+        if (replaced) return sec;
+        const r = tryReplace(sec.speakerNotes);
+        if (r.hit) {
+          replaced = true;
+          return { ...sec, speakerNotes: r.value };
+        }
+        return sec;
+      });
+    } else if (targetBlockId?.startsWith("section_")) {
+      const idx = Number(targetBlockId.replace("section_", ""));
+      const sec = updatedMaterial.lessonSections[idx];
+      if (sec) {
+        const fields: Array<"content" | "examples" | "heading" | "speakerNotes"> = [
+          "content",
+          "examples",
+          "heading",
+          "speakerNotes",
+        ];
+        for (const f of fields) {
+          const r = tryReplace(sec[f]);
+          if (r.hit) {
+            updatedMaterial.lessonSections[idx] = { ...sec, [f]: r.value };
+            replaced = true;
+            break;
+          }
+        }
+        if (!replaced && sec.keyTakeaways) {
+          const nextTk = sec.keyTakeaways.map((tk) => {
+            if (replaced) return tk;
+            const r = tryReplace(tk);
+            if (r.hit) replaced = true;
+            return r.value;
+          });
+          if (replaced) {
+            updatedMaterial.lessonSections[idx] = { ...sec, keyTakeaways: nextTk };
+          }
+        }
+      }
+    }
+
+    // Fallback scan across sections if user highlighted across UI selection without exact field match
+    if (!replaced) {
+      for (let i = 0; i < updatedMaterial.lessonSections.length && !replaced; i++) {
+        const sec = updatedMaterial.lessonSections[i];
+        const rC = tryReplace(sec.content);
+        if (rC.hit) {
+          updatedMaterial.lessonSections[i] = { ...sec, content: rC.value };
+          replaced = true;
+          break;
+        }
+        const rE = tryReplace(sec.examples);
+        if (rE.hit) {
+          updatedMaterial.lessonSections[i] = { ...sec, examples: rE.value };
+          replaced = true;
+          break;
+        }
+        const rN = tryReplace(sec.speakerNotes);
+        if (rN.hit) {
+          updatedMaterial.lessonSections[i] = { ...sec, speakerNotes: rN.value };
+          replaced = true;
+          break;
+        }
+      }
+    }
+  } else if (scope === "specific_section" && targetBlockId) {
+    // CASE 2: Strictly edit ONLY the selected block
+    if (targetBlockId === "header") {
+      const res = await runGeminiJsonPrompt<{ lessonTitle?: string; summary?: string }>({
+        systemInstruction: "Chỉ sửa tiêu đề bài giảng chuẩn học thuật VUTECH. Trả JSON.",
+        prompt: `Tiêu đề hiện tại: "${material.lessonTitle}"
+Yêu cầu sửa: ${refinementPrompt}
+Trả JSON: {"lessonTitle": "...", "summary": "Tóm tắt 1 câu"}`,
+      });
+      if (res.lessonTitle?.trim()) updatedMaterial.lessonTitle = res.lessonTitle.trim();
+      summary = res.summary || "Đã cập nhật tiêu đề bài giảng.";
+    } else if (targetBlockId === "objectives") {
+      const res = await runGeminiJsonPrompt<{ lessonObjectives?: string[]; summary?: string }>({
+        systemInstruction: "Chỉ sửa mục tiêu bài học (Bloom/CLO). Trả JSON.",
+        prompt: `Mục tiêu hiện tại: ${JSON.stringify(material.lessonObjectives)}
+Yêu cầu sửa: ${refinementPrompt}
+Nguồn gốc: ${sourceGrounding.slice(0, 5000)}
+Trả JSON: {"lessonObjectives": ["..."], "summary": "Tóm tắt 1 câu"}`,
+      });
+      if (Array.isArray(res.lessonObjectives) && res.lessonObjectives.length > 0) {
+        updatedMaterial.lessonObjectives = res.lessonObjectives.filter(Boolean);
+      }
+      summary = res.summary || "Đã cập nhật mục tiêu bài học.";
+    } else if (targetBlockId === "speaker_notes") {
+      const res = await runGeminiJsonPrompt<{
+        notes?: Array<{ index: number; speakerNotes: string }>;
+        summary?: string;
+      }>({
+        systemInstruction:
+          "Chỉ sửa ghi chú lời dẫn giảng viên (Speaker Notes). KHÔNG thay đổi nội dung bài giảng. Trả JSON.",
+        prompt: `Danh sách các mục và Speaker Notes hiện tại:
+${JSON.stringify(
+  material.lessonSections.map((s, i) => ({
+    index: i,
+    heading: s.heading,
+    speakerNotes: s.speakerNotes || "",
+  }))
+)}
+Yêu cầu sửa: ${refinementPrompt}
+Trả JSON: {"notes": [{"index": 0, "speakerNotes": "..."}], "summary": "Tóm tắt 1 câu"}`,
+      });
+      if (Array.isArray(res.notes)) {
+        for (const item of res.notes) {
+          if (
+            typeof item.index === "number" &&
+            updatedMaterial.lessonSections[item.index] &&
+            typeof item.speakerNotes === "string"
+          ) {
+            updatedMaterial.lessonSections[item.index] = {
+              ...updatedMaterial.lessonSections[item.index],
+              speakerNotes: item.speakerNotes.trim(),
+            };
+          }
+        }
+      }
+      summary = res.summary || "Đã cập nhật Speaker Notes.";
+    } else if (targetBlockId.startsWith("section_")) {
+      const idx = Number(targetBlockId.replace("section_", ""));
+      const currentSec = material.lessonSections[idx];
+      if (!currentSec) {
+        throw new Error("Không tìm thấy khối nội dung đã chọn để sửa.");
+      }
+      const res = await runGeminiJsonPrompt<{
+        section?: Partial<LessonSection>;
+        summary?: string;
+      }>({
+        systemInstruction:
+          "Bạn CHỈ được sửa DUY NHẤT mục bài giảng được giao. Viết đầy đủ, rõ ràng, không tóm tắt đại ý, bám sát tài liệu nguồn. Trả JSON.",
+        prompt: `MỤC CẦN SỬA (${targetBlockLabel}):
+${JSON.stringify(currentSec)}
+
+YÊU CẦU SỬA CỦA GIẢNG VIÊN:
+${refinementPrompt}
+
+NGUỒN GỐC (chống sai lệch):
+${sourceGrounding.slice(0, 8000)}
+
+Trả về JSON hợp lệ:
+{
+  "section": {
+    "sectionType": "${currentSec.sectionType || "main"}",
+    "heading": "...",
+    "durationMinutes": "...",
+    "content": "Nội dung đầy đủ...",
+    "examples": "Ví dụ minh họa đầy đủ...",
+    "keyTakeaways": ["Kiến thức...", "Kỹ năng...", "Thái độ..."],
+    "slideContent": "...",
+    "speakerNotes": "..."
+  },
+  "summary": "Tóm tắt ngắn gọn thay đổi đã thực hiện"
+}`,
+      });
+      if (res.section) {
+        updatedMaterial.lessonSections[idx] = {
+          sectionType: res.section.sectionType || currentSec.sectionType,
+          heading: res.section.heading?.trim() || currentSec.heading,
+          durationMinutes:
+            res.section.durationMinutes?.trim() || currentSec.durationMinutes,
+          content: res.section.content?.trim() || currentSec.content,
+          examples:
+            res.section.examples !== undefined
+              ? res.section.examples
+              : currentSec.examples,
+          keyTakeaways: Array.isArray(res.section.keyTakeaways)
+            ? res.section.keyTakeaways
+            : currentSec.keyTakeaways,
+          slideContent:
+            res.section.slideContent !== undefined
+              ? res.section.slideContent
+              : currentSec.slideContent,
+          speakerNotes:
+            res.section.speakerNotes !== undefined
+              ? res.section.speakerNotes
+              : currentSec.speakerNotes,
+        };
+      }
+      summary = res.summary || `Đã sửa cục bộ mục "${currentSec.heading}".`;
+    }
+  } else {
+    // CASE 3: Full lesson refinement (major version bump v1.x -> v2.0)
+    versionKind = "major";
+    const refined = await runGeminiJsonPrompt<{
+      lessonObjectives?: string[];
+      lessonSections?: LessonSection[];
+      references?: string[];
+      summary?: string;
+    }>({
+      systemInstruction: VUTECH_SYSTEM_PROMPT,
+      maxOutputTokens: 16384,
+      prompt: `Hãy hiệu đính TOÀN BỘ bài giảng "${material.lessonTitle}" theo yêu cầu của giảng viên. Viết đầy đủ toàn văn từng mục, ví dụ minh họa và Speaker Notes (tuyệt đối không tóm tắt đại ý), bám sát tài liệu nguồn.
+
+YÊU CẦU HIỆU ĐÍNH:
+${refinementPrompt}
+
+NGUỒN GỐC (chống sai lệch):
+${sourceGrounding}
+
+DỮ LIỆU HIỆN TẠI:
+- Mục tiêu: ${JSON.stringify(material.lessonObjectives)}
+- Các phần nội dung: ${JSON.stringify(material.lessonSections)}
+- Tài liệu tham khảo: ${JSON.stringify(material.references)}
+
+Trả về JSON hợp lệ:
+{
+  "lessonObjectives": ["..."],
+  "lessonSections": [
+    {
+      "sectionType": "warmup | main | activity | summary",
+      "heading": "...",
+      "durationMinutes": "...",
+      "content": "...",
+      "examples": "...",
+      "keyTakeaways": ["..."],
+      "slideContent": "...",
+      "speakerNotes": "..."
+    }
+  ],
+  "references": ["..."],
+  "summary": "Tóm tắt các thay đổi chính"
+}`,
+    });
+
+    if (Array.isArray(refined.lessonObjectives) && refined.lessonObjectives.length > 0) {
+      updatedMaterial.lessonObjectives = refined.lessonObjectives;
+    }
+    if (Array.isArray(refined.lessonSections) && refined.lessonSections.length > 0) {
+      updatedMaterial.lessonSections = refined.lessonSections;
+    }
+    if (Array.isArray(refined.references) && refined.references.length > 0) {
+      updatedMaterial.references = refined.references;
+    }
+    summary = refined.summary || "Đã hiệu đính toàn bộ bài giảng.";
+  }
+
+  updatedMaterial.templateAlignedBlocks = syncTemplateBlocksFromSections(updatedMaterial);
+  const suggestedVersionLabel = incrementVersionLabel(currentVersionLabel, versionKind);
+  const diffs = computeMaterialDiffs(material, updatedMaterial);
+
+  return {
+    scope,
+    targetBlockId,
+    targetBlockLabel,
+    suggestedVersionLabel,
+    summary,
+    diffs,
+    updatedMaterial,
+  };
+}
+
+/**
+ * Sửa cục bộ 1 slide (hoặc toàn bộ bộ slide) cho .pptx — giữ nguyên 100% các slide khác.
+ */
+export async function scopedEditSlideWithAI({
+  material,
+  slides,
+  targetSlideIndex,
+  refinementPrompt,
+}: {
+  material: DigitalMaterial;
+  slides: SlideItem[];
+  targetSlideIndex: number | null;
+  refinementPrompt: string;
+}): Promise<{ slides: SlideItem[]; summary: string }> {
+  const sourceGrounding = (material.sourceText || "").slice(0, 6000);
+  if (targetSlideIndex !== null && slides[targetSlideIndex]) {
+    const target = slides[targetSlideIndex];
+    const res = await runGeminiJsonPrompt<{
+      slide?: Partial<SlideItem>;
+      summary?: string;
+    }>({
+      systemInstruction:
+        "Chỉ sửa DUY NHẤT slide được chỉ định, giữ chuẩn học thuật VUTECH và bám sát nguồn. Trả về JSON hợp lệ.",
+      prompt: `SLIDE CẦN SỬA (Slide ${target.slideNumber}):
+${JSON.stringify(target)}
+
+YÊU CẦU SỬA:
+${refinementPrompt}
+
+NGUỒN GỐC:
+${sourceGrounding}
+
+Trả JSON:
+{
+  "slide": {
+    "title": "...",
+    "bullets": ["Ý 1", "Ý 2", "Ý 3"],
+    "visualSuggestion": "...",
+    "speakerNotes": "..."
+  },
+  "summary": "Tóm tắt 1 câu thay đổi"
+}`,
+    });
+
+    const nextSlides = slides.map((s, idx) => {
+      if (idx !== targetSlideIndex || !res.slide) return s;
+      return {
+        ...s,
+        title: res.slide.title?.trim() || s.title,
+        bullets: Array.isArray(res.slide.bullets)
+          ? res.slide.bullets.filter(Boolean)
+          : s.bullets,
+        visualSuggestion:
+          res.slide.visualSuggestion !== undefined
+            ? res.slide.visualSuggestion
+            : s.visualSuggestion,
+        speakerNotes:
+          res.slide.speakerNotes !== undefined
+            ? res.slide.speakerNotes
+            : s.speakerNotes,
+      };
+    });
+    return {
+      slides: nextSlides,
+      summary: res.summary || `Đã sửa Slide ${target.slideNumber}.`,
+    };
+  }
+
+  const res = await runGeminiJsonPrompt<{
+    slides?: SlideItem[];
+    summary?: string;
+  }>({
+    systemInstruction:
+      "Hiệu đính toàn bộ bộ Slide chuẩn VUTECH theo yêu cầu. Trả JSON hợp lệ.",
+    prompt: `BỘ SLIDE HIỆN TẠI:
+${JSON.stringify(slides)}
+
+YÊU CẦU SỬA:
+${refinementPrompt}
+
+NGUỒN GỐC:
+${sourceGrounding}
+
+Trả JSON:
+{
+  "slides": [
+    {"slideNumber": 1, "title": "...", "bullets": ["..."], "visualSuggestion": "...", "speakerNotes": "..."}
+  ],
+  "summary": "Tóm tắt các thay đổi"
+}`,
+  });
+
+  const nextSlides =
+    Array.isArray(res.slides) && res.slides.length > 0
+      ? res.slides.map((s, i) => ({
+          slideNumber: Number(s.slideNumber) || i + 1,
+          title: s.title || `Slide ${i + 1}`,
+          bullets: Array.isArray(s.bullets) ? s.bullets : [],
+          visualSuggestion: s.visualSuggestion || "",
+          speakerNotes: s.speakerNotes || "",
+        }))
+      : slides;
+
+  return {
+    slides: nextSlides,
+    summary: res.summary || "Đã cập nhật bộ slide.",
+  };
+}
+
+/**
+ * Sửa cục bộ kịch bản lời thoại (.mp3) — giữ nguyên phần còn lại nếu sửa đoạn chọn.
+ */
+export async function scopedEditAudioScriptWithAI({
+  material,
+  currentScript,
+  selectedSnippet,
+  refinementPrompt,
+}: {
+  material: DigitalMaterial;
+  currentScript: string;
+  selectedSnippet?: string;
+  refinementPrompt: string;
+}): Promise<{ script: string; summary: string }> {
+  const sourceGrounding = (material.sourceText || "").slice(0, 6000);
+  if (selectedSnippet && selectedSnippet.trim()) {
+    const snippet = selectedSnippet.trim();
+    const res = await runGeminiJsonPrompt<{
+      replacementText?: string;
+      summary?: string;
+    }>({
+      systemInstruction:
+        "Chỉ sửa ĐÚNG đoạn lời thoại được chọn, văn phong đọc giảng tự nhiên chuẩn VUTECH. Trả JSON.",
+      prompt: `ĐOẠN LỜI THOẠI CẦN SỬA:
+"""
+${snippet}
+"""
+YÊU CẦU: ${refinementPrompt}
+NGUỒN GỐC: ${sourceGrounding}
+Trả JSON: {"replacementText": "...", "summary": "Tóm tắt 1 câu"}`,
+    });
+    const replacement = (res.replacementText || snippet).trim();
+    const nextScript = currentScript.includes(snippet)
+      ? currentScript.replace(snippet, replacement)
+      : currentScript;
+    return {
+      script: nextScript,
+      summary: res.summary || "Đã sửa đoạn lời thoại Audio.",
+    };
+  }
+
+  const res = await runGeminiJsonPrompt<{
+    script?: string;
+    summary?: string;
+  }>({
+    systemInstruction:
+      "Hiệu đính kịch bản đọc giảng Audio tiếng Việt tự nhiên, súc tích, bám sát nguồn. Trả JSON.",
+    prompt: `KỊCH BẢN HIỆN TẠI:
+${currentScript}
+
+YÊU CẦU: ${refinementPrompt}
+NGUỒN GỐC: ${sourceGrounding}
+Trả JSON: {"script": "...", "summary": "Tóm tắt 1 câu"}`,
+  });
+  return {
+    script: (res.script || currentScript).trim(),
+    summary: res.summary || "Đã cập nhật kịch bản Audio.",
+  };
+}
+
+/**
+ * Sửa cục bộ 1 phân cảnh video (.mp4) — giữ nguyên 100% các cảnh còn lại.
+ */
+export async function scopedEditVideoSceneWithAI({
+  material,
+  scenes,
+  targetSceneIndex,
+  refinementPrompt,
+}: {
+  material: DigitalMaterial;
+  scenes: VideoSceneItem[];
+  targetSceneIndex: number | null;
+  refinementPrompt: string;
+}): Promise<{ scenes: VideoSceneItem[]; summary: string }> {
+  const sourceGrounding = (material.sourceText || "").slice(0, 6000);
+  if (targetSceneIndex !== null && scenes[targetSceneIndex]) {
+    const target = scenes[targetSceneIndex];
+    const res = await runGeminiJsonPrompt<{
+      scene?: Partial<VideoSceneItem>;
+      summary?: string;
+    }>({
+      systemInstruction:
+        "Chỉ sửa DUY NHẤT phân cảnh video được giao, giữ cấu trúc 3C chuẩn VUTECH. Trả JSON.",
+      prompt: `CẢNH CẦN SỬA (Cảnh ${target.sceneNumber}):
+${JSON.stringify(target)}
+
+YÊU CẦU: ${refinementPrompt}
+NGUỒN GỐC: ${sourceGrounding}
+Trả JSON:
+{
+  "scene": {
+    "videoModuleTitle": "...",
+    "duration": "00:45",
+    "stage3C": "Context | Content | Call to Action",
+    "onScreenText": "...",
+    "voiceover": "...",
+    "imagePrompt": "..."
+  },
+  "summary": "Tóm tắt 1 câu"
+}`,
+    });
+
+    const nextScenes = scenes.map((sc, idx) => {
+      if (idx !== targetSceneIndex || !res.scene) return sc;
+      const s3 = res.scene.stage3C;
+      return {
+        ...sc,
+        videoModuleTitle: res.scene.videoModuleTitle?.trim() || sc.videoModuleTitle,
+        duration: res.scene.duration?.trim() || sc.duration,
+        stage3C:
+          s3 === "Context" || s3 === "Content" || s3 === "Call to Action"
+            ? s3
+            : sc.stage3C,
+        onScreenText:
+          res.scene.onScreenText !== undefined
+            ? res.scene.onScreenText
+            : sc.onScreenText,
+        voiceover:
+          res.scene.voiceover !== undefined ? res.scene.voiceover : sc.voiceover,
+        imagePrompt:
+          res.scene.imagePrompt !== undefined
+            ? res.scene.imagePrompt
+            : sc.imagePrompt,
+      };
+    });
+    return {
+      scenes: nextScenes,
+      summary: res.summary || `Đã sửa Cảnh ${target.sceneNumber}.`,
+    };
+  }
+
+  const res = await runGeminiJsonPrompt<{
+    scenes?: VideoSceneItem[];
+    summary?: string;
+  }>({
+    systemInstruction:
+      "Hiệu đính toàn bộ bảng phân cảnh Video 3C chuẩn VUTECH. Trả JSON.",
+    prompt: `BẢNG PHÂN CẢNH HIỆN TẠI:
+${JSON.stringify(scenes)}
+
+YÊU CẦU: ${refinementPrompt}
+NGUỒN GỐC: ${sourceGrounding}
+Trả JSON: {"scenes": [{"sceneNumber": 1, "videoModuleTitle": "...", "duration": "00:45", "stage3C": "Context", "onScreenText": "...", "voiceover": "...", "imagePrompt": "..."}], "summary": "..."}`,
+  });
+
+  const nextScenes =
+    Array.isArray(res.scenes) && res.scenes.length > 0
+      ? res.scenes.map((sc, i) => ({
+          sceneNumber: Number(sc.sceneNumber) || i + 1,
+          videoModuleTitle: sc.videoModuleTitle || "Video vi mô",
+          duration: sc.duration || "01:00",
+          stage3C:
+            sc.stage3C === "Context" ||
+            sc.stage3C === "Content" ||
+            sc.stage3C === "Call to Action"
+              ? sc.stage3C
+              : "Content",
+          onScreenText: sc.onScreenText || "",
+          voiceover: sc.voiceover || "",
+          imagePrompt: sc.imagePrompt || "",
+        }))
+      : scenes;
+
+  return {
+    scenes: nextScenes,
+    summary: res.summary || "Đã cập nhật kịch bản phân cảnh Video.",
+  };
 }
 

@@ -1,27 +1,37 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   BookOpenCheck,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Download,
   Eye,
   FileCheck2,
-  FileImage,
+  FileText,
   Film,
   FolderArchive,
+  GripHorizontal,
   Loader2,
   MessageSquare,
   PencilLine,
+  Plus,
   Presentation,
   Send,
   Trash2,
   Volume2,
 } from "lucide-react";
 import type {
+  ApprovedArtifactItem,
+  ArtifactFormatKey,
   DigitalMaterial,
   MaterialActionMode,
-  OutputFormatKey,
-  PreviewFormatTab,
 } from "../types/vutech";
+import {
+  getAvailableArtifactFormats,
+  getFormatDraftStatus,
+  getFormatDraftVersion,
+  getLessonShortId,
+} from "../utils/lessonVersioning";
 
 interface RightMaterialsPanelProps {
   materials: DigitalMaterial[];
@@ -30,38 +40,65 @@ interface RightMaterialsPanelProps {
   isRunningMaterialAction: boolean;
   isGeneratingSlides: boolean;
   isGeneratingVideo: boolean;
-  isGeneratingPdfJpg: boolean;
   isGeneratingAudio: boolean;
   isRenderingMp4: boolean;
+  desktopWidthPx?: number;
   onSelectMaterial: (id: string) => void;
   onToggleCheckedMaterial: (id: string) => void;
   onToggleCheckAll: () => void;
   onRunMaterialAction: (mode: MaterialActionMode, prompt: string) => Promise<void>;
   onDeleteMaterial: (id: string) => void;
-  onPreviewFormat: (tab: PreviewFormatTab) => void;
-  onDownloadDocx: (
+  onOpenReadView: (
     material: DigitalMaterial,
-    audience?: "teacher" | "student"
+    format: ArtifactFormatKey,
+    approvedItem?: ApprovedArtifactItem
+  ) => void;
+  onOpenRefineModal: (material: DigitalMaterial, format: ArtifactFormatKey) => void;
+  onDownloadArtifact: (
+    material: DigitalMaterial,
+    format: ArtifactFormatKey,
+    approvedItem?: ApprovedArtifactItem
   ) => Promise<void>;
-  onDownloadFullZip?: (material: DigitalMaterial) => Promise<void>;
-  onGenerateSlides: () => Promise<void>;
-  onDownloadPptx: (material: DigitalMaterial) => Promise<void>;
-  onGeneratePdfJpg: () => void;
-  onDownloadPdf: (material: DigitalMaterial) => void;
-  onGenerateAudio: () => Promise<void>;
-  onDownloadAudio: (material: DigitalMaterial) => void;
-  onGenerateVideo: () => Promise<void>;
-  onRenderMp4: () => Promise<void>;
-  onDownloadMp4: (material: DigitalMaterial) => void;
-  onDownloadVideoScript: (material: DigitalMaterial) => void;
+  onGenerateSlidesFor: (material: DigitalMaterial) => Promise<void>;
+  onGenerateAudioFor: (material: DigitalMaterial) => Promise<void>;
+  onGenerateVideoFor: (material: DigitalMaterial) => Promise<void>;
 }
 
-const FORMAT_BADGE: Record<OutputFormatKey, string> = {
-  docx: ".docx",
-  pptx: ".pptx",
-  pdf: ".pdf",
-  mp3: ".mp3",
-  mp4: ".mp4",
+const SPLIT_STORAGE_KEY = "vutech_panel3_split_ratio";
+
+const FORMAT_META: Record<
+  ArtifactFormatKey,
+  {
+    label: string;
+    extLabel: string;
+    badgeClass: string;
+    Icon: React.ComponentType<{ className?: string }>;
+  }
+> = {
+  docx: {
+    label: "Word",
+    extLabel: ".docx",
+    badgeClass: "bg-blue-100 text-[#1E3A8A] border-blue-200",
+    Icon: FileText,
+  },
+  pptx: {
+    label: "Slide",
+    extLabel: ".pptx",
+    badgeClass: "bg-orange-100 text-orange-900 border-orange-200",
+    Icon: Presentation,
+  },
+  mp3: {
+    label: "Audio",
+    extLabel: ".mp3",
+    badgeClass: "bg-teal-100 text-teal-900 border-teal-200",
+    Icon: Volume2,
+  },
+  mp4: {
+    label: "Video 3C",
+    extLabel: ".mp4",
+    badgeClass: "bg-purple-100 text-purple-900 border-purple-200",
+    Icon: Film,
+  },
 };
 
 export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
@@ -71,85 +108,107 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
   isRunningMaterialAction,
   isGeneratingSlides,
   isGeneratingVideo,
-  isGeneratingPdfJpg,
   isGeneratingAudio,
   isRenderingMp4,
+  desktopWidthPx,
   onSelectMaterial,
   onToggleCheckedMaterial,
   onToggleCheckAll,
   onRunMaterialAction,
   onDeleteMaterial,
-  onPreviewFormat,
-  onDownloadDocx,
-  onDownloadFullZip,
-  onGenerateSlides,
-  onDownloadPptx,
-  onGeneratePdfJpg,
-  onDownloadPdf,
-  onGenerateAudio,
-  onDownloadAudio,
-  onGenerateVideo,
-  onRenderMp4,
-  onDownloadMp4,
-  onDownloadVideoScript,
+  onOpenReadView,
+  onOpenRefineModal,
+  onDownloadArtifact,
+  onGenerateSlidesFor,
+  onGenerateAudioFor,
+  onGenerateVideoFor,
 }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [exportingType, setExportingType] = useState<
-    "docx" | "docx_sv" | "pptx" | "zip" | null
-  >(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [showBatchActions, setShowBatchActions] = useState(false);
   const [actionMode, setActionMode] = useState<MaterialActionMode>("ask");
   const [actionPrompt, setActionPrompt] = useState("");
-
-  const selectedMaterial =
-    materials.find((m) => m.id === selectedMaterialId) || null;
-
-  const groupedByCourse = materials.reduce<
-    Record<string, { label: string; items: DigitalMaterial[] }>
-  >((acc, item) => {
-    const key = item.courseId || item.courseCode;
-    if (!acc[key]) {
-      acc[key] = {
-        label: `${item.courseCode} — ${item.courseName}`,
-        items: [],
-      };
+  const [expandedApprovedIds, setExpandedApprovedIds] = useState<Record<string, boolean>>({});
+  const [areaARatio, setAreaARatio] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(SPLIT_STORAGE_KEY));
+      if (Number.isFinite(saved) && saved >= 0.22 && saved <= 0.78) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage failures
     }
-    acc[key].items.push(item);
-    return acc;
-  }, {});
+    return 0.54;
+  });
 
-  const handleDocxExport = async (
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
+  const isDraggingSplitRef = useRef(false);
+
+  // Auto-expand any lesson that has newly added approved artifacts
+  useEffect(() => {
+    setExpandedApprovedIds((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const m of materials) {
+        if ((m.approvedArtifacts?.length || 0) > 0 && next[m.id] === undefined) {
+          next[m.id] = true;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [materials]);
+
+  useEffect(() => {
+    const handleMouseMove = (ev: MouseEvent) => {
+      if (!isDraggingSplitRef.current || !splitContainerRef.current) return;
+      const rect = splitContainerRef.current.getBoundingClientRect();
+      if (rect.height < 120) return;
+      const raw = (ev.clientY - rect.top) / rect.height;
+      const clamped = Math.max(0.22, Math.min(0.78, raw));
+      setAreaARatio(clamped);
+    };
+
+    const handleMouseUp = () => {
+      if (!isDraggingSplitRef.current) return;
+      isDraggingSplitRef.current = false;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      try {
+        localStorage.setItem(SPLIT_STORAGE_KEY, String(areaARatio));
+      } catch {
+        // Ignore storage failures
+      }
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [areaARatio]);
+
+  const startVerticalDrag = (ev: React.MouseEvent) => {
+    ev.preventDefault();
+    isDraggingSplitRef.current = true;
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+  };
+
+  const handleDownloadClick = async (
+    key: string,
     mat: DigitalMaterial,
-    audience: "teacher" | "student" = "teacher"
+    format: ArtifactFormatKey,
+    approvedItem?: ApprovedArtifactItem
   ) => {
-    setExportingType(audience === "student" ? "docx_sv" : "docx");
+    setDownloadingKey(key);
     try {
-      await onDownloadDocx(mat, audience);
+      await onDownloadArtifact(mat, format, approvedItem);
     } finally {
-      setExportingType(null);
+      setDownloadingKey((curr) => (curr === key ? null : curr));
     }
   };
-
-  const handlePptxExport = async (mat: DigitalMaterial) => {
-    setExportingType("pptx");
-    try {
-      await onDownloadPptx(mat);
-    } finally {
-      setExportingType(null);
-    }
-  };
-
-  const handleZipExport = async (mat: DigitalMaterial) => {
-    if (!onDownloadFullZip) return;
-    setExportingType("zip");
-    try {
-      await onDownloadFullZip(mat);
-    } finally {
-      setExportingType(null);
-    }
-  };
-
-  const allChecked =
-    materials.length > 0 && checkedMaterialIds.length === materials.length;
 
   const handleTriggerAction = async (mode: MaterialActionMode) => {
     await onRunMaterialAction(mode, actionPrompt);
@@ -158,453 +217,572 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
     }
   };
 
+  const allChecked =
+    materials.length > 0 && checkedMaterialIds.length === materials.length;
+
+  // Approved snapshots grouped by lesson (newest approved item on top)
+  const approvedGroups = materials
+    .map((mat) => {
+      const items = [...(mat.approvedArtifacts || [])].sort(
+        (a, b) => b.approvedAt - a.approvedAt || b.versionNumber - a.versionNumber
+      );
+      return { mat, items };
+    })
+    .filter((g) => g.items.length > 0);
+
+  const totalApprovedCount = approvedGroups.reduce(
+    (sum, g) => sum + g.items.length,
+    0
+  );
+
+  const totalActiveCards = materials.reduce(
+    (sum, m) => sum + getAvailableArtifactFormats(m).length,
+    0
+  );
+
   return (
     <aside
-      aria-label="Danh mục học liệu số và xuất đa định dạng"
-      className="w-full lg:w-[360px] xl:w-[390px] shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col overflow-hidden"
+      aria-label="Học liệu số và Xuất bản VUTECH"
+      style={
+        desktopWidthPx
+          ? ({ "--right-panel-w": `${desktopWidthPx}px` } as React.CSSProperties)
+          : undefined
+      }
+      className="w-full lg:w-[var(--right-panel-w,405px)] lg:h-full shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col overflow-hidden"
     >
-      <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <FolderArchive className="w-4 h-4 text-[#1E3A8A]" />
-          <h2 className="font-display text-[15px] font-bold text-slate-900">
-            Học liệu số &amp; Xuất bản
-          </h2>
-        </div>
-        <div className="flex items-center gap-2.5">
+      {/* Header */}
+      <div className="px-3.5 py-3 border-b border-slate-200 bg-slate-50 shrink-0 [container-type:inline-size]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+            <FolderArchive className="w-5 h-5 text-[#1E3A8A] shrink-0" />
+            <h2
+              className="font-display leading-none font-bold text-slate-900 whitespace-nowrap"
+              style={{ fontSize: "clamp(13px, 6.2cqw, 26px)" }}
+            >
+              Học liệu số &amp; Xuất bản
+            </h2>
+          </div>
           {materials.length > 0 && (
             <button
               type="button"
               onClick={onToggleCheckAll}
-              className="text-[13px] font-semibold text-[#1E3A8A] hover:underline"
+              className="text-[11px] font-semibold text-[#1E3A8A] hover:underline shrink-0 whitespace-nowrap"
             >
               {allChecked ? "Bỏ chọn" : "Chọn tất cả"}
             </button>
           )}
-          <span className="text-xs font-medium text-slate-500 tabular-nums">
-            {materials.length} bài
+        </div>
+        <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-600 tabular-nums">
+          <span>{materials.length} bài giảng</span>
+          <span>·</span>
+          <span>{totalActiveCards} học liệu xử lý</span>
+          <span>·</span>
+          <span className="text-emerald-800 font-semibold">
+            {totalApprovedCount} đã duyệt
           </span>
         </div>
       </div>
 
-      {/* DANH MỤC HỌC LIỆU */}
-      <div className="p-4 space-y-4 flex-1 overflow-y-auto">
-        {materials.length === 0 ? (
-          <div className="p-5 bg-slate-50 border border-slate-200 rounded-xl text-center space-y-2">
-            <p className="text-sm font-semibold text-slate-800">
-              Chưa có học liệu nào
-            </p>
-            <p className="text-[13px] text-slate-500 leading-relaxed">
-              Sau khi chạy 6 AI Agents, bài giảng sẽ xuất hiện tại đây để Hỏi · Đọc · Kiểm · Sửa và xuất tệp.
-            </p>
+      {/* Resizable vertical split container for Area A & Area B */}
+      <div
+        ref={splitContainerRef}
+        className="flex-1 min-h-0 flex flex-col overflow-hidden"
+      >
+        {/* KHU VỰC A: DANH SÁCH HỌC LIỆU ĐANG XỬ LÝ (ACTIVE WORKSPACE) */}
+        <section
+          aria-label="Khu vực A: Danh sách Học liệu đang xử lý"
+          style={{ flexBasis: `${Math.round(areaARatio * 100)}%` }}
+          className="min-h-[140px] flex flex-col overflow-hidden bg-white"
+        >
+          <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+            <span className="text-xs font-bold text-[#1E3A8A] truncate">
+              A. Học liệu đang xử lý (Active Workspace)
+            </span>
+            <span className="text-[11px] font-semibold text-slate-600 tabular-nums shrink-0">
+              {totalActiveCards} mục
+            </span>
           </div>
-        ) : (
-          Object.entries(groupedByCourse).map(([groupKey, group]) => (
-            <div key={groupKey} className="space-y-2">
-              <div className="px-1 text-xs font-bold text-[#1E3A8A] uppercase tracking-wide truncate">
-                {group.label}
+
+          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-3">
+            {materials.length === 0 ? (
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg text-center space-y-1.5">
+                <p className="text-sm font-semibold text-slate-700">
+                  Chưa có học liệu nào được tạo
+                </p>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Chạy 6 AI Agents để sinh bản nháp (.docx mặc định). Thầy/Cô có thể tạo thêm .pptx, .mp3, .mp4 khi cần.
+                </p>
               </div>
-              <div className="space-y-2">
-                {group.items.map((item) => {
-                  const active = item.id === selectedMaterialId;
-                  const checked = checkedMaterialIds.includes(item.id);
-                  const passed = item.rubric.passed;
-                  return (
-                    <div
-                      key={item.id}
-                      className={`p-3 rounded-xl border transition-colors ${
-                        active
-                          ? "bg-blue-50/70 border-[#1E3A8A]"
-                          : checked
-                            ? "bg-amber-50/50 border-amber-300"
-                            : "bg-white border-slate-200 hover:border-slate-300"
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => onToggleCheckedMaterial(item.id)}
-                          aria-label={`Tích chọn ${item.lessonTitle}`}
-                          className="mt-1 accent-[#1E3A8A] w-4 h-4 shrink-0 cursor-pointer"
-                        />
+            ) : (
+              materials.map((item) => {
+                const isLessonSelected = item.id === selectedMaterialId;
+                const isLessonChecked = checkedMaterialIds.includes(item.id);
+                const formats = getAvailableArtifactFormats(item);
+                const missingFormats = (
+                  ["pptx", "mp3", "mp4"] as ArtifactFormatKey[]
+                ).filter((f) => !formats.includes(f));
+                const shortId = getLessonShortId(item);
 
-                        <button
-                          type="button"
-                          onClick={() => onSelectMaterial(item.id)}
-                          className="text-left min-w-0 flex-1"
-                        >
-                          <div className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
-                            {item.lessonTitle}
-                          </div>
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-                            <span
-                              className={`px-2 py-0.5 rounded-md font-semibold tabular-nums ${
-                                passed
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-amber-100 text-amber-900"
-                              }`}
-                            >
-                              {item.rubric.totalScore}/{item.rubric.maxScore}
-                            </span>
-                            <span className="text-slate-500 font-mono tabular-nums">
-                              v{item.version}
-                            </span>
-                            {(item.generatedFormats || ["docx"]).map((fmt) => (
-                              <span
-                                key={fmt}
-                                className="px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded text-xs font-mono text-slate-700"
-                              >
-                                {FORMAT_BADGE[fmt]}
-                              </span>
-                            ))}
-                          </div>
-                        </button>
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-lg border p-2.5 space-y-2 transition-colors ${
+                      isLessonSelected
+                        ? "bg-blue-50/45 border-[#1E3A8A]"
+                        : "bg-slate-50/60 border-slate-200"
+                    }`}
+                  >
+                    {/* Lesson group header */}
+                    <div className="flex items-start gap-2">
+                      <input
+                        type="checkbox"
+                        checked={isLessonChecked}
+                        onChange={() => onToggleCheckedMaterial(item.id)}
+                        aria-label={`Tích chọn bài giảng ${item.lessonTitle}`}
+                        className="mt-0.5 accent-[#1E3A8A] w-3.5 h-3.5 shrink-0 cursor-pointer"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => onSelectMaterial(item.id)}
+                        className="text-left min-w-0 flex-1"
+                      >
+                        <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono">
+                          <span className="font-bold text-[#1E3A8A]">
+                            {item.courseCode}
+                          </span>
+                          <span>·</span>
+                          <span>{shortId}</span>
+                          <span className="ml-auto font-sans font-semibold tabular-nums text-emerald-800">
+                            {item.rubric.totalScore}/{item.rubric.maxScore}
+                          </span>
+                        </div>
+                        <div className="text-[12.5px] font-bold text-slate-900 leading-snug line-clamp-2">
+                          {item.lessonTitle}
+                        </div>
+                      </button>
 
-                        {confirmDeleteId === item.id ? (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onDeleteMaterial(item.id);
-                                setConfirmDeleteId(null);
-                              }}
-                              className="h-8 px-2.5 text-xs font-semibold text-white bg-red-600 rounded-lg"
-                            >
-                              Xóa
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="h-8 px-2 text-xs text-slate-600"
-                            >
-                              Hủy
-                            </button>
-                          </div>
-                        ) : (
+                      {confirmDeleteId === item.id ? (
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteId(item.id)}
-                            title="Xóa học liệu"
-                            className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-white rounded-lg shrink-0"
+                            onClick={() => {
+                              onDeleteMaterial(item.id);
+                              setConfirmDeleteId(null);
+                            }}
+                            className="px-2 py-0.5 text-[11px] font-semibold text-white bg-red-600 rounded"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            Xóa
                           </button>
-                        )}
-                      </div>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-1.5 py-0.5 text-[11px] text-slate-600"
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          title="Xóa bài giảng"
+                          className="p-1 text-slate-400 hover:text-red-600 rounded shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))
-        )}
-      </div>
 
-      {/* TÁC VỤ AI: HỎI · ĐỌC · KIỂM · SỬA */}
-      {materials.length > 0 && (
-        <div className="p-4 border-t border-slate-200 bg-blue-50/50 space-y-2.5 shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-bold text-[#1E3A8A]">
-              Tác vụ AI trên bài đã tích chọn
-            </span>
-            <span className="text-xs font-semibold text-slate-600 tabular-nums">
-              {checkedMaterialIds.length} đã chọn
-            </span>
-          </div>
+                    {/* Uniform card per available format (.docx, .pptx, .mp3, .mp4) */}
+                    <div className="space-y-1.5">
+                      {formats.map((fmt) => {
+                        const meta = FORMAT_META[fmt];
+                        const FormatIcon = meta.Icon;
+                        const draftV = getFormatDraftVersion(item, fmt);
+                        const draftStatus = getFormatDraftStatus(item, fmt);
+                        const dlKey = `draft_${item.id}_${fmt}`;
+                        const isDownloading = downloadingKey === dlKey;
 
-          <div className="grid grid-cols-4 gap-1.5">
-            {(
-              [
-                { key: "ask", label: "Hỏi", Icon: MessageSquare },
-                { key: "read", label: "Đọc", Icon: BookOpenCheck },
-                { key: "check", label: "Kiểm", Icon: FileCheck2 },
-                { key: "edit", label: "Sửa", Icon: PencilLine },
-              ] as const
-            ).map(({ key, label, Icon }) => {
-              const isSelectedMode = actionMode === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  disabled={isRunningMaterialAction || checkedMaterialIds.length === 0}
-                  onClick={() => {
-                    setActionMode(key);
-                    if (key === "read" || key === "check") {
-                      void handleTriggerAction(key);
-                    }
-                  }}
-                  className={`h-9 inline-flex items-center justify-center gap-1 px-2 rounded-lg text-[13px] font-semibold border transition-colors disabled:opacity-45 ${
-                    isSelectedMode
-                      ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
-                      : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
+                        return (
+                          <div
+                            key={fmt}
+                            className="p-2 bg-white border border-slate-200 rounded-md shadow-xs space-y-1.5"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-bold rounded border shrink-0 ${meta.badgeClass}`}
+                              >
+                                <FormatIcon className="w-3 h-3" />
+                                <span>{meta.extLabel}</span>
+                              </span>
+                              <span className="text-[11.5px] font-semibold text-slate-800 truncate flex-1">
+                                {item.lessonTitle}
+                              </span>
+                              <span className="font-mono text-[10.5px] font-bold text-[#1E3A8A] shrink-0">
+                                V.{draftV}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 text-[10px] font-semibold rounded shrink-0 ${
+                                  draftStatus === "Đang sửa"
+                                    ? "bg-amber-100 text-amber-900"
+                                    : "bg-slate-200 text-slate-700"
+                                }`}
+                              >
+                                {draftStatus}
+                              </span>
+                            </div>
 
-          {(actionMode === "ask" || actionMode === "edit") && (
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={actionPrompt}
-                onChange={(e) => setActionPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    actionPrompt.trim() &&
-                    checkedMaterialIds.length > 0
-                  ) {
-                    void handleTriggerAction(actionMode);
-                  }
-                }}
-                disabled={isRunningMaterialAction || checkedMaterialIds.length === 0}
-                placeholder={
-                  actionMode === "ask"
-                    ? "Nhập câu hỏi về bài đã tích..."
-                    : "Nhập yêu cầu sửa nội dung..."
-                }
-                className="flex-1 min-w-0 h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-500/20"
-              />
-              <button
-                type="button"
-                disabled={
-                  isRunningMaterialAction ||
-                  checkedMaterialIds.length === 0 ||
-                  !actionPrompt.trim()
-                }
-                onClick={() => void handleTriggerAction(actionMode)}
-                className="h-10 inline-flex items-center gap-1.5 px-3.5 text-sm font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-45 rounded-lg shrink-0"
-              >
-                {isRunningMaterialAction ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Send className="w-4 h-4" />
-                )}
-                <span>Gửi</span>
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+                            {/* 03 identical buttons: Xem | Sửa | Tải về */}
+                            <div className="grid grid-cols-3 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onSelectMaterial(item.id);
+                                  onOpenReadView(item, fmt);
+                                }}
+                                className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded text-[12px] font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300"
+                              >
+                                <Eye className="w-3 h-3 shrink-0" />
+                                <span>Xem</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onSelectMaterial(item.id);
+                                  onOpenRefineModal(item, fmt);
+                                }}
+                                className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded text-[12px] font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 border border-amber-500/40"
+                              >
+                                <PencilLine className="w-3 h-3 shrink-0" />
+                                <span>Sửa</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDownloading}
+                                onClick={() =>
+                                  void handleDownloadClick(dlKey, item, fmt)
+                                }
+                                className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded text-[12px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50"
+                              >
+                                {isDownloading ? (
+                                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                ) : (
+                                  <Download className="w-3 h-3 shrink-0" />
+                                )}
+                                <span>Tải về</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
 
-      {/* XUẤT BẢN ĐA ĐỊNH DẠNG */}
-      {selectedMaterial && (
-        <div className="p-4 border-t border-slate-200 bg-slate-50 space-y-2.5 shrink-0 max-h-[44vh] overflow-y-auto">
-          <div className="text-[13px] font-bold text-[#1E3A8A]">
-            Xuất bản ({selectedMaterial.courseCode} · v{selectedMaterial.version})
-          </div>
-
-          {/* 1. Word */}
-          <div className="p-2.5 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>1. Word (.docx)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onPreviewFormat("docx")}
-                title="Xem trước"
-                className="w-8 h-8 inline-flex items-center justify-center text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
-              >
-                <Eye className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDocxExport(selectedMaterial, "teacher")}
-                disabled={exportingType === "docx"}
-                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg disabled:opacity-50"
-              >
-                {exportingType === "docx" ? "..." : "Bản GV"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDocxExport(selectedMaterial, "student")}
-                disabled={exportingType === "docx_sv"}
-                title="Bản Sinh viên (ẩn đáp án)"
-                className="h-8 px-2.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg disabled:opacity-50"
-              >
-                {exportingType === "docx_sv" ? "..." : "Bản SV"}
-              </button>
-            </div>
-          </div>
-
-          {/* 2. Slide */}
-          <div className="p-2.5 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
-              <Presentation className="w-4 h-4 text-[#1E3A8A] shrink-0" />
-              <span>
-                2. Slide (.pptx)
-                {selectedMaterial.slides?.length
-                  ? ` (${selectedMaterial.slides.length})`
-                  : ""}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onPreviewFormat("slides");
-                  if (!selectedMaterial.slides?.length) {
-                    void onGenerateSlides();
-                  }
-                }}
-                disabled={isGeneratingSlides}
-                className="h-8 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg disabled:opacity-50"
-              >
-                {isGeneratingSlides ? "..." : selectedMaterial.slides?.length ? "Xem" : "Tạo"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handlePptxExport(selectedMaterial)}
-                disabled={exportingType === "pptx" || !selectedMaterial.slides?.length}
-                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg disabled:opacity-45"
-              >
-                Tải .pptx
-              </button>
-            </div>
-          </div>
-
-          {/* 3. PDF */}
-          <div className="p-2.5 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
-              <FileImage className="w-4 h-4 text-[#1E3A8A] shrink-0" />
-              <span>3. PDF ảnh JPG</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onPreviewFormat("pdf");
-                  if (!selectedMaterial.pdfJpgPages?.length) {
-                    onGeneratePdfJpg();
-                  }
-                }}
-                disabled={isGeneratingPdfJpg}
-                className="h-8 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg disabled:opacity-50"
-              >
-                {isGeneratingPdfJpg ? "..." : selectedMaterial.pdfJpgPages?.length ? "Xem" : "Tạo"}
-              </button>
-              <button
-                type="button"
-                onClick={() => onDownloadPdf(selectedMaterial)}
-                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg"
-              >
-                Tải .pdf
-              </button>
-            </div>
-          </div>
-
-          {/* 4. Audio */}
-          <div className="p-2.5 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
-              <Volume2 className="w-4 h-4 text-[#1E3A8A] shrink-0" />
-              <span>4. Audio (.mp3)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onPreviewFormat("audio");
-                  if (!selectedMaterial.audioDataUrl) {
-                    void onGenerateAudio();
-                  }
-                }}
-                disabled={isGeneratingAudio}
-                className="h-8 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg disabled:opacity-50"
-              >
-                {isGeneratingAudio ? "..." : selectedMaterial.audioDataUrl ? "Nghe" : "Tạo"}
-              </button>
-              <button
-                type="button"
-                onClick={() => onDownloadAudio(selectedMaterial)}
-                disabled={!selectedMaterial.audioDataUrl}
-                className="h-8 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg disabled:opacity-45"
-              >
-                Tải Audio
-              </button>
-            </div>
-          </div>
-
-          {/* 5. Video 3C */}
-          <div className="p-2.5 bg-white border border-slate-200 rounded-xl space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
-                <Film className="w-4 h-4 text-[#1E3A8A] shrink-0" />
-                <span>5. Video 3C (.mp4)</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onPreviewFormat("video");
-                    if (!selectedMaterial.videoScenes?.length) {
-                      void onGenerateVideo();
-                    }
-                  }}
-                  disabled={isGeneratingVideo}
-                  className="h-8 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg disabled:opacity-50"
-                >
-                  {isGeneratingVideo ? "..." : "Kịch bản"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onPreviewFormat("video");
-                    void onRenderMp4();
-                  }}
-                  disabled={isRenderingMp4}
-                  className="h-8 px-2.5 text-xs font-semibold text-slate-900 bg-amber-100 border border-amber-300 hover:bg-amber-200 rounded-lg disabled:opacity-50"
-                >
-                  {isRenderingMp4 ? "..." : "Dựng .mp4"}
-                </button>
-              </div>
-            </div>
-            {(selectedMaterial.videoDataUrl || selectedMaterial.videoScenes?.length) && (
-              <div className="flex items-center justify-end gap-1.5">
-                {selectedMaterial.videoScenes?.length ? (
-                  <button
-                    type="button"
-                    onClick={() => onDownloadVideoScript(selectedMaterial)}
-                    className="h-8 inline-flex items-center gap-1 px-2.5 text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Kịch bản .txt</span>
-                  </button>
-                ) : null}
-                {selectedMaterial.videoDataUrl ? (
-                  <button
-                    type="button"
-                    onClick={() => onDownloadMp4(selectedMaterial)}
-                    className="h-8 inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Tải Video</span>
-                  </button>
-                ) : null}
-              </div>
+                    {/* Optional on-demand generators for unchecked formats */}
+                    {missingFormats.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        <span className="text-[10px] text-slate-500 mr-0.5">
+                          Tạo thêm:
+                        </span>
+                        {missingFormats.map((mf) => {
+                          const busy =
+                            (mf === "pptx" && isGeneratingSlides) ||
+                            (mf === "mp3" && isGeneratingAudio) ||
+                            (mf === "mp4" && (isGeneratingVideo || isRenderingMp4));
+                          return (
+                            <button
+                              key={mf}
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                onSelectMaterial(item.id);
+                                if (mf === "pptx") void onGenerateSlidesFor(item);
+                                else if (mf === "mp3") void onGenerateAudioFor(item);
+                                else void onGenerateVideoFor(item);
+                              }}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#1E3A8A] bg-white border border-blue-200 hover:bg-blue-50 rounded disabled:opacity-50"
+                            >
+                              {busy ? (
+                                <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                              ) : (
+                                <Plus className="w-2.5 h-2.5" />
+                              )}
+                              <span>.{mf}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
 
-          {onDownloadFullZip && (
-            <button
-              type="button"
-              disabled={exportingType === "zip"}
-              onClick={() => void handleZipExport(selectedMaterial)}
-              className="w-full h-10 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl"
-            >
-              <FolderArchive className="w-4 h-4" />
-              <span>
-                {exportingType === "zip" ? "Đang nén..." : "Tải trọn bộ hồ sơ (.zip)"}
-              </span>
-            </button>
+          {/* Collapsible batch AI actions */}
+          {materials.length > 0 && (
+            <div className="border-t border-slate-200 bg-blue-50/60 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowBatchActions((v) => !v)}
+                className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#1E3A8A] hover:bg-blue-100/60"
+              >
+                <span>
+                  Tác vụ AI hàng loạt ({checkedMaterialIds.length} đã tích)
+                </span>
+                <span>{showBatchActions ? "Thu gọn" : "Mở rộng"}</span>
+              </button>
+              {showBatchActions && (
+                <div className="px-3 pb-2 space-y-1.5">
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { key: "ask", label: "Hỏi", Icon: MessageSquare },
+                        { key: "read", label: "Đọc", Icon: BookOpenCheck },
+                        { key: "check", label: "Kiểm", Icon: FileCheck2 },
+                        { key: "edit", label: "Sửa", Icon: PencilLine },
+                      ] as const
+                    ).map(({ key, label, Icon }) => {
+                      const isSelectedMode = actionMode === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          disabled={
+                            isRunningMaterialAction ||
+                            checkedMaterialIds.length === 0
+                          }
+                          onClick={() => {
+                            setActionMode(key);
+                            if (key === "read" || key === "check") {
+                              void handleTriggerAction(key);
+                            }
+                          }}
+                          className={`inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded text-[11.5px] font-semibold border transition-colors disabled:opacity-45 ${
+                            isSelectedMode
+                              ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
+                              : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                          }`}
+                        >
+                          <Icon className="w-3 h-3" />
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {(actionMode === "ask" || actionMode === "edit") && (
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={actionPrompt}
+                        onChange={(e) => setActionPrompt(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === "Enter" &&
+                            actionPrompt.trim() &&
+                            checkedMaterialIds.length > 0
+                          ) {
+                            void handleTriggerAction(actionMode);
+                          }
+                        }}
+                        disabled={
+                          isRunningMaterialAction ||
+                          checkedMaterialIds.length === 0
+                        }
+                        placeholder={
+                          actionMode === "ask"
+                            ? "Nhập câu hỏi cho các bài đã tích..."
+                            : "Nhập yêu cầu sửa hàng loạt..."
+                        }
+                        className="flex-1 min-w-0 px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          isRunningMaterialAction ||
+                          checkedMaterialIds.length === 0 ||
+                          !actionPrompt.trim()
+                        }
+                        onClick={() => void handleTriggerAction(actionMode)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-45 rounded shrink-0"
+                      >
+                        {isRunningMaterialAction ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Send className="w-3 h-3" />
+                        )}
+                        <span>Gửi</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
+        </section>
+
+        {/* DRAGGABLE HORIZONTAL SPLITTER BETWEEN AREA A & AREA B */}
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Kéo thả điều chỉnh chiều cao Khu vực A và Khu vực B"
+          onMouseDown={startVerticalDrag}
+          className="h-2.5 shrink-0 bg-slate-200 hover:bg-[#1E3A8A]/25 border-y border-slate-300 flex items-center justify-center cursor-row-resize transition-colors select-none group"
+        >
+          <GripHorizontal className="w-4 h-3 text-slate-500 group-hover:text-[#1E3A8A]" />
         </div>
-      )}
+
+        {/* KHU VỰC B: KẾT QUẢ BÀI GIẢNG (ĐƯỢC KIỂM DUYỆT) */}
+        <section
+          aria-label="Khu vực B: Kết quả bài giảng được kiểm duyệt"
+          className="flex-1 min-h-[120px] flex flex-col bg-emerald-50/30 overflow-hidden"
+        >
+          <div className="px-3.5 py-2 bg-emerald-900 text-white flex items-center justify-between gap-2 shrink-0">
+            <span className="text-xs font-bold flex items-center gap-1.5 truncate">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span className="truncate">
+                B. Kết quả bài giảng (Được kiểm duyệt)
+              </span>
+            </span>
+            <span className="text-[11px] font-semibold text-emerald-100 tabular-nums shrink-0">
+              {totalApprovedCount} bản
+            </span>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2">
+            {approvedGroups.length === 0 ? (
+              <div className="p-4 bg-white border border-emerald-200 rounded-lg text-center space-y-1.5">
+                <p className="text-xs font-semibold text-slate-700">
+                  Chưa có phiên bản nào được kiểm duyệt
+                </p>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Bấm <strong>[Sửa]</strong> ở Khu vực A → kiểm tra &amp; hiệu đính → bấm{" "}
+                  <strong>[Duyệt &amp; Đóng]</strong> để lưu bản bất biến (TenBaiGiang_V.x.ext) tại đây.
+                </p>
+              </div>
+            ) : (
+              approvedGroups.map(({ mat, items }) => {
+                const isOpen = expandedApprovedIds[mat.id] ?? true;
+                return (
+                  <div
+                    key={mat.id}
+                    className="bg-white border border-emerald-200 rounded-lg overflow-hidden shadow-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedApprovedIds((prev) => ({
+                          ...prev,
+                          [mat.id]: !isOpen,
+                        }))
+                      }
+                      className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left bg-emerald-50/70 hover:bg-emerald-100/60 transition-colors"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {isOpen ? (
+                          <ChevronDown className="w-4 h-4 text-emerald-800 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-emerald-800 shrink-0" />
+                        )}
+                        <span className="text-xs font-bold text-slate-900 truncate">
+                          {mat.lessonTitle}
+                        </span>
+                      </div>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-200/80 text-emerald-950 text-[10px] font-bold tabular-nums shrink-0">
+                        {items.length} bản
+                      </span>
+                    </button>
+
+                    {isOpen && (
+                      <div className="divide-y divide-slate-100">
+                        {items.map((apr) => {
+                          const meta = FORMAT_META[apr.format];
+                          const FormatIcon = meta.Icon;
+                          const dlKey = `apr_${apr.id}`;
+                          const isDownloading = downloadingKey === dlKey;
+
+                          return (
+                            <div
+                              key={apr.id}
+                              className="px-2.5 py-2 space-y-1.5 bg-white hover:bg-slate-50/80"
+                            >
+                              <div className="flex items-start gap-2 min-w-0">
+                                <span
+                                  className={`mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold rounded border shrink-0 ${meta.badgeClass}`}
+                                >
+                                  <FormatIcon className="w-3 h-3" />
+                                  <span>V.{apr.versionNumber}</span>
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div
+                                    className="font-mono text-[11px] font-semibold text-slate-900 break-all leading-snug"
+                                    title={apr.fileName}
+                                  >
+                                    {apr.fileName}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 tabular-nums mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                    <span>
+                                      Duyệt:{" "}
+                                      {new Date(apr.approvedAt).toLocaleString("vi-VN", {
+                                        day: "2-digit",
+                                        month: "2-digit",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      })}
+                                    </span>
+                                    {apr.appliedTemplateName && (
+                                      <span className="text-emerald-800 font-medium break-all">
+                                        · Mẫu: {apr.appliedTemplateName}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* 02 mandatory buttons: Xem & Tải xuống */}
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenReadView(mat, apr.format, apr)
+                                  }
+                                  className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded text-[11.5px] font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300"
+                                >
+                                  <Eye className="w-3 h-3 shrink-0" />
+                                  <span>Xem</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDownloading}
+                                  onClick={() =>
+                                    void handleDownloadClick(
+                                      dlKey,
+                                      mat,
+                                      apr.format,
+                                      apr
+                                    )
+                                  }
+                                  className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded text-[11.5px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50"
+                                >
+                                  {isDownloading ? (
+                                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                  ) : (
+                                    <Download className="w-3 h-3 shrink-0" />
+                                  )}
+                                  <span>Tải xuống</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+      </div>
     </aside>
   );
 };

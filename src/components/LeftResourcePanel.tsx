@@ -1,26 +1,40 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
+  AlertTriangle,
+  BookOpen,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  FileCheck2,
+  Download,
   FileText,
   Layers,
+  Lightbulb,
+  Link2,
   Loader2,
-  PencilLine,
+  Maximize2,
   Play,
   Plus,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
-import type { TemplateKind } from "../obe/types";
 import type {
   CourseItem,
+  CourseSchedule,
   PloMatrixData,
+  ScheduleRow,
+  SupplementaryMaterialItem,
   VutechTemplateData,
 } from "../types/vutech";
-import { extractTextFromUploadedFile } from "../utils/fileReader";
+import {
+  extractTemplateHeadings,
+  extractTextFromUploadedFile,
+  readUploadedTemplateFile,
+} from "../utils/fileReader";
 
 const VUTECH_FACULTIES = [
   "Khoa Công nghệ Thông tin",
@@ -40,22 +54,28 @@ interface LeftResourcePanelProps {
   templateData: VutechTemplateData | null;
   courses: CourseItem[];
   selectedCourseId: string;
+  selectedScheduleSessionNumber: number | null;
   lessonTitle: string;
-  sourceText: string;
-  sourceFileName?: string;
-  lecturerNote: string;
-  requestedTier?: { tier: 1 | 2 | 3; openForm?: boolean; nonce: number } | null;
+  mainTextbookText: string;
+  mainTextbookFileName?: string;
+  supplementaryDocs: SupplementaryMaterialItem[];
+  lecturerIdeas: string;
+  allowStandardKnowledgeFallback: boolean;
   isDesigningTemplate: boolean;
   isAddingCourse: boolean;
   isPipelineRunning: boolean;
+  errorMessage?: string | null;
   onSavePlo: (rawText: string, fileName?: string) => Promise<void>;
-  onUploadTemplate: (content: string, fileName?: string) => void;
+  onUploadTemplate: (payload: {
+    content: string;
+    fileName?: string;
+    originalDocxBase64?: string;
+    detectedHeadings?: string[];
+  }) => void;
   onDesignTemplateWithAI: () => Promise<void>;
   onUpdateTemplateText: (content: string) => void;
-  onUpdateTemplateInstructions: (aiInstructions: string) => void;
-  onOpenTemplateModal: (kind?: TemplateKind) => void;
+  onDeleteTemplate: () => void;
   onAddCourse: (payload: {
-    id?: string;
     name: string;
     code: string;
     credits: number;
@@ -65,11 +85,18 @@ interface LeftResourcePanelProps {
   }) => Promise<void>;
   onDeleteCourse: (courseId: string) => void;
   onSelectCourseId: (courseId: string) => void;
+  onOpenScheduleBuilder: () => void;
+  onExportCourseSchedule: (course: CourseItem, schedule: CourseSchedule) => void;
+  onSelectScheduleRow: (row: ScheduleRow | null) => void;
   onLessonTitleChange: (val: string) => void;
-  onSourceChange: (text: string, fileName?: string) => void;
-  onLecturerNoteChange: (val: string) => void;
+  onSaveMainTextbook: (text: string, fileName?: string) => void;
+  onAddSupplementaryDocs: (docs: SupplementaryMaterialItem[]) => void;
+  onRemoveSupplementaryDoc: (id: string) => void;
+  onLecturerIdeasChange: (val: string) => void;
+  onToggleStandardKnowledgeFallback: (val: boolean) => void;
   onLaunchAgents: () => void;
   onNotifyError: (message: string) => void;
+  desktopWidthPx?: number;
 }
 
 export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
@@ -77,86 +104,116 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   templateData,
   courses,
   selectedCourseId,
+  selectedScheduleSessionNumber,
   lessonTitle,
-  sourceText,
-  sourceFileName,
-  lecturerNote,
-  requestedTier,
+  mainTextbookText,
+  mainTextbookFileName,
+  supplementaryDocs,
+  lecturerIdeas,
+  allowStandardKnowledgeFallback,
   isDesigningTemplate,
   isAddingCourse,
   isPipelineRunning,
+  errorMessage,
   onSavePlo,
   onUploadTemplate,
   onDesignTemplateWithAI,
   onUpdateTemplateText,
-  onUpdateTemplateInstructions,
-  onOpenTemplateModal,
+  onDeleteTemplate,
   onAddCourse,
   onDeleteCourse,
   onSelectCourseId,
+  onOpenScheduleBuilder,
+  onExportCourseSchedule,
+  onSelectScheduleRow,
   onLessonTitleChange,
-  onSourceChange,
-  onLecturerNoteChange,
+  onSaveMainTextbook,
+  onAddSupplementaryDocs,
+  onRemoveSupplementaryDoc,
+  onLecturerIdeasChange,
+  onToggleStandardKnowledgeFallback,
   onLaunchAgents,
   onNotifyError,
+  desktopWidthPx,
 }) => {
   const [openTier, setOpenTier] = useState<1 | 2 | 3>(1);
+  const [ploDraft, setPloDraft] = useState(ploData?.rawText || "");
+  const [ploFileDraft, setPloFileDraft] = useState<string | undefined>(ploData?.fileName);
   const [isSavingPlo, setIsSavingPlo] = useState(false);
-  const [showPloContent, setShowPloContent] = useState(false);
   const [showTemplatePreview, setShowTemplatePreview] = useState(false);
+  const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
+  const [templateDraft, setTemplateDraft] = useState("");
 
   const [showCourseForm, setShowCourseForm] = useState(false);
-  const [editingCourseId, setEditingCourseId] = useState<string | undefined>(undefined);
   const [courseName, setCourseName] = useState("");
   const [courseCode, setCourseCode] = useState("");
   const [courseCredits, setCourseCredits] = useState(3);
   const [courseFaculty, setCourseFaculty] = useState(VUTECH_FACULTIES[0]);
   const [syllabusText, setSyllabusText] = useState("");
   const [syllabusFileName, setSyllabusFileName] = useState<string | undefined>();
-  const [showSyllabusPreview, setShowSyllabusPreview] = useState(false);
 
   const [readingFileTarget, setReadingFileTarget] = useState<string | null>(null);
+  const [showMainTextbookEditor, setShowMainTextbookEditor] = useState(false);
+  const [expandedSuppId, setExpandedSuppId] = useState<string | null>(null);
+  const [refNoteDraft, setRefNoteDraft] = useState("");
+  const [showRefNoteForm, setShowRefNoteForm] = useState(false);
 
   const ploFileRef = useRef<HTMLInputElement | null>(null);
   const templateFileRef = useRef<HTMLInputElement | null>(null);
   const syllabusFileRef = useRef<HTMLInputElement | null>(null);
-  const sourceFileRef = useRef<HTMLInputElement | null>(null);
+  const mainTextbookFileRef = useRef<HTMLInputElement | null>(null);
+  const supplementaryFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (requestedTier) {
-      setOpenTier(requestedTier.tier);
-      if (requestedTier.tier === 2 && requestedTier.openForm) {
-        setEditingCourseId(undefined);
-        setShowCourseForm(true);
-      }
+    if (ploData?.rawText && !ploDraft) {
+      setPloDraft(ploData.rawText);
     }
-  }, [requestedTier]);
+    if (ploData?.fileName && !ploFileDraft) {
+      setPloFileDraft(ploData.fileName);
+    }
+  }, [ploData, ploDraft, ploFileDraft]);
 
   const selectedCourse = courses.find((c) => c.id === selectedCourseId) || null;
-  const hasUploadedMau3 = Boolean(ploData?.rawText?.trim());
-  const hasUploadedMau4 = Boolean(selectedCourse?.syllabusText?.trim());
+  const activeSchedule = selectedCourse?.schedule || null;
+  const selectedScheduleRow =
+    activeSchedule?.rows.find(
+      (r) => r.sessionNumber === selectedScheduleSessionNumber
+    ) || null;
+  const hasAnyLessonSource = Boolean(
+    mainTextbookText.trim() || supplementaryDocs.length > 0 || lecturerIdeas.trim()
+  );
+  const isTier3Ready = Boolean(
+    lessonTitle.trim() && (hasAnyLessonSource || allowStandardKnowledgeFallback)
+  );
 
   const handleFileRead = async (
     file: File,
-    target: "plo" | "template" | "syllabus" | "source"
+    target: "plo" | "template" | "syllabus" | "main_textbook"
   ) => {
     setReadingFileTarget(target);
     try {
+      if (target === "template") {
+        const parsedTemplate = await readUploadedTemplateFile(file);
+        onUploadTemplate({
+          content: parsedTemplate.content,
+          fileName: file.name,
+          originalDocxBase64: parsedTemplate.originalDocxBase64,
+          detectedHeadings: parsedTemplate.detectedHeadings,
+        });
+        setTemplateDraft(parsedTemplate.content);
+        setShowTemplatePreview(true);
+        return;
+      }
+
       const text = await extractTextFromUploadedFile(file);
       if (target === "plo") {
-        setIsSavingPlo(true);
-        try {
-          await onSavePlo(text, file.name);
-        } finally {
-          setIsSavingPlo(false);
-        }
-      } else if (target === "template") {
-        onUploadTemplate(text, file.name);
+        setPloDraft(text);
+        setPloFileDraft(file.name);
       } else if (target === "syllabus") {
         setSyllabusText(text);
         setSyllabusFileName(file.name);
-      } else if (target === "source") {
-        onSourceChange(text, file.name);
+      } else if (target === "main_textbook") {
+        onSaveMainTextbook(text, file.name);
       }
     } catch (err) {
       onNotifyError(err instanceof Error ? err.message : String(err));
@@ -165,19 +222,55 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
     }
   };
 
-  const handleCreateCourseSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!courseCode.trim() || !courseName.trim()) {
-      onNotifyError("Vui lòng nhập Mã môn và Tên học phần.");
+  const handleSupplementaryFiles = async (fileList: FileList) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    setReadingFileTarget("supplementary");
+    try {
+      const added: SupplementaryMaterialItem[] = [];
+      for (const file of files) {
+        const text = await extractTextFromUploadedFile(file);
+        added.push({
+          id: `supp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          fileName: file.name,
+          text,
+          addedAt: Date.now(),
+        });
+      }
+      if (added.length > 0) {
+        onAddSupplementaryDocs(added);
+      }
+    } catch (err) {
+      onNotifyError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setReadingFileTarget(null);
+    }
+  };
+
+  const handleSavePloClick = async () => {
+    const clean = ploDraft.trim();
+    if (!clean) {
+      onNotifyError("Thầy/Cô vui lòng tải tệp hoặc dán nội dung Chuẩn đầu ra PLO trước khi lưu.");
       return;
     }
-    if (!syllabusText.trim() || (!editingCourseId && !syllabusFileName)) {
-      onNotifyError("Bắt buộc tải lên tệp Đề cương học phần – Mẫu 4 (.pdf, .docx, .txt).");
+    setIsSavingPlo(true);
+    try {
+      await onSavePlo(clean, ploFileDraft);
+    } finally {
+      setIsSavingPlo(false);
+    }
+  };
+
+  const handleCreateCourseSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!courseName.trim() || !courseCode.trim() || !syllabusText.trim()) {
+      onNotifyError(
+        "Thầy/Cô vui lòng nhập Tên môn, Mã môn và tải/dán Đề cương chi tiết môn học."
+      );
       return;
     }
     try {
       await onAddCourse({
-        id: editingCourseId,
         name: courseName.trim(),
         code: courseCode.trim().toUpperCase(),
         credits: Math.max(1, Number(courseCredits) || 2),
@@ -185,208 +278,195 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         syllabusText: syllabusText.trim(),
         syllabusFileName,
       });
-      setEditingCourseId(undefined);
       setCourseName("");
       setCourseCode("");
       setCourseCredits(3);
       setSyllabusText("");
       setSyllabusFileName(undefined);
-      setShowSyllabusPreview(false);
       setShowCourseForm(false);
       setOpenTier(3);
     } catch {
-      // Handled by parent
+      // Error surfaced cleanly by parent handler
     }
   };
 
-  const handleStartEditCourse = (c: CourseItem) => {
-    setEditingCourseId(c.id);
-    setCourseCode(c.code);
-    setCourseName(c.name);
-    setCourseCredits(c.credits);
-    setCourseFaculty(c.faculty || VUTECH_FACULTIES[0]);
-    setSyllabusText(c.syllabusText);
-    setSyllabusFileName(c.syllabusFileName);
-    setShowSyllabusPreview(false);
-    setShowCourseForm(true);
-  };
-
-  const inputClass =
-    "w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-500/20";
-  const textareaClass =
-    "w-full p-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 leading-relaxed focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-500/20";
-
   return (
     <aside
-      aria-label="Quản lý tài nguyên 3 tầng"
-      className="w-full lg:w-[375px] xl:w-[400px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col overflow-y-auto"
+      aria-label="Quản lý tài nguyên 3 tầng VUTECH"
+      style={
+        desktopWidthPx
+          ? ({ "--left-panel-w": `${desktopWidthPx}px` } as React.CSSProperties)
+          : undefined
+      }
+      className="w-full lg:w-[var(--left-panel-w,380px)] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col overflow-y-auto"
     >
-      <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Layers className="w-4 h-4 text-[#1E3A8A]" />
-          <h2 className="font-display text-[15px] font-bold text-slate-900">
-            Tài nguyên 3 Tầng
+      <div className="px-3.5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 [container-type:inline-size]">
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+          <Layers className="w-5 h-5 text-[#1E3A8A] shrink-0" />
+          <h2
+            className="font-display leading-none font-bold text-slate-900 whitespace-nowrap"
+            style={{ fontSize: "clamp(12px, 6.1cqw, 25px)" }}
+          >
+            Quản lý Tài nguyên 3 Tầng
           </h2>
         </div>
-        <span className="text-xs font-medium text-slate-500 tabular-nums">
-          {courses.length} môn học
+        <span className="text-[11px] font-semibold text-slate-600 tabular-nums shrink-0 whitespace-nowrap">
+          {courses.length} HP
         </span>
       </div>
 
-      {/* TẦNG 1: BẮT BUỘC TẢI LÊN MẪU 3 (PLO) & MẪU BÀI GIẢNG */}
+      {/* TẦNG 1 */}
       <section className="border-b border-slate-200">
         <button
           type="button"
           onClick={() => setOpenTier(openTier === 1 ? 3 : 1)}
-          className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors"
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left bg-[#1E3A8A] hover:bg-[#172D6E] text-white transition-colors"
         >
-          <div className="text-sm font-bold text-[#1E3A8A] flex items-center gap-2">
-            <span>1. Mẫu 3 (PLO) &amp; Mẫu bài giảng</span>
-            {hasUploadedMau3 ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <span className="px-2 py-0.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md">
-                Bắt buộc
-              </span>
-            )}
+          <div className="min-w-0">
+            <div className="text-[18px] font-bold leading-snug text-white">
+              Tầng 1: Dữ liệu nền tảng Chương trình/Ngành
+            </div>
+            <div className="text-xs text-blue-100 mt-0.5">
+              Chỉ nạp 1 lần duy nhất (PLO & Mẫu VUTECH)
+            </div>
           </div>
           {openTier === 1 ? (
-            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+            <ChevronDown className="w-5 h-5 text-white shrink-0" />
           ) : (
-            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            <ChevronRight className="w-5 h-5 text-white shrink-0" />
           )}
         </button>
 
         {openTier === 1 && (
           <div className="px-4 pb-4 space-y-4">
-            {/* 1A: Tải lên Mẫu 3 (Bắt buộc) */}
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+            {/* 1A: PLO */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-bold text-slate-900">
-                  CTĐT – Mẫu 3 (PLO)
+                <span className="text-xs font-semibold text-slate-800">
+                  1. Chương trình đào tạo (PLO)
                 </span>
-                {hasUploadedMau3 ? (
-                  <span className="px-2 py-0.5 text-xs font-semibold text-emerald-800 bg-emerald-100 rounded-md">
-                    ✓ {ploData?.ploItems.length || 0} PLO
-                  </span>
-                ) : (
-                  <span className="px-2 py-0.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md">
-                    Bắt buộc tải lên
+                {ploData && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 bg-emerald-100 border border-emerald-200 rounded">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>[Đã lưu chuẩn PLO]</span>
                   </span>
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => ploFileRef.current?.click()}
-                disabled={readingFileTarget === "plo" || isSavingPlo}
-                className={`w-full h-10 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold rounded-lg transition-colors ${
-                  hasUploadedMau3
-                    ? "text-[#1E3A8A] bg-white border border-blue-300 hover:bg-blue-50"
-                    : "text-white bg-[#1E3A8A] hover:bg-blue-900"
-                } disabled:opacity-50`}
-              >
-                {readingFileTarget === "plo" || isSavingPlo ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Upload className="w-4 h-4" />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => ploFileRef.current?.click()}
+                  disabled={readingFileTarget === "plo"}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors"
+                >
+                  {readingFileTarget === "plo" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>Tải file (.pdf, .docx, .txt)</span>
+                </button>
+                <input
+                  ref={ploFileRef}
+                  type="file"
+                  accept=".pdf,.docx,.txt,.md"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleFileRead(f, "plo");
+                    e.target.value = "";
+                  }}
+                />
+                {ploFileDraft && (
+                  <span className="text-[11px] text-slate-500 truncate">
+                    {ploFileDraft}
+                  </span>
                 )}
-                <span>
-                  {readingFileTarget === "plo"
-                    ? "Đang đọc tệp Mẫu 3..."
-                    : isSavingPlo
-                      ? "Đang trích xuất PLO..."
-                      : hasUploadedMau3
-                        ? "Tải lại tệp Mẫu 3 khác"
-                        : "Tải lên tệp Mẫu 3 (.pdf, .docx)"}
-                </span>
-              </button>
+              </div>
 
-              <input
-                ref={ploFileRef}
-                type="file"
-                accept=".pdf,.docx,.txt,.md"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleFileRead(f, "plo");
-                  e.target.value = "";
-                }}
+              <textarea
+                rows={4}
+                value={ploDraft}
+                onChange={(e) => setPloDraft(e.target.value)}
+                placeholder="Dán Danh mục Chuẩn đầu ra PLO và Ma trận đóng góp học phần tại đây..."
+                className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
               />
 
-              {hasUploadedMau3 && ploData && (
-                <div className="p-2.5 bg-emerald-50/80 border border-emerald-200 rounded-lg space-y-1.5">
-                  <div className="flex items-center gap-2 text-[13px] font-semibold text-emerald-900">
-                    <FileCheck2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <span className="truncate">
-                      {ploData.fileName || "Đã lưu dữ liệu Mẫu 3"}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowPloContent(!showPloContent)}
-                    className="text-xs font-medium text-[#1E3A8A] hover:underline"
-                  >
-                    {showPloContent
-                      ? "Ẩn nội dung đã đọc"
-                      : `Xem ${ploData.ploItems.length} PLO đã trích xuất`}
-                  </button>
-                  {showPloContent && (
-                    <ul className="pt-1 space-y-1 text-xs text-slate-700 max-h-40 overflow-y-auto">
-                      {ploData.ploItems.map((p, idx) => (
-                        <li key={idx}>
-                          <strong className="text-[#1E3A8A]">{p.code}:</strong>{" "}
-                          {p.description}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* 1B: Mẫu bài giảng & Mô tả cho AI */}
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-bold text-slate-900">
-                  Mẫu bài giảng &amp; Mô tả AI
+                <span className="text-[11px] text-slate-500 tabular-nums">
+                  {ploData
+                    ? `${ploData.ploItems.length} PLO đã trích xuất`
+                    : "Chưa lưu chuẩn PLO"}
                 </span>
                 <button
                   type="button"
-                  onClick={() => onOpenTemplateModal("lesson_plan")}
-                  className="text-[13px] font-semibold text-[#1E3A8A] hover:underline"
+                  onClick={() => void handleSavePloClick()}
+                  disabled={isSavingPlo || !ploDraft.trim()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-45 rounded-md transition-colors"
                 >
-                  Kho mẫu →
+                  {isSavingPlo && <Loader2 className="w-3 h-3 animate-spin" />}
+                  <span>{isSavingPlo ? "Đang trích xuất..." : "Lưu chuẩn PLO"}</span>
                 </button>
               </div>
+            </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => templateFileRef.current?.click()}
-                  disabled={readingFileTarget === "template" || isDesigningTemplate}
-                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-[13px] font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg"
-                >
-                  {readingFileTarget === "template" ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Upload className="w-4 h-4" />
-                  )}
-                  <span>Tải mẫu lên</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void onDesignTemplateWithAI()}
-                  disabled={isDesigningTemplate}
-                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3 text-[13px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-lg"
-                >
-                  {isDesigningTemplate ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-4 h-4 text-amber-300" />
-                  )}
-                  <span>AI tạo mẫu</span>
-                </button>
+            {/* 1B: Mẫu bài giảng VUTECH */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-800">
+                  2. Mẫu bài giảng chuẩn VUTECH
+                </span>
+                {templateData && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 bg-emerald-100 border border-emerald-200 rounded">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>
+                      {templateData.source === "ai"
+                        ? "Mẫu AI gợi ý"
+                        : "Mẫu tải lên"}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="p-2 bg-white border border-slate-200 rounded-md space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[#1E3A8A]">
+                    Chức năng 1: Tải lên mẫu có sẵn
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-snug">
+                    Giữ nguyên file mẫu gốc · AI xuất tệp{" "}
+                    <span className="font-semibold text-slate-700">
+                      Tên bài giảng.docx
+                    </span>{" "}
+                    đúng cấu trúc file mẫu.
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => templateFileRef.current?.click()}
+                      disabled={readingFileTarget === "template" || isDesigningTemplate || isPipelineRunning}
+                      className="inline-flex items-center justify-center gap-1 px-2 py-2 text-[11.5px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-md transition-colors"
+                    >
+                      {readingFileTarget === "template" ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      )}
+                      <span className="truncate">Tải file mẫu mới</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onDeleteTemplate}
+                      disabled={!templateData || isPipelineRunning || isDesigningTemplate}
+                      className="inline-flex items-center justify-center gap-1 px-2 py-2 text-[11.5px] font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 disabled:opacity-40 rounded-md transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">Xóa file mẫu</span>
+                    </button>
+                  </div>
+                </div>
+
                 <input
                   ref={templateFileRef}
                   type="file"
@@ -398,41 +478,82 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                     e.target.value = "";
                   }}
                 />
-              </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="tier1-ai-instructions"
-                  className="block text-[13px] font-semibold text-slate-700"
-                >
-                  Mô tả cho AI làm theo
-                </label>
-                <textarea
-                  id="tier1-ai-instructions"
-                  rows={3}
-                  value={templateData?.aiInstructions || ""}
-                  onChange={(e) => onUpdateTemplateInstructions(e.target.value)}
-                  placeholder="Nhập yêu cầu riêng cho AI (bố cục, văn phong, cách gắn CLO/PLO...). Để trống sẽ dùng quy tắc chuẩn."
-                  className={textareaClass}
-                />
+                <div className="p-2 bg-white border border-slate-200 rounded-md space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[#1E3A8A]">
+                    Chức năng 2: AI thiết kế (Gợi ý) file mẫu
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void onDesignTemplateWithAI().then(() =>
+                        setShowTemplatePreview(true)
+                      );
+                    }}
+                    disabled={isDesigningTemplate}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-md transition-colors"
+                  >
+                    {isDesigningTemplate ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    )}
+                    <span>
+                      {isDesigningTemplate
+                        ? "Đang thiết kế mẫu gợi ý..."
+                        : "AI thiết kế (Gợi ý) mẫu chuẩn VUTECH"}
+                    </span>
+                  </button>
+                </div>
               </div>
 
               {templateData && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowTemplatePreview(!showTemplatePreview)}
-                    className="text-[13px] font-medium text-slate-600 hover:text-[#1E3A8A]"
-                  >
-                    {showTemplatePreview ? "Ẩn khung mẫu" : "Xem / sửa khung mẫu"}
-                  </button>
+                <div className="space-y-2 pt-1">
+                  {templateData.source === "upload" && (
+                    <div className="flex items-start gap-1.5 p-2 bg-emerald-50 border border-emerald-200 rounded text-[11px] text-emerald-900">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-700" />
+                      <span>
+                        Đã khóa bảo vệ file mẫu{" "}
+                        <strong>{templateData.fileName || "đã tải lên"}</strong>{" "}
+                        (không sửa file mẫu gốc).
+                        {templateData.detectedHeadings &&
+                        templateData.detectedHeadings.length > 0
+                          ? ` Đã nhận diện ${templateData.detectedHeadings.length} đề mục cấu trúc.`
+                          : ""}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowTemplatePreview(!showTemplatePreview)}
+                      className="text-xs font-medium text-[#1E3A8A] hover:underline"
+                    >
+                      {showTemplatePreview
+                        ? "Thu gọn xem nhanh"
+                        : "Xem nhanh cấu trúc mẫu"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTemplateDraft(templateData.content);
+                        setIsTemplateModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded transition-colors"
+                    >
+                      <Maximize2 className="w-3 h-3" />
+                      <span>Xem & Chỉnh sửa / Bổ sung</span>
+                    </button>
+                  </div>
+
                   {showTemplatePreview && (
                     <textarea
-                      rows={5}
+                      rows={6}
                       value={templateData.content}
                       onChange={(e) => onUpdateTemplateText(e.target.value)}
-                      placeholder="Khung cấu trúc mẫu bài giảng..."
-                      className={`${textareaClass} mt-2`}
+                      aria-label="Xem và chỉnh sửa nội dung mẫu bài giảng"
+                      className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                     />
                   )}
                 </div>
@@ -442,191 +563,178 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         )}
       </section>
 
-      {/* TẦNG 2: BẮT BUỘC TẢI LÊN MẪU 4 (ĐỀ CƯƠNG HỌC PHẦN - CLO) */}
+      {/* TẦNG 2 */}
       <section className="border-b border-slate-200">
         <button
           type="button"
           onClick={() => setOpenTier(openTier === 2 ? 3 : 2)}
-          className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors"
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left bg-[#0F766E] hover:bg-[#0D625C] text-white transition-colors"
         >
-          <div className="text-sm font-bold text-[#1E3A8A] flex items-center gap-2">
-            <span>2. Học phần – Mẫu 4 (CLO)</span>
-            {courses.length > 0 ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <span className="px-2 py-0.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md">
-                Bắt buộc
-              </span>
-            )}
+          <div className="min-w-0">
+            <div className="text-[18px] font-bold leading-snug text-white">
+              Tầng 2: Quản lý học phần giảng dạy
+            </div>
+            <div className="text-xs text-teal-100 mt-0.5">
+              Nạp Đề cương chi tiết 1 lần cho mỗi môn dạy
+            </div>
           </div>
           {openTier === 2 ? (
-            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+            <ChevronDown className="w-5 h-5 text-white shrink-0" />
           ) : (
-            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            <ChevronRight className="w-5 h-5 text-white shrink-0" />
           )}
         </button>
 
         {openTier === 2 && (
           <div className="px-4 pb-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] text-slate-600">
-                Danh sách ({courses.length})
+              <span className="text-xs text-slate-600 tabular-nums">
+                Danh sách môn ({courses.length})
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  setEditingCourseId(undefined);
-                  setShowCourseForm(!showCourseForm);
-                }}
-                className="h-9 inline-flex items-center gap-1.5 px-3 text-[13px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg"
+                onClick={() => setShowCourseForm(!showCourseForm)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-md transition-colors"
               >
-                <Plus className="w-4 h-4" />
-                <span>Thêm môn (Mẫu 4)</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Thêm môn học mới</span>
               </button>
             </div>
 
             {showCourseForm && (
               <form
                 onSubmit={(e) => void handleCreateCourseSubmit(e)}
-                className="p-3.5 bg-blue-50/60 border border-blue-200 rounded-xl space-y-3"
+                className="p-3 bg-blue-50/70 border border-blue-200 rounded-lg space-y-2.5"
               >
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Mã học phần *
+                    </label>
+                    <input
+                      type="text"
+                      value={courseCode}
+                      onChange={(e) => setCourseCode(e.target.value)}
+                      placeholder="VD: CNTT301"
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Số tín chỉ *
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={courseCredits}
+                      onChange={(e) => setCourseCredits(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    Tên học phần *
+                  </label>
                   <input
                     type="text"
-                    value={courseCode}
-                    onChange={(e) => setCourseCode(e.target.value)}
-                    placeholder="Mã môn (VD: CNTT301)"
-                    className={inputClass}
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    value={courseCredits}
-                    onChange={(e) => setCourseCredits(Number(e.target.value))}
-                    placeholder="Số tín chỉ"
-                    className={`${inputClass} tabular-nums`}
+                    value={courseName}
+                    onChange={(e) => setCourseName(e.target.value)}
+                    placeholder="VD: Kỹ thuật Vi điều khiển & Hệ thống nhúng"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                   />
                 </div>
 
-                <input
-                  type="text"
-                  value={courseName}
-                  onChange={(e) => setCourseName(e.target.value)}
-                  placeholder="Tên học phần"
-                  className={inputClass}
-                />
-
-                <select
-                  value={courseFaculty}
-                  onChange={(e) => setCourseFaculty(e.target.value)}
-                  className={inputClass}
-                >
-                  {VUTECH_FACULTIES.map((fac) => (
-                    <option key={fac} value={fac}>
-                      {fac}
-                    </option>
-                  ))}
-                </select>
-
-                {/* Tải tệp Mẫu 4 bắt buộc */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold text-slate-800">
-                      Tệp Đề cương – Mẫu 4
-                    </span>
-                    <span className="px-2 py-0.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md">
-                      Bắt buộc
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => syllabusFileRef.current?.click()}
-                    disabled={readingFileTarget === "syllabus"}
-                    className={`w-full h-10 inline-flex items-center justify-center gap-2 px-3 text-sm font-semibold rounded-lg transition-colors ${
-                      syllabusFileName
-                        ? "text-[#1E3A8A] bg-white border border-blue-300 hover:bg-blue-50"
-                        : "text-white bg-[#1E3A8A] hover:bg-blue-900"
-                    }`}
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    Khoa chuyên môn VUTECH
+                  </label>
+                  <select
+                    value={courseFaculty}
+                    onChange={(e) => setCourseFaculty(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                   >
-                    {readingFileTarget === "syllabus" ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Upload className="w-4 h-4" />
-                    )}
-                    <span>
-                      {readingFileTarget === "syllabus"
-                        ? "Đang đọc tệp Mẫu 4..."
-                        : syllabusFileName
-                          ? "Đổi tệp Mẫu 4 khác"
-                          : "Tải lên tệp Mẫu 4 (.pdf, .docx)"}
-                    </span>
-                  </button>
+                    {VUTECH_FACULTIES.map((fac) => (
+                      <option key={fac} value={fac}>
+                        {fac}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                  <input
-                    ref={syllabusFileRef}
-                    type="file"
-                    accept=".pdf,.docx,.txt,.md"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleFileRead(f, "syllabus");
-                      e.target.value = "";
-                    }}
-                  />
-
-                  {syllabusFileName && (
-                    <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg space-y-1">
-                      <div className="flex items-center gap-2 text-[13px] font-semibold text-emerald-900">
-                        <FileCheck2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                        <span className="truncate">{syllabusFileName}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowSyllabusPreview(!showSyllabusPreview)}
-                        className="text-xs font-medium text-[#1E3A8A] hover:underline"
-                      >
-                        {showSyllabusPreview ? "Ẩn nội dung đã đọc" : "Xem nội dung đã đọc"}
-                      </button>
-                      {showSyllabusPreview && (
-                        <textarea
-                          rows={4}
-                          value={syllabusText}
-                          onChange={(e) => setSyllabusText(e.target.value)}
-                          className={`${textareaClass} mt-1`}
-                        />
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-medium text-slate-700">
+                      Đề cương chi tiết môn học *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => syllabusFileRef.current?.click()}
+                      disabled={readingFileTarget === "syllabus"}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1E3A8A] bg-white border border-blue-200 hover:bg-blue-50 rounded"
+                    >
+                      {readingFileTarget === "syllabus" ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Upload className="w-3 h-3" />
                       )}
+                      <span>Tải đề cương (.pdf, .docx, .txt)</span>
+                    </button>
+                    <input
+                      ref={syllabusFileRef}
+                      type="file"
+                      accept=".pdf,.docx,.txt,.md"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleFileRead(f, "syllabus");
+                        e.target.value = "";
+                      }}
+                    />
+                  </div>
+                  {syllabusFileName && (
+                    <div className="text-[11px] text-slate-600 truncate">
+                      Tệp đã chọn: {syllabusFileName}
                     </div>
                   )}
+                  <textarea
+                    rows={4}
+                    value={syllabusText}
+                    onChange={(e) => setSyllabusText(e.target.value)}
+                    placeholder="Dán nội dung Đề cương chi tiết (gồm các CLO và Danh mục chương/bài) để AI tự trích xuất..."
+                    className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  />
                 </div>
 
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowCourseForm(false);
-                      setEditingCourseId(undefined);
-                    }}
-                    className="h-9 px-3 text-[13px] font-medium text-slate-600 hover:text-slate-900 rounded-lg"
+                    onClick={() => setShowCourseForm(false)}
+                    className="px-3 py-1.5 text-xs text-slate-600 hover:text-slate-900"
                   >
                     Hủy
                   </button>
                   <button
                     type="submit"
-                    disabled={isAddingCourse || !syllabusText.trim()}
-                    className="h-9 inline-flex items-center gap-1.5 px-4 text-[13px] font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-45 rounded-lg"
+                    disabled={isAddingCourse}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-md"
                   >
-                    {isAddingCourse && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <span>{editingCourseId ? "Cập nhật" : "Lưu môn học"}</span>
+                    {isAddingCourse && <Loader2 className="w-3 h-3 animate-spin" />}
+                    <span>
+                      {isAddingCourse
+                        ? "AI đang trích xuất CLO..."
+                        : "Lưu & Trích xuất CLO"}
+                    </span>
                   </button>
                 </div>
               </form>
             )}
 
             {courses.length === 0 ? (
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-[13px] text-slate-600">
-                Chưa có học phần. Bấm <strong>Thêm môn (Mẫu 4)</strong> để tải lên Đề cương học phần.
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-500">
+                Chưa có học phần nào. Thầy/Cô bấm <strong>+ Thêm môn học mới</strong> để nạp đề cương chi tiết.
               </div>
             ) : (
               <div className="space-y-2">
@@ -635,48 +743,39 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                   return (
                     <div
                       key={c.id}
-                      className={`p-3 rounded-xl border flex items-start justify-between gap-2 transition-colors ${
+                      className={`p-2.5 rounded-lg border transition-colors ${
                         isSelected
                           ? "bg-blue-50/70 border-[#1E3A8A]"
                           : "bg-white border-slate-200 hover:border-slate-300"
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectCourseId(c.id);
-                          setOpenTier(3);
-                        }}
-                        className="text-left min-w-0 flex-1"
-                      >
-                        <div className="text-sm font-bold text-[#1E3A8A] truncate">
-                          {c.code} · {c.name}
-                        </div>
-                        <div className="text-xs text-slate-600 mt-1 tabular-nums">
-                          {c.credits} TC · {c.clos.length} CLO · {c.chapters.length} chương
-                        </div>
-                        {c.syllabusFileName && (
-                          <div className="text-xs text-emerald-700 mt-0.5 truncate">
-                            ✓ Mẫu 4: {c.syllabusFileName}
-                          </div>
-                        )}
-                      </button>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => handleStartEditCourse(c)}
-                          title="Sửa môn học"
-                          className="w-8 h-8 inline-flex items-center justify-center text-slate-500 hover:text-[#1E3A8A] hover:bg-white rounded-lg"
+                          onClick={() => {
+                            onSelectCourseId(c.id);
+                            setOpenTier(3);
+                          }}
+                          className="text-left min-w-0 flex-1"
                         >
-                          <PencilLine className="w-4 h-4" />
+                          <div className="text-xs font-bold text-[#1E3A8A] truncate">
+                            {c.code} · {c.name}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
+                            {c.credits} TC · {c.clos.length} CLO · {c.chapters.length} bài/chương
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {c.faculty}
+                          </div>
                         </button>
                         <button
                           type="button"
                           onClick={() => onDeleteCourse(c.id)}
                           title="Xóa môn học"
-                          className="w-8 h-8 inline-flex items-center justify-center text-slate-500 hover:text-red-600 hover:bg-white rounded-lg"
+                          aria-label={`Xóa môn ${c.name}`}
+                          className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors shrink-0"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -688,142 +787,580 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
         )}
       </section>
 
-      {/* TẦNG 3: SOẠN BÀI GIẢNG */}
+      {/* TẦNG 3 */}
       <section className="flex-1">
         <button
           type="button"
           onClick={() => setOpenTier(3)}
-          className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors"
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left bg-[#B45309] hover:bg-[#964407] text-white transition-colors"
         >
-          <div className="text-sm font-bold text-[#1E3A8A]">
-            3. Soạn bài giảng
+          <div className="min-w-0">
+            <div className="text-[18px] font-bold leading-snug text-white">
+              Tầng 3: Tạo học liệu cho bài giảng
+            </div>
+            <div className="text-xs text-amber-100 mt-0.5">
+              Chọn môn, bài giảng và tài liệu nguồn
+            </div>
           </div>
           {openTier === 3 ? (
-            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+            <ChevronDown className="w-5 h-5 text-white shrink-0" />
           ) : (
-            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            <ChevronRight className="w-5 h-5 text-white shrink-0" />
           )}
         </button>
 
         {openTier === 3 && (
           <div className="px-4 pb-5 space-y-3">
-            <select
-              aria-label="Chọn Học phần"
-              value={selectedCourseId}
-              onChange={(e) => onSelectCourseId(e.target.value)}
-              className={inputClass}
-            >
-              <option value="">Chọn học phần...</option>
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code} — {c.name}
-                </option>
-              ))}
-            </select>
-
-            {selectedCourse && selectedCourse.chapters.length > 0 && (
-              <select
-                aria-label="Chọn chương từ Mẫu 4"
-                value={
-                  selectedCourse.chapters.includes(lessonTitle) ? lessonTitle : ""
-                }
-                onChange={(e) => {
-                  if (e.target.value) onLessonTitleChange(e.target.value);
-                }}
-                className={`${inputClass} bg-slate-50`}
+            {/* BƯỚC 1: CHỌN HỌC PHẦN & KIỂM TRA TRẠNG THÁI LỊCH TRÌNH */}
+            <div className="space-y-2">
+              <label
+                htmlFor="tier3-course-select"
+                className="block text-xs font-bold text-[#1E3A8A]"
               >
-                <option value="">Chọn nhanh chương từ Mẫu 4...</option>
-                {selectedCourse.chapters.map((ch, idx) => (
-                  <option key={idx} value={ch}>
-                    {ch}
+                Bước 1 · Chọn Học phần (từ Tầng 2)
+              </label>
+              <select
+                id="tier3-course-select"
+                value={selectedCourseId}
+                onChange={(e) => onSelectCourseId(e.target.value)}
+                className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+              >
+                <option value="">-- Chọn học phần giảng dạy --</option>
+                {courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.code} — {c.name} ({c.credits} TC)
                   </option>
                 ))}
               </select>
-            )}
 
-            <input
-              type="text"
-              value={lessonTitle}
-              onChange={(e) => onLessonTitleChange(e.target.value)}
-              placeholder="Nhập tên bài / chương cần soạn..."
-              className={inputClass}
-            />
+              {selectedCourse && (
+                activeSchedule ? (
+                  <div className="p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-lg space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold text-emerald-900 flex flex-wrap items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          <span>Đã có Lịch trình</span>
+                          <span
+                            className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border ${
+                              activeSchedule.scheduleType === "practice"
+                                ? "bg-amber-50 text-amber-900 border-amber-300"
+                                : "bg-blue-50 text-[#1E3A8A] border-blue-200"
+                            }`}
+                          >
+                            {activeSchedule.scheduleType === "practice"
+                              ? "Thực hành · 4 tiết (4 giờ)"
+                              : "Lý thuyết"}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-emerald-900/85 mt-0.5 tabular-nums">
+                          {activeSchedule.scheduledCount}/{activeSchedule.totalCourseSessions} buổi
+                          {activeSchedule.totalPeriodsScheduled
+                            ? ` (${activeSchedule.totalPeriodsScheduled} tiết · ${activeSchedule.totalHoursScheduled} giờ)`
+                            : ""}{" "}
+                          · {activeSchedule.startDate} – {activeSchedule.endDate}
+                        </div>
+                        <div className="text-[10px] text-slate-600 mt-0.5">
+                          {activeSchedule.periods} · {activeSchedule.room} · GV: {activeSchedule.lecturer}
+                        </div>
+                      </div>
+                    </div>
+                    {activeSchedule.warningMessage && (
+                      <div className="text-[10px] text-amber-900 bg-amber-50 border border-amber-200 rounded p-1.5 flex items-start gap-1">
+                        <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-amber-600" />
+                        <span>Thiếu {activeSchedule.shortageCount} buổi. Cần gia hạn ngày kết thúc.</span>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={onOpenScheduleBuilder}
+                        className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-[#1E3A8A] bg-white border border-emerald-300 hover:bg-emerald-50 rounded-md transition-colors"
+                      >
+                        <CalendarDays className="w-3 h-3" />
+                        <span>Xem / Sửa lịch trình</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onExportCourseSchedule(selectedCourse, activeSchedule)}
+                        title="Tải lịch trình theo mẫu gốc"
+                        className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Tải .{activeSchedule.template.fileType}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+                    <div className="text-[11px] text-amber-900 leading-snug">
+                      Học phần <strong>{selectedCourse.code}</strong> chưa có Lịch trình giảng dạy.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenScheduleBuilder}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-md transition-colors"
+                    >
+                      <CalendarDays className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Bước 2: Tạo Lịch trình giảng dạy</span>
+                    </button>
+                  </div>
+                )
+              )}
+            </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-slate-700">
-                  Giáo trình / Tài liệu nguồn
-                </span>
-                <button
-                  type="button"
-                  onClick={() => sourceFileRef.current?.click()}
-                  disabled={readingFileTarget === "source"}
-                  className="h-9 inline-flex items-center gap-1.5 px-3 text-[13px] font-semibold text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg"
-                >
-                  {readingFileTarget === "source" ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <FileText className="w-4 h-4" />
+            {/* BƯỚC 3: TẠO BÀI GIẢNG */}
+            <div className="pt-2 border-t border-slate-200 space-y-2">
+              <div className="text-xs font-bold text-[#1E3A8A]">
+                Bước 3 · Chọn bài giảng &amp; Cấu hình nguồn dữ liệu
+              </div>
+
+              {activeSchedule && activeSchedule.rows.length > 0 ? (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tier3-schedule-lesson-select"
+                    className="block text-[11px] font-semibold text-slate-700"
+                  >
+                    Chọn bài giảng từ Lịch trình (Bước 2) *
+                  </label>
+                  <select
+                    id="tier3-schedule-lesson-select"
+                    value={selectedScheduleSessionNumber ?? ""}
+                    onChange={(e) => {
+                      const num = Number(e.target.value);
+                      const row = activeSchedule.rows.find((r) => r.sessionNumber === num) || null;
+                      onSelectScheduleRow(row);
+                    }}
+                    className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  >
+                    <option value="">-- Chọn buổi / bài giảng trong lịch trình --</option>
+                    {activeSchedule.rows
+                      .filter((r) => !r.isSectionHeader)
+                      .map((r) => (
+                        <option key={r.sessionNumber} value={r.sessionNumber}>
+                          Bài {r.sessionNumber} ({r.date}) — {r.lessonContent}
+                          {r.durationHours ? ` (${r.durationHours} giờ)` : ""}
+                        </option>
+                      ))}
+                  </select>
+                  {selectedScheduleRow && (
+                    <div className="p-2 bg-blue-50 border border-blue-200 rounded-md text-[11px] text-[#1E3A8A] tabular-nums">
+                      <strong>Buổi {selectedScheduleRow.sessionNumber}</strong> · {selectedScheduleRow.dayLabel}, {selectedScheduleRow.date} ·{" "}
+                      <strong>{selectedScheduleRow.periods}</strong> (
+                      {selectedScheduleRow.durationMinutes ??
+                        (activeSchedule.scheduleType === "practice"
+                          ? 240
+                          : selectedScheduleRow.periodCount * 50)}{" "}
+                      phút dự kiến) · {selectedScheduleRow.room}
+                    </div>
                   )}
-                  <span>Tải file</span>
-                </button>
+                </div>
+              ) : (
+                selectedCourse && selectedCourse.chapters.length > 0 && (
+                  <div>
+                    <label
+                      htmlFor="tier3-chapter-select"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      Chọn nhanh Bài/Chương từ Đề cương (Tầng 2)
+                    </label>
+                    <select
+                      id="tier3-chapter-select"
+                      value={
+                        selectedCourse.chapters.includes(lessonTitle) ? lessonTitle : ""
+                      }
+                      onChange={(e) => {
+                        if (e.target.value) onLessonTitleChange(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                    >
+                      <option value="">-- Hoặc tự nhập tên bài bên dưới --</option>
+                      {selectedCourse.chapters.map((ch, idx) => (
+                        <option key={idx} value={ch}>
+                          {ch}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )
+              )}
+
+              <div>
+                <label
+                  htmlFor="tier3-lesson-title"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Tên Bài / Chương cần soạn *
+                </label>
                 <input
-                  ref={sourceFileRef}
+                  id="tier3-lesson-title"
+                  type="text"
+                  value={lessonTitle}
+                  onChange={(e) => onLessonTitleChange(e.target.value)}
+                  placeholder="VD: Chương 2: Kiến trúc Vi điều khiển & Ngắt ngoài"
+                  className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                />
+              </div>
+            </div>
+
+            {/* TÀI LIỆU BÀI GIẢNG (3 THÀNH PHẦN) */}
+            <div className="space-y-3 pt-1">
+              <div className="text-[11px] font-bold text-slate-700 border-b border-slate-200 pb-1">
+                Thứ tự ưu tiên nguồn: Kịch bản GV → Tài liệu chính → Tài liệu tham khảo
+              </div>
+
+              {/* 1. Tài liệu chính - Chỉ tải 1 lần */}
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800">
+                    1. Tài liệu chính (Giáo trình / Sách)
+                  </span>
+                  {mainTextbookText.trim() ? (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 bg-emerald-100 border border-emerald-200 rounded shrink-0">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Chỉ tải 1 lần</span>
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-medium text-slate-500 shrink-0">
+                      Lưu theo học phần
+                    </span>
+                  )}
+                </div>
+
+                {mainTextbookText.trim() ? (
+                  <div className="space-y-1.5">
+                    <div className="p-2 bg-white border border-emerald-200 rounded-md flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold text-emerald-900 truncate">
+                          {mainTextbookFileName || "Giáo trình chính đã lưu"}
+                        </div>
+                        <div className="text-[10px] text-slate-500 tabular-nums">
+                          {mainTextbookText.trim().length.toLocaleString("vi-VN")} ký tự · Tự động dùng cho các bài tiếp theo
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => mainTextbookFileRef.current?.click()}
+                        disabled={readingFileTarget === "main_textbook"}
+                        className="px-2 py-1 text-[11px] font-medium text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded shrink-0"
+                      >
+                        Đổi tệp
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowMainTextbookEditor(!showMainTextbookEditor)}
+                      className="text-[11px] font-medium text-[#1E3A8A] hover:underline"
+                    >
+                      {showMainTextbookEditor
+                        ? "Thu gọn nội dung giáo trình"
+                        : "Xem / chỉnh sửa nội dung tài liệu chính"}
+                    </button>
+                    {showMainTextbookEditor && (
+                      <textarea
+                        rows={4}
+                        value={mainTextbookText}
+                        onChange={(e) =>
+                          onSaveMainTextbook(e.target.value, mainTextbookFileName)
+                        }
+                        className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => mainTextbookFileRef.current?.click()}
+                      disabled={readingFileTarget === "main_textbook"}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-[#1E3A8A] bg-white border border-blue-200 hover:bg-blue-50 rounded-md transition-colors"
+                    >
+                      {readingFileTarget === "main_textbook" ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>Tải tài liệu chính (.pdf, .docx, .txt)</span>
+                    </button>
+                    <textarea
+                      rows={3}
+                      value={mainTextbookText}
+                      onChange={(e) =>
+                        onSaveMainTextbook(e.target.value, mainTextbookFileName)
+                      }
+                      placeholder="Hoặc dán nội dung giáo trình/sách chính vào đây (lưu cố định dùng nhiều lần)..."
+                      className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                    />
+                  </div>
+                )}
+
+                <input
+                  ref={mainTextbookFileRef}
                   type="file"
                   accept=".pdf,.docx,.txt,.md"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) void handleFileRead(f, "source");
+                    if (f) void handleFileRead(f, "main_textbook");
                     e.target.value = "";
                   }}
                 />
               </div>
-              {sourceFileName && (
-                <div className="text-xs text-slate-600 truncate">
-                  {sourceFileName}
+
+              {/* 2. Tài liệu bổ sung - Tải lên khi cần */}
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800">
+                    2. Tài liệu bổ sung (tải khi cần)
+                  </span>
+                  <span className="text-[11px] text-slate-500 tabular-nums">
+                    {supplementaryDocs.length} tệp
+                  </span>
                 </div>
-              )}
-              <textarea
-                rows={4}
-                value={sourceText}
-                onChange={(e) => onSourceChange(e.target.value, sourceFileName)}
-                placeholder="Tải file hoặc dán nội dung giáo trình..."
-                className={textareaClass}
-              />
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => supplementaryFileRef.current?.click()}
+                    disabled={readingFileTarget === "supplementary"}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors"
+                  >
+                    {readingFileTarget === "supplementary" ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5 text-[#1E3A8A]" />
+                    )}
+                    <span>Tải file bổ trợ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRefNoteForm(!showRefNoteForm)}
+                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#1E3A8A] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-md transition-colors shrink-0"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>Dán link/case</span>
+                  </button>
+                </div>
+                {showRefNoteForm && (
+                  <div className="p-2 bg-white border border-blue-200 rounded-md space-y-1.5">
+                    <textarea
+                      rows={3}
+                      value={refNoteDraft}
+                      onChange={(e) => setRefNoteDraft(e.target.value)}
+                      placeholder="Dán link bài báo, số liệu thực tiễn hoặc tóm tắt case study..."
+                      className="w-full p-1.5 text-[11px] bg-slate-50 border border-slate-300 rounded text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowRefNoteForm(false);
+                          setRefNoteDraft("");
+                        }}
+                        className="px-2 py-1 text-[11px] text-slate-600"
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clean = refNoteDraft.trim();
+                          if (!clean) return;
+                          onAddSupplementaryDocs([
+                            {
+                              id: `supp_note_${Date.now()}`,
+                              fileName: clean.startsWith("http")
+                                ? `Liên kết: ${clean.slice(0, 38)}`
+                                : `Ghi chú tham khảo (${new Date().toLocaleDateString("vi-VN")})`,
+                              text: clean,
+                              addedAt: Date.now(),
+                            },
+                          ]);
+                          setRefNoteDraft("");
+                          setShowRefNoteForm(false);
+                        }}
+                        className="px-2.5 py-1 text-[11px] font-semibold text-white bg-[#1E3A8A] rounded"
+                      >
+                        Thêm nguồn
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <input
+                  ref={supplementaryFileRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.docx,.txt,.md"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files) void handleSupplementaryFiles(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+
+                {supplementaryDocs.length > 0 && (
+                  <div className="space-y-1.5">
+                    {supplementaryDocs.map((docItem) => {
+                      const isExpanded = expandedSuppId === docItem.id;
+                      return (
+                        <div
+                          key={docItem.id}
+                          className="p-2 bg-white border border-slate-200 rounded-md space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedSuppId(isExpanded ? null : docItem.id)
+                              }
+                              className="min-w-0 flex-1 text-left flex items-center gap-1.5"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-[#1E3A8A] shrink-0" />
+                              <span className="text-[11px] font-medium text-slate-800 truncate">
+                                {docItem.fileName}
+                              </span>
+                              <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
+                                ({docItem.text.length.toLocaleString("vi-VN")} kt)
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveSupplementaryDoc(docItem.id)}
+                              aria-label={`Xóa tài liệu bổ sung ${docItem.fileName}`}
+                              className="p-0.5 text-slate-400 hover:text-red-600 rounded shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          {isExpanded && (
+                            <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-700 max-h-28 overflow-y-auto whitespace-pre-line">
+                              {docItem.text.slice(0, 1200)}
+                              {docItem.text.length > 1200 ? "..." : ""}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Ý tưởng giảng dạy & Kịch bản bổ sung */}
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                <label
+                  htmlFor="tier3-lecturer-ideas"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-slate-800"
+                >
+                  <Lightbulb className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>3. Ý tưởng giảng dạy & Kịch bản bổ sung</span>
+                </label>
+                <textarea
+                  id="tier3-lecturer-ideas"
+                  rows={4}
+                  value={lecturerIdeas}
+                  onChange={(e) => onLecturerIdeasChange(e.target.value)}
+                  placeholder="Nhập ý tưởng sư phạm, tình huống thực tế muốn lồng ghép, kịch bản dẫn nhập/video vi mô, hoặc yêu cầu trọng tâm riêng cho bài giảng..."
+                  className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                />
+              </div>
             </div>
 
-            <input
-              type="text"
-              value={lecturerNote}
-              onChange={(e) => onLecturerNoteChange(e.target.value)}
-              placeholder="Ghi chú riêng cho buổi học này (tùy chọn)..."
-              className={inputClass}
-            />
+            {!hasAnyLessonSource && (
+              <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-lg space-y-2 text-[11px] text-amber-950">
+                <div className="font-semibold flex items-start gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    Cả 3 nguồn (Tài liệu chính, Tài liệu tham khảo, Ý tưởng GV) đang trống. Vui lòng cung cấp ít nhất 01 nguồn hoặc xác nhận cho phép AI sinh theo kiến thức chuẩn &amp; đề cương Tầng 2.
+                  </span>
+                </div>
+                <label className="flex items-start gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={allowStandardKnowledgeFallback}
+                    onChange={(e) => onToggleStandardKnowledgeFallback(e.target.checked)}
+                    className="mt-0.5 accent-[#1E3A8A]"
+                  />
+                  <span className="font-medium text-amber-950">
+                    Xác nhận cho phép sinh dựa trên kiến thức chuẩn và đề cương Tầng 2.
+                  </span>
+                </label>
+              </div>
+            )}
 
-            {(!hasUploadedMau3 || !hasUploadedMau4) && (
-              <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg flex flex-wrap items-center gap-3 text-[13px] text-amber-900">
-                {!hasUploadedMau3 && (
+            {/* Kiểm tra nhanh điều kiện sẵn sàng trước khi khởi chạy */}
+            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5 text-[11px]">
+              <div className="font-bold text-[#1E3A8A]">
+                Điều kiện khởi chạy 6 AI Agents:
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className={ploData ? "text-emerald-700 font-medium" : "text-amber-800 font-medium"}>
+                  {ploData ? "✓ Đã lưu chuẩn PLO (Tầng 1)" : "• Chưa lưu chuẩn PLO (Tầng 1)"}
+                </span>
+                {!ploData && (
                   <button
                     type="button"
                     onClick={() => setOpenTier(1)}
-                    className="underline font-semibold"
+                    className="text-[#1E3A8A] font-semibold hover:underline shrink-0"
                   >
-                    + Tải lên Mẫu 3 (Bắt buộc)
+                    Mở Tầng 1
                   </button>
                 )}
-                {!hasUploadedMau4 && (
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className={templateData ? "text-emerald-700 font-medium truncate" : "text-amber-800 font-medium"}>
+                  {templateData
+                    ? `✓ Mẫu hiện hành: ${templateData.fileName || (templateData.source === "ai" ? "Mẫu thiết kế AI VUTECH" : "Đã nạp")}`
+                    : "• Chưa có Mẫu bài giảng VUTECH"}
+                </span>
+                {!templateData && (
+                  <button
+                    type="button"
+                    onClick={() => setOpenTier(1)}
+                    className="text-[#1E3A8A] font-semibold hover:underline shrink-0"
+                  >
+                    Mở Tầng 1
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className={selectedCourse ? "text-emerald-700 font-medium" : "text-amber-800 font-medium"}>
+                  {selectedCourse ? `✓ Học phần: ${selectedCourse.code}` : "• Chưa chọn Học phần (Tầng 2)"}
+                </span>
+                {!selectedCourse && (
                   <button
                     type="button"
                     onClick={() => {
                       setOpenTier(2);
                       if (courses.length === 0) setShowCourseForm(true);
                     }}
-                    className="underline font-semibold"
+                    className="text-[#1E3A8A] font-semibold hover:underline shrink-0"
                   >
-                    + Tải lên Mẫu 4 (Bắt buộc)
+                    Mở Tầng 2
                   </button>
                 )}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={
+                    isTier3Ready
+                      ? "text-emerald-700 font-medium"
+                      : "text-amber-800 font-medium"
+                  }
+                >
+                  {isTier3Ready
+                    ? "✓ Đã đủ Tên bài & Tài liệu/Ý tưởng bài giảng"
+                    : "• Cần nhập Tên bài & Tài liệu chính / Bổ sung / Ý tưởng"}
+                </span>
+              </div>
+            </div>
+
+            {errorMessage && (
+              <div
+                role="alert"
+                className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-start gap-2 leading-relaxed"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                <span>{errorMessage}</span>
               </div>
             )}
 
@@ -831,7 +1368,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               type="button"
               onClick={onLaunchAgents}
               disabled={isPipelineRunning}
-              className="w-full h-11 inline-flex items-center justify-center gap-2 px-4 text-sm font-bold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-xl shadow-xs transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 rounded-lg transition-colors shadow-xs"
             >
               {isPipelineRunning ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -839,12 +1376,107 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 <Play className="w-4 h-4 fill-current text-amber-300" />
               )}
               <span>
-                {isPipelineRunning ? "Đang chạy 6 AI Agents..." : "Khởi chạy 6 AI Agents"}
+                {isPipelineRunning
+                  ? "6 AI Agents đang thực thi..."
+                  : "Khởi chạy 6 AI Agents Soạn Bài Giảng"}
               </span>
             </button>
+
+            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 flex items-start gap-2">
+              <BookOpen className="w-3.5 h-3.5 text-[#1E3A8A] shrink-0 mt-0.5" />
+              <span>
+                Đảm bảo đã hoàn tất 4 mục điều kiện phía trên và kết nối Gemini Key cá nhân trước khi khởi chạy.
+              </span>
+            </div>
           </div>
         )}
       </section>
+
+      {isTemplateModalOpen && templateData && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem và chỉnh sửa mẫu bài giảng chuẩn VUTECH"
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-3xl max-h-[90vh] bg-white rounded-xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#1E3A8A] text-white flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-sm font-bold">
+                  {templateData.source === "upload"
+                    ? `Xem & Chỉnh sửa cấu trúc mẫu (${templateData.fileName || "file mẫu hiện hành"})`
+                    : "Xem & Chỉnh sửa Mẫu bài giảng AI gợi ý chuẩn VUTECH"}
+                </h3>
+                <p className="text-[11px] text-blue-100 mt-0.5">
+                  {templateData.source === "upload"
+                    ? "Bản mẫu gốc được giữ nguyên vẹn. Thầy/Cô có thể xem hoặc bổ sung yêu cầu cấu trúc trước khi xuất <Tên bài giảng>.docx."
+                    : "Thầy/Cô có thể xem, chỉnh sửa hoặc bổ sung thêm đề mục cho mẫu AI gợi ý."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsTemplateModalOpen(false)}
+                aria-label="Đóng cửa sổ xem mẫu"
+                className="p-1 text-blue-100 hover:text-white rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 flex-1 overflow-y-auto">
+              {extractTemplateHeadings(templateDraft).length > 0 && (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                  <div className="text-[11px] font-bold text-[#1E3A8A] mb-1.5">
+                    Cấu trúc đề mục nhận diện được ({extractTemplateHeadings(templateDraft).length} mục):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {extractTemplateHeadings(templateDraft).map((hd, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2 py-0.5 text-[11px] bg-white border border-slate-200 rounded text-slate-700"
+                      >
+                        {hd}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-800 mb-1.5">
+                  Nội dung & Cấu trúc khung mẫu bài giảng
+                </label>
+                <textarea
+                  rows={16}
+                  value={templateDraft}
+                  onChange={(e) => setTemplateDraft(e.target.value)}
+                  className="w-full p-3 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg text-slate-900 leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                />
+              </div>
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsTemplateModalOpen(false)}
+                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateTemplateText(templateDraft);
+                  setIsTemplateModalOpen(false);
+                }}
+                className="px-4 py-1.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-blue-900 rounded-lg"
+              >
+                Lưu chỉnh sửa / bổ sung
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 };

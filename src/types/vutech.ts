@@ -18,38 +18,16 @@ export interface PloMatrixData {
   rawText: string;
   ploItems: PloItem[];
   fileName?: string;
-  programCode?: string;
-  programName?: string;
-  managingUnit?: string;
-  effectiveYear?: string;
-  mappingScale?: "IRM" | "0-3";
   savedAt: number;
 }
 
-export interface TemplateSectionGuidance {
-  id: string;
-  title: string;
-  requirement: string;
-  example?: string;
-}
-
-export interface CustomFormTemplateOverride {
-  content: string;
-  aiInstructions: string;
-  sectionRules: TemplateSectionGuidance[];
-  updatedAt: number;
-}
-
 export interface VutechTemplateData {
+  templateId?: string;
   content: string;
   source: "upload" | "ai";
   fileName?: string;
-  /** Mô tả chi tiết & quy tắc bắt buộc để AI hiểu và làm theo khi soạn bài giảng */
-  aiInstructions?: string;
-  /** Đặc tả từng phần cụ thể trong form mẫu */
-  sectionRules?: TemplateSectionGuidance[];
-  /** Tùy chỉnh riêng cho từng mẫu trong bộ 9 biểu mẫu chuẩn (key theo TemplateKind) */
-  customTemplates?: Record<string, CustomFormTemplateOverride>;
+  originalDocxBase64?: string;
+  detectedHeadings?: string[];
   updatedAt: number;
 }
 
@@ -59,37 +37,101 @@ export interface CourseClo {
   bloomLevel: string;
 }
 
-export interface CoursePeriodBreakdown {
-  theory: number;
-  practice: number;
-  discussion: number;
-  selfStudy: number;
-}
-
-export interface CoursePloCloCell {
-  cloCode: string;
-  ploCode: string;
-  level: string; // I, R, M hoặc 1, 2, 3
-  note?: string;
-  evidence?: string;
-  origin?: "manual" | "ai_suggested";
-  approved?: boolean;
-}
-
-export interface CourseScheduleSession {
+export interface SupplementaryMaterialItem {
   id: string;
-  week: number;
-  order: number;
-  date?: string;
+  fileName: string;
+  text: string;
+  addedAt: number;
+}
+
+export type ScheduleDayOfWeek = 2 | 3 | 4 | 5 | 6 | 7 | 8;
+
+export type CourseScheduleType = "theory" | "practice";
+
+export type PracticeSessionSlot = "morning" | "afternoon" | "evening";
+
+export type ScheduleTemplateFieldRole =
+  | "order"
+  | "week"
+  | "date"
+  | "day"
+  | "periods"
+  | "periodCount"
+  | "duration"
+  | "room"
+  | "lecturer"
+  | "content"
+  | "notes"
+  | "none";
+
+export interface ScheduleTemplateData {
+  fileName: string;
+  fileType: "docx" | "xlsx" | "csv" | "txt";
+  originalFileBase64?: string;
+  sheetName?: string;
+  headerRowIndex?: number;
+  tableIndex?: number;
+  preambleLines: string[];
+  columns: string[];
+  columnRoles: ScheduleTemplateFieldRole[];
+  uploadedAt: number;
+}
+
+export interface ExcludedHolidayInfo {
+  solarDate: string; // DD/MM/YYYY
+  lunarDate: string; // DD/MM ÂL
+  name: string;
+  matchedClassDay: boolean;
+  pushedToDate?: string;
+}
+
+export interface ScheduleRow {
+  sessionNumber: number; // 0 for section/chapter header rows
+  isSectionHeader?: boolean; // true = Chương / Mục lớn (hours = sum of children, not double-counted)
+  date: string; // DD/MM/YYYY (or comma/semicolon-separated dates for multi-session lesson)
+  dayLabel: string;
+  periods: string;
+  periodCount: number;
+  durationHours?: number; // Exact lesson hours from syllabus "Tổng số" column (or sum of children for header rows)
+  sessionSlotLabel?: string; // "Sáng" | "Chiều" | "Tối" (for practice)
+  durationMinutes?: number; // practice = durationHours * 60, theory = periodCount * 50
+  room: string;
+  lecturer: string;
+  lessonContent: string;
+  cells: string[]; // EXACT same length and order as template.columns
+}
+
+export interface SyllabusLessonItem {
+  id: string;
   title: string;
-  chapterRef: string;
-  theory: number;
-  practice: number;
-  discussion: number;
-  selfStudy?: number;
-  cloCodes: string[];
-  teachingMethods: string;
-  assessmentNotes: string;
+  isSectionHeader: boolean; // true = Chương / Mục lớn (tổng giờ = cộng các bài con)
+  parentHeaderTitle?: string;
+  totalHours?: number; // Cột "Tổng số" của từng bài học
+}
+
+export interface CourseSchedule {
+  scheduleType?: CourseScheduleType; // undefined => legacy "theory"
+  template: ScheduleTemplateData;
+  startDate: string; // DD/MM/YYYY
+  endDate: string; // DD/MM/YYYY
+  dayOfWeek: ScheduleDayOfWeek; // primary weekday (kept for legacy compatibility)
+  daysOfWeek?: ScheduleDayOfWeek[]; // fixed weekdays (theory) or allowed weekdays (practice)
+  practiceSessionSlots?: PracticeSessionSlot[]; // selected morning/afternoon/evening for practice
+  plannedWeeks?: number; // helper weeks count (e.g. 15 for theory)
+  periods: string;
+  room: string;
+  lecturer: string;
+  rows: ScheduleRow[];
+  totalCourseSessions: number; // Count of actual lessons (EXCLUDING section/chapter headers)
+  scheduledCount: number; // Count of scheduled actual lessons (EXCLUDING section/chapter headers)
+  totalPeriodsScheduled?: number;
+  totalHoursScheduled?: number; // Sum of individual lesson hours ONLY (never double-counting headers)
+  totalHoursFromSyllabus?: number; // Sum of all lesson hours in syllabus (Tổng số)
+  excludedHolidays: ExcludedHolidayInfo[];
+  shortageCount: number;
+  warningMessage?: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface CourseItem {
@@ -102,10 +144,11 @@ export interface CourseItem {
   syllabusFileName?: string;
   clos: CourseClo[];
   chapters: string[];
-  periodBreakdown?: CoursePeriodBreakdown;
-  minutesPerPeriod?: number;
-  ploCloMatrix?: CoursePloCloCell[];
-  schedule?: CourseScheduleSession[];
+  syllabusLessons?: SyllabusLessonItem[];
+  mainTextbookText?: string;
+  mainTextbookFileName?: string;
+  mainTextbookSavedAt?: number;
+  schedule?: CourseSchedule;
   createdAt: number;
 }
 
@@ -157,11 +200,22 @@ export interface GrounderExtract {
 }
 
 export interface LessonSection {
+  sectionType?: "warmup" | "main" | "activity" | "summary";
   heading: string;
   durationMinutes?: string;
   content: string;
   examples?: string;
   keyTakeaways?: string[];
+  slideContent?: string;
+  speakerNotes?: string;
+}
+
+export interface TemplateAlignedBlock {
+  heading: string;
+  blockType: "header" | "info" | "section" | "table" | "assessment" | "references";
+  paragraphs: string[];
+  tableHeaders?: string[];
+  tableRows?: string[][];
 }
 
 export interface McqQuestion {
@@ -178,32 +232,11 @@ export interface EssayQuestion {
   cloCode: string;
 }
 
-export interface LabExerciseItem {
-  title: string;
-  cloCode: string;
-  objective: string;
-  steps: string[];
-  expectedOutput: string;
-  rubric: string;
-}
-
-export interface AssessmentRubricRow {
-  criterion: string;
-  cloCode: string;
-  weightPct: number;
-  excellent: string;
-  good: string;
-  pass: string;
-  fail: string;
-}
-
 export interface LessonAssessments {
   warmupQuestions: string[];
   midLessonQuestions: string[];
   mcqQuestions: McqQuestion[];
   essayQuestions: EssayQuestion[];
-  labExercises?: LabExerciseItem[];
-  assessmentMatrix?: AssessmentRubricRow[];
 }
 
 export interface RubricCriterion {
@@ -256,6 +289,97 @@ export interface SelectedOutputsConfig {
   mp4: boolean;
 }
 
+export type LessonReviewStatus = "Draft" | "In Review" | "Approved";
+
+export type LessonRefineScope = "full_lesson" | "specific_section" | "selected_text";
+
+export interface LessonDiffEntry {
+  blockId: string;
+  blockLabel: string;
+  before: string;
+  after: string;
+}
+
+export interface LessonVersionSnapshot {
+  versionLabel: string;
+  savedAt: number;
+  status: LessonReviewStatus;
+  scope: LessonRefineScope;
+  summary: string;
+  lessonTitle: string;
+  lessonObjectives: string[];
+  lessonSections: LessonSection[];
+  references: string[];
+  diffs?: LessonDiffEntry[];
+}
+
+export interface LessonAuditChecklistItem {
+  id:
+    | "source_grounding"
+    | "duration_alignment"
+    | "pedagogical_logic"
+    | "template_fidelity"
+    | "weaknesses";
+  title: string;
+  status: "Đạt" | "Cần rà soát" | "Chưa đạt";
+  finding: string;
+  recommendation: string;
+}
+
+export interface LessonAuditQuickFix {
+  label: string;
+  targetBlockId?: string;
+  suggestedPrompt: string;
+}
+
+export interface LessonAuditReport {
+  overallStatus: "Đạt chuẩn xuất bản" | "Cần chỉnh sửa nhẹ" | "Cần hiệu đính trước khi duyệt";
+  totalEstimatedMinutes: number;
+  expectedMinutes: number;
+  items: LessonAuditChecklistItem[];
+  quickFixes: LessonAuditQuickFix[];
+  checkedAt: number;
+}
+
+export interface LessonScopedEditResult {
+  scope: LessonRefineScope;
+  targetBlockId?: string;
+  targetBlockLabel: string;
+  suggestedVersionLabel: string;
+  summary: string;
+  diffs: LessonDiffEntry[];
+  updatedMaterial: DigitalMaterial;
+}
+
+export type ArtifactFormatKey = "docx" | "pptx" | "mp3" | "mp4";
+
+export interface ApprovedArtifactItem {
+  id: string;
+  format: ArtifactFormatKey;
+  versionNumber: number; // 1, 2, 3 -> V.1, V.2, V.3
+  fileName: string; // e.g. TenBaiGiang_V.1.docx
+  approvedAt: number;
+  summary: string;
+  appliedTemplateName?: string;
+  appliedTemplateId?: string;
+  // Immutable snapshot for that approved version
+  lessonTitle: string;
+  lessonObjectives?: string[];
+  lessonSections?: LessonSection[];
+  templateAlignedBlocks?: TemplateAlignedBlock[];
+  references?: string[];
+  assessments?: LessonAssessments;
+  mappings?: PloCloMappingRow[];
+  pacing?: PacingSegment[];
+  slides?: SlideItem[];
+  audioScript?: string;
+  audioDataUrl?: string;
+  audioMimeType?: string;
+  videoScenes?: VideoSceneItem[];
+  videoDataUrl?: string;
+  videoMimeType?: string;
+}
+
 export interface DigitalMaterial {
   id: string;
   courseId: string;
@@ -266,15 +390,13 @@ export interface DigitalMaterial {
   lessonTitle: string;
   sourceFileName?: string;
   sourceText: string;
-  sessionRef?: {
-    sessionId: string;
-    week: number;
-    order: number;
-    title: string;
-    durationMinutes: number;
-  };
-  lecturerNote?: string;
   version: number;
+  versionLabel?: string;
+  status?: LessonReviewStatus;
+  versionHistory?: LessonVersionSnapshot[];
+  formatVersions?: Partial<Record<ArtifactFormatKey, number>>;
+  formatStatuses?: Partial<Record<ArtifactFormatKey, "Bản nháp" | "Đang sửa">>;
+  approvedArtifacts?: ApprovedArtifactItem[];
   createdAt: number;
   updatedAt: number;
   orchestratorSummary: string;
@@ -283,6 +405,9 @@ export interface DigitalMaterial {
   grounding: GrounderExtract;
   lessonObjectives: string[];
   lessonSections: LessonSection[];
+  templateAlignedBlocks?: TemplateAlignedBlock[];
+  usedUploadedTemplate?: boolean;
+  templateFileName?: string;
   references: string[];
   assessments: LessonAssessments;
   rubric: RubricReport;
@@ -295,6 +420,18 @@ export interface DigitalMaterial {
   audioMimeType?: string;
   videoDataUrl?: string;
   videoMimeType?: string;
+  sessionNumber?: number;
+  scheduleDate?: string;
+  scheduleDayLabel?: string;
+  periods?: string;
+  periodCount?: number;
+  expectedDurationMinutes?: number;
+  room?: string;
+  lecturer?: string;
+  usedPrimaryDocs?: string[];
+  usedReferenceDocs?: string[];
+  usedLecturerPrompt?: boolean;
+  allowStandardKnowledgeFallback?: boolean;
 }
 
 export interface PendingPipelineGate {
@@ -302,34 +439,36 @@ export interface PendingPipelineGate {
   lessonTitle: string;
   sourceFileName?: string;
   sourceText: string;
-  sessionRef?: {
-    sessionId: string;
-    week: number;
-    order: number;
-    title: string;
-    durationMinutes: number;
+  lecturerIdeas?: string;
+  supplementaryCount?: number;
+  primaryDocNames?: string[];
+  referenceDocNames?: string[];
+  allowStandardKnowledgeFallback?: boolean;
+  scheduleMeta?: {
+    sessionNumber: number;
+    date: string;
+    dayLabel: string;
+    periods: string;
+    periodCount: number;
+    expectedDurationMinutes: number;
+    room: string;
+    lecturer: string;
   };
-  lecturerNote?: string;
   orchestratorSummary: string;
   mappings: PloCloMappingRow[];
   pacing: PacingSegment[];
   grounding: GrounderExtract;
   selectedOutputs: SelectedOutputsConfig;
+  templateSnapshot?: {
+    templateId: string;
+    fileName: string;
+    source: "upload" | "ai";
+    updatedAt: number;
+    detectedHeadings: string[];
+  };
 }
 
-export type PreviewFormatTab =
-  | "docx"
-  | "slides"
-  | "practice"
-  | "pdf"
-  | "audio"
-  | "video";
-
-export type CenterWorkspaceTab =
-  | "workbench"
-  | "templates"
-  | "matrix"
-  | "schedule";
+export type PreviewFormatTab = "docx" | "slides" | "pdf" | "audio" | "video";
 
 export type MaterialActionMode = "ask" | "read" | "check" | "edit";
 

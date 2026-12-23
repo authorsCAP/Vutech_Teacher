@@ -5,6 +5,7 @@ import {
   Download,
   KeyRound,
   Loader2,
+  Lock,
   LogOut,
   PanelLeft,
   PanelRight,
@@ -27,6 +28,8 @@ interface TopBarProps {
   onToggleRightPanel: () => void;
   onSyncDbNow: () => void;
   onSignOut: () => void;
+  canChangePassword?: boolean;
+  onOpenChangePassword?: () => void;
   onOpenAuthModal: () => void;
   onSelectModel: (model: string) => void;
   onExportBackup: () => void;
@@ -45,6 +48,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleRightPanel,
   onSyncDbNow,
   onSignOut,
+  canChangePassword = false,
+  onOpenChangePassword,
   onOpenAuthModal,
   onSelectModel,
   onExportBackup,
@@ -247,6 +252,17 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {currentUser.email}
               </div>
             </div>
+            {canChangePassword && onOpenChangePassword && (
+              <button
+                type="button"
+                onClick={onOpenChangePassword}
+                title="Đổi mật khẩu tài khoản"
+                aria-label="Đổi mật khẩu tài khoản"
+                className="p-1.5 text-blue-100 hover:text-white hover:bg-white/15 rounded-md transition-colors shrink-0"
+              >
+                <Lock className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onSignOut}

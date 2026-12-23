@@ -15,6 +15,9 @@
     "api/db/status.js": {
       "maxDuration": 15
     },
+    "api/auth.js": {
+      "maxDuration": 20
+    },
     "api/db/workspace.js": {
       "maxDuration": 30
     }

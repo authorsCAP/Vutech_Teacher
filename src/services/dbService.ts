@@ -9,6 +9,7 @@ export interface RemoteWorkspaceLoadResult {
   configured: boolean;
   connected: boolean;
   exists: boolean;
+  authRequired?: boolean;
   label?: string;
   updatedAt?: number;
   data: VutechWorkspaceData | null;
@@ -19,6 +20,7 @@ export interface RemoteWorkspaceSaveResult {
   configured: boolean;
   connected: boolean;
   saved: boolean;
+  authRequired?: boolean;
   label?: string;
   savedAt?: number;
   error?: string;
@@ -67,6 +69,7 @@ export async function fetchDatabaseStatus(): Promise<DbSyncState> {
   try {
     const res = await fetch("/api/db/status", {
       method: "GET",
+      credentials: "include",
       headers: { Accept: "application/json" },
     });
     const contentType = res.headers.get("content-type") || "";
@@ -111,6 +114,7 @@ export async function loadRemoteWorkspace(
       `/api/db/workspace?email=${encodeURIComponent(cleanEmail)}`,
       {
         method: "GET",
+        credentials: "include",
         headers: { Accept: "application/json" },
       }
     );
@@ -122,6 +126,7 @@ export async function loadRemoteWorkspace(
       configured?: boolean;
       connected?: boolean;
       exists?: boolean;
+      authRequired?: boolean;
       label?: string;
       updatedAt?: number;
       data?: Partial<VutechWorkspaceData> | null;
@@ -131,6 +136,7 @@ export async function loadRemoteWorkspace(
       configured: Boolean(json.configured),
       connected: Boolean(json.connected),
       exists: Boolean(json.exists),
+      authRequired: res.status === 401 || Boolean(json.authRequired),
       label: json.label,
       updatedAt: json.updatedAt,
       data: json.data ? normalizeWorkspaceData(json.data) : null,
@@ -158,6 +164,7 @@ export async function saveRemoteWorkspace(
     const payload = prepareWorkspacePayloadForRemoteSync(data);
     const res = await fetch("/api/db/workspace", {
       method: "POST",
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
@@ -176,6 +183,7 @@ export async function saveRemoteWorkspace(
       configured: Boolean(json.configured),
       connected: Boolean(json.connected),
       saved: Boolean(json.saved),
+      authRequired: res.status === 401 || Boolean(json.authRequired),
       label: json.label,
       savedAt: json.savedAt,
       error: json.error,

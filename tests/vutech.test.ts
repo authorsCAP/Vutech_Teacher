@@ -50,6 +50,19 @@ import {
   normalizeUserEmail,
 } from "../lib/vutechDb.js";
 import {
+  buildClearSessionCookie,
+  buildSessionCookie,
+  createSessionToken,
+  getAuthenticatedLecturer,
+  hashPassword,
+  isValidEmail,
+  parseCookieHeader,
+  requireWorkspaceSession,
+  SESSION_COOKIE_NAME,
+  verifyPassword,
+  verifySessionToken,
+} from "../lib/authEngine.js";
+import {
   applyEvidenceCeilingToRubric,
   autoPatchLessonDeterministic,
   buildContentJsonV3,
@@ -998,4 +1011,75 @@ test("Workflow progress macro tracker accurately identifies every active stage",
   assert.equal(prepAi[0].status, "active");
   assert.equal(computeWorkflowProgressPercent(prepAi), 10);
   assert.equal(computeWorkflowProgressPercent(savedPass), 100);
+});
+
+test("Lecturer Auth Engine hashes passwords securely, signs/verifies session tokens & isolates cookies", async () => {
+  assert.equal(isValidEmail("nguyenvana@vutech.edu.vn"), true);
+  assert.equal(isValidEmail("khong-phai-email"), false);
+
+  // Scrypt password hash & constant-time verification
+  const h1 = hashPassword("Vutech@2026");
+  const h2 = hashPassword("Vutech@2026");
+  assert.ok(h1.startsWith("scrypt$"), "Phải lưu định dạng băm scrypt có salt");
+  assert.notEqual(h1, h2, "Mỗi lần băm cùng mật khẩu phải có salt ngẫu nhiên khác nhau");
+  assert.equal(verifyPassword("Vutech@2026", h1), true);
+  assert.equal(verifyPassword("SaiMatKhau", h1), false);
+  assert.equal(verifyPassword("Vutech@2026", "broken-hash"), false);
+
+  // Signed HMAC-SHA256 session token & tamper rejection
+  const token = createSessionToken({
+    email: "GiangVien.A@VUTECH.edu.vn",
+    uid: "usr_abc123",
+    pwdVer: 1735000000000,
+  });
+  const verified = verifySessionToken(token);
+  assert.ok(verified);
+  assert.equal(verified?.email, "giangvien.a@vutech.edu.vn");
+  assert.equal(verified?.uid, "usr_abc123");
+  assert.equal(verified?.pwdVer, 1735000000000);
+
+  // Giả mạo nội dung token -> bị từ chối tuyệt đối
+  const [rawBody, rawSig] = token.split(".");
+  const tamperedBody = Buffer.from(
+    JSON.stringify({
+      email: "admin@vutech.edu.vn",
+      uid: "usr_abc123",
+      pwdVer: 1735000000000,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    })
+  ).toString("base64url");
+  assert.equal(verifySessionToken(`${tamperedBody}.${rawSig}`), null);
+  assert.equal(verifySessionToken(`${rawBody}.fakesig`), null);
+
+  // Cookie builders & parser
+  const setCookie = buildSessionCookie(token, true);
+  assert.ok(setCookie.includes("HttpOnly"));
+  assert.ok(setCookie.includes("SameSite=Lax"));
+  assert.ok(setCookie.includes("Secure"));
+  const parsed = parseCookieHeader(`foo=1; ${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; bar=2`);
+  assert.equal(parsed[SESSION_COOKIE_NAME], token);
+
+  const clearCookie = buildClearSessionCookie(false);
+  assert.ok(clearCookie.includes("Max-Age=0"));
+
+  // Offline / no-DB fallback
+  const prevDb = process.env.DATABASE_URL;
+  const prevPg = process.env.POSTGRES_URL;
+  const prevSkip = process.env.VUTECH_SKIP_ENV_FILE;
+  delete process.env.DATABASE_URL;
+  delete process.env.POSTGRES_URL;
+  process.env.VUTECH_SKIP_ENV_FILE = "1";
+  try {
+    const sess = await getAuthenticatedLecturer("");
+    assert.equal(sess.body.configured, false);
+    assert.equal(sess.body.authMode, "local_only");
+    const wsAuth = await requireWorkspaceSession("");
+    assert.equal(wsAuth.ok, true);
+    assert.equal(wsAuth.configured, false);
+  } finally {
+    if (prevDb !== undefined) process.env.DATABASE_URL = prevDb;
+    if (prevPg !== undefined) process.env.POSTGRES_URL = prevPg;
+    if (prevSkip !== undefined) process.env.VUTECH_SKIP_ENV_FILE = prevSkip;
+    else delete process.env.VUTECH_SKIP_ENV_FILE;
+  }
 });

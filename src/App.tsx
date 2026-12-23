@@ -7,12 +7,16 @@ import {
 } from "lucide-react";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { AuthGateScreen } from "./components/AuthGateScreen";
+import { ChangePasswordModal } from "./components/ChangePasswordModal";
 import { ToastStack, type ToastItem, type ToastTone } from "./components/ToastStack";
 import { TopBar } from "./components/TopBar";
 import {
   clearLocalLecturerSession,
+  fetchServerAuthSession,
   getStoredLocalLecturer,
+  logoutServerAccount,
   signInAsLocalLecturer,
+  type AuthBackendMode,
 } from "./services/authService";
 import {
   fetchDatabaseStatus,
@@ -225,9 +229,10 @@ function buildFreshAgentSteps(activeTemplateName?: string): AgentStepState[] {
 }
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<GoogleLecturerUser | null>(() =>
-    getStoredLocalLecturer()
-  );
+  const [currentUser, setCurrentUser] = useState<GoogleLecturerUser | null>(null);
+  const [authMode, setAuthMode] = useState<AuthBackendMode>("postgresql");
+  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(true);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState<boolean>(false);
 
   const [workspace, setWorkspace] = useState<VutechWorkspaceData>(() =>
     normalizeWorkspaceData(EMPTY_WORKSPACE)
@@ -383,6 +388,31 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    const verifyInitialSession = async () => {
+      const session = await fetchServerAuthSession();
+      if (cancelled) return;
+      if (session.configured) {
+        setAuthMode("postgresql");
+        if (session.authenticated && session.user) {
+          setCurrentUser(session.user);
+        } else {
+          clearLocalLecturerSession();
+          setCurrentUser(null);
+        }
+      } else {
+        setAuthMode("local_only");
+        setCurrentUser(getStoredLocalLecturer());
+      }
+      setIsCheckingAuth(false);
+    };
+    void verifyInitialSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     if (isTestDeploymentSite() && !document.title.startsWith("[TEST]")) {
       document.title = `[TEST] ${document.title}`;
     }
@@ -479,6 +509,17 @@ export default function App() {
           loadRemoteWorkspace(userEmail),
         ]);
         if (cancelled) return;
+
+        if (remote.authRequired) {
+          clearLocalLecturerSession();
+          setCurrentUser(null);
+          pushToast(
+            "warning",
+            "Phiên đăng nhập đã hết hạn hoặc mật khẩu vừa được thay đổi. Vui lòng đăng nhập lại.",
+            "Yêu cầu đăng nhập lại"
+          );
+          return;
+        }
 
         if (remote.configured && remote.connected) {
           if (remote.exists && remote.data) {
@@ -597,6 +638,16 @@ export default function App() {
     const timer = window.setTimeout(() => {
       setDbSyncState((prev) => ({ ...prev, syncing: true }));
       void saveRemoteWorkspace(currentUser, workspaceRef.current).then((res) => {
+        if (res.authRequired) {
+          clearLocalLecturerSession();
+          setCurrentUser(null);
+          pushToast(
+            "warning",
+            "Phiên đăng nhập đã hết hạn. Dữ liệu cục bộ vẫn an toàn — vui lòng đăng nhập lại để đồng bộ lên CSDL.",
+            "Cần đăng nhập lại"
+          );
+          return;
+        }
         setDbSyncState((prev) => ({
           ...prev,
           provider: res.configured ? "postgresql" : "local_only",
@@ -749,18 +800,78 @@ export default function App() {
     }
   };
 
+  const resetSessionUiState = useCallback(() => {
+    setWorkspace(normalizeWorkspaceData(EMPTY_WORKSPACE));
+    setWorkspaceLoaded(false);
+    setSelectedCourseId("");
+    setSelectedScheduleSessionNumber(null);
+    setSelectedMaterialId(null);
+    setCheckedMaterialIds([]);
+    setPendingGate(null);
+    setLessonTitle("");
+    setDraftMainText("");
+    setDraftMainFileName(undefined);
+    setSupplementaryDocs([]);
+    setLecturerIdeas("");
+    setAllowStandardKnowledgeFallback(false);
+    setRefinementPrompt("");
+    setMaterialActionResult(null);
+    setReadViewTarget(null);
+    setRefineTarget(null);
+    setAgentSteps(buildFreshAgentSteps());
+    setLastSyncNotice(null);
+    setErrorMessage(null);
+    setPipelineLogs([]);
+    setPipelineFinishedDurationSec(null);
+    setSessionApiCalls(0);
+    setIsChangePasswordOpen(false);
+    lastRestoredInputKeyRef.current = "";
+  }, []);
+
+  const handleServerAuthenticated = (
+    user: GoogleLecturerUser,
+    meta?: { claimedLegacy?: boolean; isNewAccount?: boolean }
+  ) => {
+    resetSessionUiState();
+    setCurrentUser(user);
+    if (meta?.claimedLegacy) {
+      pushToast(
+        "success",
+        `Đã đặt mật khẩu bảo vệ & giữ nguyên toàn bộ dữ liệu cũ của ${user.email}.`,
+        "Kích hoạt tài khoản thành công"
+      );
+    } else if (meta?.isNewAccount) {
+      pushToast(
+        "success",
+        `Chào mừng ${user.displayName}! Không gian học liệu riêng của Thầy/Cô đã sẵn sàng.`,
+        "Đăng ký thành công"
+      );
+    } else {
+      pushToast(
+        "success",
+        `Đang đồng bộ kho học liệu riêng của ${user.displayName} (${user.email}).`,
+        "Đăng nhập thành công"
+      );
+    }
+  };
+
   const handleLocalSignIn = (profile: {
     displayName: string;
     email?: string;
     role?: LecturerRole;
+    orgUnit?: string;
   }) => {
+    resetSessionUiState();
     const user = signInAsLocalLecturer(profile);
     setCurrentUser(user);
   };
 
   const handleSignOut = () => {
+    void logoutServerAccount();
     clearLocalLecturerSession();
+    resetSessionUiState();
     setCurrentUser(null);
+    pushToast("info", "Đã đăng xuất an toàn khỏi phiên làm việc Giảng viên.");
   };
 
   const centerWorkbenchRef = useRef<HTMLDivElement | null>(null);
@@ -3186,9 +3297,13 @@ export default function App() {
   if (!currentUser) {
     return (
       <>
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
         <AuthGateScreen
+          authMode={authMode}
+          isCheckingSession={isCheckingAuth}
           isGeminiConnected={isGeminiConnected}
           activeModel={activeModel}
+          onServerAuthenticated={handleServerAuthenticated}
           onLocalSignIn={handleLocalSignIn}
           onOpenGeminiKeyModal={() => setIsApiKeyModalOpen(true)}
         />
@@ -3225,6 +3340,8 @@ export default function App() {
         onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
         onSyncDbNow={() => void handleSyncDbNow()}
         onSignOut={handleSignOut}
+        canChangePassword={authMode === "postgresql"}
+        onOpenChangePassword={() => setIsChangePasswordOpen(true)}
         onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
         onSelectModel={(model) => {
           setStoredActiveModel(model);
@@ -3704,6 +3821,13 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <ChangePasswordModal
+        isOpen={isChangePasswordOpen}
+        userEmail={currentUser.email}
+        onClose={() => setIsChangePasswordOpen(false)}
+        onSuccess={(msg) => pushToast("success", msg, "Đổi mật khẩu thành công")}
+      />
 
       <ApiKeyModal
         isOpen={isApiKeyModalOpen}

@@ -5,15 +5,19 @@
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS users (
-  email        TEXT PRIMARY KEY,
-  uid          TEXT NOT NULL,
-  display_name TEXT NOT NULL,
-  role         TEXT NOT NULL DEFAULT 'lecturer',
-  org_unit     TEXT NOT NULL DEFAULT 'VUTECH',
-  photo_url    TEXT,
-  created_at   BIGINT NOT NULL,
-  updated_at   BIGINT NOT NULL
+  email               TEXT PRIMARY KEY,
+  uid                 TEXT NOT NULL,
+  display_name        TEXT NOT NULL,
+  role                TEXT NOT NULL DEFAULT 'lecturer',
+  org_unit            TEXT NOT NULL DEFAULT 'VUTECH',
+  photo_url           TEXT,
+  password_hash       TEXT,
+  password_updated_at BIGINT,
+  created_at          BIGINT NOT NULL,
+  updated_at          BIGINT NOT NULL
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_updated_at BIGINT;
 
 -- 1. Thư viện nhiều bộ Chuẩn đầu ra PLO (theo Ngành / CTĐT, không ghi đè)
 CREATE TABLE IF NOT EXISTS plo_sets (

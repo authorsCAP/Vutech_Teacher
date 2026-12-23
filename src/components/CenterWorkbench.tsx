@@ -27,6 +27,7 @@ import {
 import type {
   AgentStepState,
   ArtifactFormatKey,
+  ClaudeSlideModel,
   DigitalMaterial,
   JpgPageAsset,
   MaterialActionMode,
@@ -73,6 +74,9 @@ interface CenterWorkbenchProps {
   isCheckingQuality?: boolean;
   isRepairingQuality?: boolean;
   isGeneratingDossier?: boolean;
+  isClaudeConnected?: boolean;
+  claudeModel?: ClaudeSlideModel;
+  isGeneratingClaudeSlides?: boolean;
   pipelineLogs?: PipelineLogEntry[];
   pipelineStartedAt?: number | null;
   pipelineFinishedDurationSec?: number | null;
@@ -106,6 +110,12 @@ interface CenterWorkbenchProps {
   onRunQualityRepairLoop?: () => void;
   onChangeSlideTheme?: (theme: SlideThemeKey) => void;
   onUpdateSlide?: (slideIndex: number, updatedSlide: SlideItem) => void;
+  onOpenClaudeKeyModal?: () => void;
+  onGenerateSlidesWithClaude?: () => void;
+  onEnhanceSingleSlideWithClaude?: (
+    slideIndex: number,
+    mode: "auto" | "diagram_showcase" | "table_matrix" | "chart_visual"
+  ) => void;
   onBundleExported?: (fileNames: string[]) => void;
   onGenerateCustomDossier?: (prompt: string) => Promise<void>;
   onBuildInstantSlides?: () => void;
@@ -159,6 +169,9 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   isCheckingQuality = false,
   isRepairingQuality = false,
   isGeneratingDossier = false,
+  isClaudeConnected = false,
+  claudeModel = "claude-haiku-4-5-20251001",
+  isGeneratingClaudeSlides = false,
   pipelineLogs = [],
   pipelineStartedAt = null,
   pipelineFinishedDurationSec = null,
@@ -192,6 +205,9 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onRunQualityRepairLoop,
   onChangeSlideTheme,
   onUpdateSlide,
+  onOpenClaudeKeyModal,
+  onGenerateSlidesWithClaude,
+  onEnhanceSingleSlideWithClaude,
   onBundleExported,
   onGenerateCustomDossier,
   onBuildInstantSlides,
@@ -211,6 +227,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
 
   const isExportBusy =
     isGeneratingSlides ||
+    isGeneratingClaudeSlides ||
     isGeneratingVideo ||
     isGeneratingPdfJpg ||
     isGeneratingAudio ||
@@ -1480,25 +1497,25 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                     <h3 className="font-display text-sm font-bold text-slate-900">
                       Chưa chuyển hóa bộ Slide thuyết trình đồ họa (.pptx)
                     </h3>
-                    <p className="text-xs text-slate-600 max-w-md mx-auto">
-                      Trợ lý VUTECH sẽ thiết kế bộ Slide 16:9 chuẩn UI/UX với đa dạng bố cục đồ họa (Sơ đồ quy trình mũi tên, Thẻ chỉ số, So sánh 2 vế, Khung Code/Công thức tối, Quiz 2×2) kèm 3 giao diện màu sắc chuyên nghiệp.
+                    <p className="text-xs text-slate-600 max-w-lg mx-auto leading-relaxed">
+                      Hỗ trợ <strong>11 bố cục đồ họa 16:9</strong> gồm Bảng biểu native, Biểu đồ số liệu, Sơ đồ kỹ thuật SVG, Chèn ảnh thật từ máy tính, Sơ đồ quy trình, So sánh 2 vế, Khung Code/Công thức tối và Quiz 2×2.
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                       {onBuildInstantSlides && (
                         <button
                           type="button"
                           onClick={onBuildInstantSlides}
-                          disabled={isGeneratingSlides}
+                          disabled={isGeneratingSlides || isGeneratingClaudeSlides}
                           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:opacity-50 rounded-lg"
                         >
                           <Sparkles className="w-4 h-4 text-emerald-700" />
-                          <span>Tạo Slide đồ họa tức thì (0 tốn API)</span>
+                          <span>Dựng nhanh có Bảng biểu (0 API)</span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={onGenerateSlides}
-                        disabled={isGeneratingSlides}
+                        disabled={isGeneratingSlides || isGeneratingClaudeSlides}
                         className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg"
                       >
                         {isGeneratingSlides ? (
@@ -1508,10 +1525,31 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                         )}
                         <span>
                           {isGeneratingSlides
-                            ? "Đang thiết kế bộ Slide đồ họa..."
-                            : "AI Thiết kế Slide nâng cao (1 lượt API)"}
+                            ? "Gemini đang thiết kế Slide..."
+                            : "Gemini thiết kế Slide (1 API)"}
                         </span>
                       </button>
+                      {onGenerateSlidesWithClaude && (
+                        <button
+                          type="button"
+                          onClick={onGenerateSlidesWithClaude}
+                          disabled={isGeneratingSlides || isGeneratingClaudeSlides}
+                          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-violet-700 hover:bg-violet-800 disabled:opacity-50 rounded-lg"
+                        >
+                          {isGeneratingClaudeSlides ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-4 h-4 text-violet-200" />
+                          )}
+                          <span>
+                            {isGeneratingClaudeSlides
+                              ? "Claude đang thiết kế..."
+                              : isClaudeConnected
+                                ? "Claude thiết kế Slide (SVG + Bảng)"
+                                : "Dùng Claude Key làm Slide đẹp"}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -1520,6 +1558,12 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                     slides={selectedMaterial.slides}
                     themeKey={selectedMaterial.slideTheme || "vutech_navy"}
                     isGeneratingSlides={isGeneratingSlides}
+                    isClaudeConnected={isClaudeConnected}
+                    claudeModel={claudeModel}
+                    isGeneratingClaudeSlides={isGeneratingClaudeSlides}
+                    onOpenClaudeKeyModal={onOpenClaudeKeyModal}
+                    onGenerateSlidesWithClaude={onGenerateSlidesWithClaude}
+                    onEnhanceSingleSlideWithClaude={onEnhanceSingleSlideWithClaude}
                     onChangeTheme={(theme) => onChangeSlideTheme?.(theme)}
                     onUpdateSlide={onUpdateSlide}
                     onRegenerateSlides={onGenerateSlides}

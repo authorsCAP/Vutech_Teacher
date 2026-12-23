@@ -24,6 +24,10 @@ import type {
 } from "../types/vutech";
 import { applyEvidenceCeilingToRubric } from "../utils/qualityGateEngine";
 import { auditAndPolishSlideDeck } from "../utils/slideDeckQuality";
+import {
+  buildCompactSlideBrief,
+  normalizeSlideItemFromAi,
+} from "../utils/slideVisualUtils";
 import { isInternalTemplateMarker, stripTemplateMarkers } from "../utils/fileReader";
 import {
   computeMaterialDiffs,
@@ -1990,147 +1994,62 @@ Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đ�
   };
 }
 
-const VALID_SLIDE_LAYOUTS: SlideLayoutType[] = [
-  "section_hero",
-  "split_cards",
-  "process_flow",
-  "comparison_grid",
-  "kpi_highlights",
-  "worked_example",
-  "quiz_interactive",
-  "summary_takeaways",
-];
-
 export async function generateSlidesWithAI(
   material: DigitalMaterial
 ): Promise<SlideItem[]> {
-  const parsed = await runGeminiJsonPrompt<SlideItem[]>({
+  const compactBrief = buildCompactSlideBrief(material);
+  const parsed = await runGeminiJsonPrompt<Array<Record<string, unknown>>>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    maxOutputTokens: 12000,
+    maxOutputTokens: 10000,
     prompt: `Vai trò: Chuyên gia Thiết kế Đồ họa Slide Học thuật (Presentation UI/UX Designer) của VUTECH.
-Hãy chuyển hóa bài giảng "${material.lessonTitle}" (${material.courseCode} - ${material.courseName}) thành bộ Slide thuyết trình chuẩn Graphic Design / UI-UX (8–11 slide) bằng Tiếng Việt.
+Hãy chuyển hóa bài giảng "${material.lessonTitle}" (${material.courseCode} - ${material.courseName}) thành bộ Slide thuyết trình chuẩn Graphic Design / UI-UX (8–10 slide) bằng Tiếng Việt.
 
-NGUYÊN TẮC ĐỒ HỌA & UI/UX BẮT BUỘC:
-1. Kỷ luật 1 Slide = 1 Thông điệp cốt lõi (keyMessage ≤ 18 từ). KHÔNG bao giờ nhồi đoạn văn dài lên slide — mỗi bullet tối đa 12–16 từ!
-2. ĐA DẠNG BỐ CỤC ĐỒ HỌA (tuyệt đối KHÔNG dùng lặp cùng 1 layout cho 2 slide liền kề!), chọn đúng loại layout phù hợp nội dung từng trang:
+NGUYÊN TẮC ĐỒ HỌA & TIẾT KIỆM TOKEN BẮT BUỘC:
+1. Kỷ luật 1 Slide = 1 Thông điệp cốt lõi (keyMessage <= 18 từ). KHÔNG nhồi đoạn văn dài — mỗi bullet tối đa 12–15 từ!
+2. ĐA DẠNG BỐ CỤC ĐỒ HỌA (KHÔNG dùng lặp cùng 1 layout cho 2 slide liền kề!), sử dụng phong phú các layout sau:
    - "section_hero": Slide mở bài / đặt vấn đề hấp dẫn (Context Hook + Mục tiêu).
-   - "kpi_highlights": 3–4 thẻ trụ cột nổi bật có giá trị/ký hiệu/công thức lớn (highlightStats: [{value, label, caption}]).
-   - "process_flow": Sơ đồ quy trình / kiến trúc 3–5 bước nối mũi tên đồ họa (diagramNodes: [{step, title, detail}]).
-   - "comparison_grid": Bảng thẻ so sánh 2 vế song song (comparison: {leftTitle, leftPoints, rightTitle, rightPoints}).
-   - "worked_example": Minh họa bài toán / mã nguồn / tình huống thực tế (bullets = đề bài/ngữ cảnh; codeOrFormula = mã nguồn/công thức/lời giải hiển thị trong khung tối nổi bật).
-   - "split_cards": Bố cục 2 cột thẻ có đánh số + khối điểm nhấn cốt lõi (keyMessage).
-   - "quiz_interactive": 1 slide kiểm tra nhanh giữa/cuối giờ gồm câu hỏi (subtitle) + 4 ô lựa chọn A/B/C/D (quizOptions: 4 phương án ngắn; KHÔNG lộ đáp án trên mặt slide, để đáp án trong speakerNotes!).
-   - "summary_takeaways": Slide tổng kết 3 thông điệp lớn + nhiệm vụ vận dụng (Call to Action).
-3. Mọi lời giảng chi tiết đặt trong "speakerNotes". "visualSuggestion" chỉ là ghi chú phụ cho giảng viên (không hiển thị thô trên mặt slide).
+   - "kpi_highlights": 3–4 thẻ trụ cột nổi bật (highlightStats: [{value, label, caption}]).
+   - "table_matrix": BẮT BUỘC có ít nhất 1 slide bảng biểu dữ liệu / bảng thông số / ma trận so sánh (tableData: {headers: [3-4 cột], rows: [3-5 hàng], caption}).
+   - "diagram_showcase": Sơ đồ kỹ thuật vector SVG sạch (svgDiagram: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 360'>...</svg>" tối giản 10-20 khối hình học rõ nét, không script) kèm imageCaption và 3 ý giải thích.
+   - "chart_visual": Biểu đồ số liệu native (bar | line | pie) nếu bài có tỷ lệ/thời lượng/so sánh số liệu (chartData: {chartType, title, unit, labels: [...], values: [số]}).
+   - "process_flow": Sơ đồ quy trình / kiến trúc 3–4 bước nối mũi tên (diagramNodes: [{step, title, detail}]).
+   - "comparison_grid": So sánh 2 vế song song (comparison: {leftTitle, leftPoints, rightTitle, rightPoints}).
+   - "worked_example": Minh họa bài toán / mã nguồn / công thức (codeOrFormula hiển thị khung nền tối).
+   - "split_cards": Bố cục 2 cột thẻ có đánh số + khối điểm nhấn cốt lõi.
+   - "quiz_interactive": 1 slide kiểm tra nhanh 4 ô A/B/C/D (quizOptions; KHÔNG lộ đáp án trên slide, để đáp án trong speakerNotes!).
+   - "summary_takeaways": Slide tổng kết 3 thông điệp lớn + Call to Action.
+3. Mọi lời giảng chi tiết đặt trong "speakerNotes".
 
-DỮ LIỆU BÀI GIẢNG:
-- Mục tiêu: ${JSON.stringify(material.lessonObjectives)}
-- Ánh xạ: ${JSON.stringify(material.mappings)}
-- Khối tri thức KB: ${JSON.stringify(material.grounding?.knowledgeBlocks || material.grounding?.keyConcepts || [])}
-- Nội dung: ${JSON.stringify(
-      material.lessonSections.map((s) => ({
-        type: s.sectionType,
-        heading: s.heading,
-        contextHook: s.contextHook,
-        slideContent: s.slideContent,
-        examples: s.examples?.slice(0, 600),
-        callToAction: s.callToAction,
-        keyTakeaways: s.keyTakeaways,
-      }))
-    )}
-- Câu hỏi mẫu: ${JSON.stringify(material.assessments.mcqQuestions.slice(0, 2))}
+DỮ LIỆU NÉN BÀI GIẢNG (Compact Brief):
+${compactBrief}
 
 Trả về JSON hợp lệ dạng mảng (không bọc markdown):
 [
   {
     "slideNumber": 1,
-    "layout": "section_hero | kpi_highlights | process_flow | comparison_grid | worked_example | split_cards | quiz_interactive | summary_takeaways",
-    "title": "Tiêu đề ngắn gọn sắc nét <= 10 từ",
-    "subtitle": "Câu dẫn / ngữ cảnh ngắn gọn",
+    "layout": "section_hero | kpi_highlights | table_matrix | diagram_showcase | chart_visual | process_flow | comparison_grid | worked_example | split_cards | quiz_interactive | summary_takeaways",
+    "title": "Tiêu đề ngắn <= 11 từ",
+    "subtitle": "Câu dẫn ngắn",
     "cloTag": "CLO1",
-    "keyMessage": "Thông điệp cốt lõi 1 câu <= 18 từ",
+    "keyMessage": "Thông điệp cốt lõi <= 18 từ",
     "bullets": ["Ý gọn 1 (<=15 từ)", "Ý gọn 2", "Ý gọn 3"],
-    "diagramNodes": [{"step": "01", "title": "Bước 1", "detail": "Mô tả gọn <= 14 từ"}],
+    "tableData": {"headers": ["Tiêu chí", "Phương án A", "Phương án B"], "rows": [["...", "...", "..."]], "caption": "Chú thích bảng"},
+    "chartData": {"chartType": "bar", "title": "Biểu đồ...", "unit": "%", "labels": ["Mục 1", "Mục 2"], "values": [40, 60]},
+    "svgDiagram": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 360'>...</svg>",
+    "imageCaption": "Chú thích sơ đồ",
+    "diagramNodes": [{"step": "01", "title": "Bước 1", "detail": "Mô tả gọn"}],
     "comparison": {"leftTitle": "Vế A", "leftPoints": ["..."], "rightTitle": "Vế B", "rightPoints": ["..."]},
-    "highlightStats": [{"value": "3C", "label": "Cấu trúc chuẩn", "caption": "Context - Content - CTA"}],
-    "codeOrFormula": "Công thức hoặc đoạn mã minh họa (chỉ dùng cho worked_example)",
+    "highlightStats": [{"value": "3C", "label": "Cấu trúc", "caption": "..."}],
+    "codeOrFormula": "...",
     "quizOptions": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
-    "visualSuggestion": "Ghi chú thêm cho giảng viên nếu muốn chèn ảnh/sơ đồ thực tế",
-    "speakerNotes": "Lời giảng chi tiết tự nhiên để trình bày trên lớp..."
+    "visualSuggestion": "Ghi chú thêm cho giảng viên",
+    "speakerNotes": "Lời giảng chi tiết..."
   }
 ]`,
   });
 
-  const fallbackOrder: SlideLayoutType[] = [
-    "section_hero",
-    "kpi_highlights",
-    "process_flow",
-    "split_cards",
-    "comparison_grid",
-    "worked_example",
-    "quiz_interactive",
-    "summary_takeaways",
-  ];
-
   const rawSlides: SlideItem[] = Array.isArray(parsed)
-    ? parsed.map((s, idx) => {
-        const rawLayout = s.layout as SlideLayoutType;
-        const layout = VALID_SLIDE_LAYOUTS.includes(rawLayout)
-          ? rawLayout
-          : fallbackOrder[idx % fallbackOrder.length];
-        return {
-          slideNumber: Number(s.slideNumber) || idx + 1,
-          layout,
-          title: stripTemplateMarkers(s.title || `Slide ${idx + 1}`),
-          subtitle: s.subtitle ? stripTemplateMarkers(s.subtitle) : undefined,
-          cloTag: s.cloTag ? stripTemplateMarkers(s.cloTag) : undefined,
-          keyMessage: s.keyMessage ? stripTemplateMarkers(s.keyMessage) : undefined,
-          bullets: Array.isArray(s.bullets)
-            ? s.bullets.map((b) => stripTemplateMarkers(String(b || ""))).filter(Boolean)
-            : [],
-          diagramNodes: Array.isArray(s.diagramNodes)
-            ? s.diagramNodes
-                .filter((n) => n && (n.title || n.detail))
-                .slice(0, 5)
-                .map((n, ni) => ({
-                  step: n.step || `0${ni + 1}`,
-                  title: stripTemplateMarkers(n.title || ""),
-                  detail: stripTemplateMarkers(n.detail || ""),
-                }))
-            : undefined,
-          comparison:
-            s.comparison && (s.comparison.leftTitle || s.comparison.rightTitle)
-              ? {
-                  leftTitle: stripTemplateMarkers(s.comparison.leftTitle || "Khía cạnh A"),
-                  leftPoints: Array.isArray(s.comparison.leftPoints)
-                    ? s.comparison.leftPoints.map((p) => stripTemplateMarkers(String(p || "")))
-                    : [],
-                  rightTitle: stripTemplateMarkers(s.comparison.rightTitle || "Khía cạnh B"),
-                  rightPoints: Array.isArray(s.comparison.rightPoints)
-                    ? s.comparison.rightPoints.map((p) => stripTemplateMarkers(String(p || "")))
-                    : [],
-                }
-              : undefined,
-          highlightStats: Array.isArray(s.highlightStats)
-            ? s.highlightStats
-                .filter((h) => h && (h.value || h.label))
-                .slice(0, 4)
-                .map((h) => ({
-                  value: stripTemplateMarkers(h.value || ""),
-                  label: stripTemplateMarkers(h.label || ""),
-                  caption: h.caption ? stripTemplateMarkers(h.caption) : undefined,
-                }))
-            : undefined,
-          codeOrFormula: s.codeOrFormula
-            ? stripTemplateMarkers(s.codeOrFormula)
-            : undefined,
-          quizOptions: Array.isArray(s.quizOptions)
-            ? s.quizOptions.map((o) => stripTemplateMarkers(String(o || ""))).slice(0, 4)
-            : undefined,
-          visualSuggestion: stripTemplateMarkers(s.visualSuggestion || ""),
-          speakerNotes: stripTemplateMarkers(s.speakerNotes || ""),
-        };
-      })
+    ? parsed.map((s, idx) => normalizeSlideItemFromAi(s, idx))
     : [];
 
   return auditAndPolishSlideDeck(rawSlides, material).slides;

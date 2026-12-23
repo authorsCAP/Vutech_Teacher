@@ -1,10 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
   Download,
+  ImagePlus,
+  KeyRound,
   Lightbulb,
   Loader2,
   MessageSquareText,
@@ -13,23 +16,41 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Table2,
+  Trash2,
+  Wand2,
   X,
   Zap,
 } from "lucide-react";
 import type {
+  ClaudeSlideModel,
   DigitalMaterial,
+  SlideChartData,
   SlideItem,
   SlideLayoutType,
   SlideThemeKey,
 } from "../types/vutech";
-import { SLIDE_THEMES } from "../utils/slideDeckExporter";
+import { SLIDE_THEMES, type SlidePalette } from "../utils/slideDeckExporter";
 import { auditAndPolishSlideDeck } from "../utils/slideDeckQuality";
+import {
+  compressImageFileToDataUrl,
+  sanitizeSlideSvg,
+} from "../utils/slideVisualUtils";
 
 interface SlideDeckPreviewProps {
   material: DigitalMaterial;
   slides: SlideItem[];
   themeKey: SlideThemeKey;
   isGeneratingSlides: boolean;
+  isClaudeConnected?: boolean;
+  claudeModel?: ClaudeSlideModel;
+  isGeneratingClaudeSlides?: boolean;
+  onOpenClaudeKeyModal?: () => void;
+  onGenerateSlidesWithClaude?: () => void;
+  onEnhanceSingleSlideWithClaude?: (
+    slideIndex: number,
+    mode: "auto" | "diagram_showcase" | "table_matrix" | "chart_visual"
+  ) => void;
   onChangeTheme: (theme: SlideThemeKey) => void;
   onUpdateSlide?: (slideIndex: number, updatedSlide: SlideItem) => void;
   onRegenerateSlides: () => void;
@@ -40,6 +61,9 @@ interface SlideDeckPreviewProps {
 const LAYOUT_LABELS: Record<SlideLayoutType, string> = {
   section_hero: "Mở bài Hero",
   kpi_highlights: "Thẻ chỉ số / Trụ cột",
+  table_matrix: "Bảng biểu dữ liệu",
+  chart_visual: "Biểu đồ số liệu",
+  diagram_showcase: "Sơ đồ SVG / Hình ảnh",
   process_flow: "Sơ đồ quy trình",
   comparison_grid: "So sánh 2 vế",
   worked_example: "Ví dụ / Code / Công thức",
@@ -49,7 +73,17 @@ const LAYOUT_LABELS: Record<SlideLayoutType, string> = {
 };
 
 function resolveSlideLayout(s: SlideItem, idx: number): SlideLayoutType {
+  if (s.imageDataUrl && (!s.layout || s.layout === "split_cards")) {
+    return "diagram_showcase";
+  }
   if (s.layout) return s.layout;
+  if (s.tableData && s.tableData.headers.length >= 2 && s.tableData.rows.length >= 1) {
+    return "table_matrix";
+  }
+  if (s.chartData && s.chartData.labels.length >= 2 && s.chartData.values.length >= 2) {
+    return "chart_visual";
+  }
+  if (s.imageDataUrl || s.svgDiagram) return "diagram_showcase";
   if (s.quizOptions && s.quizOptions.length >= 2) return "quiz_interactive";
   if (s.codeOrFormula && s.codeOrFormula.trim().length > 10) return "worked_example";
   if (s.comparison && (s.comparison.leftPoints.length > 0 || s.comparison.rightPoints.length > 0)) {
@@ -61,11 +95,139 @@ function resolveSlideLayout(s: SlideItem, idx: number): SlideLayoutType {
   return "split_cards";
 }
 
+function renderChartPreviewSvg(chart: SlideChartData, pal: SlidePalette) {
+  const colors = [`#${pal.primary}`, `#${pal.secondary}`, `#${pal.accent}`, "#0D9488", "#6366F1", "#EC4899"];
+  const maxVal = Math.max(1, ...chart.values.map((v) => Math.abs(v)));
+
+  if (chart.chartType === "pie") {
+    const total = Math.max(1, chart.values.reduce((acc, v) => acc + Math.max(0, v), 0));
+    let accAngle = -Math.PI / 2;
+    const cx = 135;
+    const cy = 115;
+    const r = 82;
+    const slices = chart.values.map((val, i) => {
+      const ratio = Math.max(0, val) / total;
+      const start = accAngle;
+      const end = start + ratio * Math.PI * 2;
+      accAngle = end;
+      const x1 = cx + r * Math.cos(start);
+      const y1 = cy + r * Math.sin(start);
+      const x2 = cx + r * Math.cos(end);
+      const y2 = cy + r * Math.sin(end);
+      const largeArc = ratio > 0.5 ? 1 : 0;
+      const d = `M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
+      return { d, color: colors[i % colors.length], label: chart.labels[i], val, pct: Math.round(ratio * 100) };
+    });
+
+    return (
+      <svg viewBox="0 0 460 230" className="w-full h-full">
+        {slices.map((sl, i) => (
+          <path key={i} d={sl.d} fill={sl.color} stroke="#FFFFFF" strokeWidth="2" />
+        ))}
+        {slices.map((sl, i) => (
+          <g key={`leg_${i}`} transform={`translate(245, ${32 + i * 30})`}>
+            <rect width="12" height="12" rx="3" fill={sl.color} />
+            <text x="18" y="10" fontSize="11" fill="#0F172A" fontFamily="Segoe UI, Arial, sans-serif">
+              {sl.label.slice(0, 22)} ({sl.pct}%)
+            </text>
+          </g>
+        ))}
+      </svg>
+    );
+  }
+
+  if (chart.chartType === "line") {
+    const padL = 44;
+    const padR = 20;
+    const padT = 26;
+    const padB = 42;
+    const w = 460 - padL - padR;
+    const h = 230 - padT - padB;
+    const stepX = chart.values.length > 1 ? w / (chart.values.length - 1) : w;
+    const pts = chart.values.map((v, i) => ({
+      x: padL + i * stepX,
+      y: padT + h - (Math.max(0, v) / maxVal) * h,
+      val: v,
+      label: chart.labels[i],
+    }));
+    const poly = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    return (
+      <svg viewBox="0 0 460 230" className="w-full h-full">
+        <line x1={padL} y1={padT + h} x2={padL + w} y2={padT + h} stroke="#CBD5E1" strokeWidth="1.5" />
+        <line x1={padL} y1={padT} x2={padL} y2={padT + h} stroke="#CBD5E1" strokeWidth="1.5" />
+        <polyline fill="none" stroke={`#${pal.primary}`} strokeWidth="3" points={poly} />
+        {pts.map((p, i) => (
+          <g key={i}>
+            <circle cx={p.x} cy={p.y} r="5" fill={`#${pal.secondary}`} stroke="#FFFFFF" strokeWidth="2" />
+            <text x={p.x} y={p.y - 10} textAnchor="middle" fontSize="10" fontWeight="700" fill={`#${pal.primary}`}>
+              {p.val}{chart.unit ? ` ${chart.unit}` : ""}
+            </text>
+            <text x={p.x} y={padT + h + 18} textAnchor="middle" fontSize="10" fill="#475569">
+              {p.label.slice(0, 14)}
+            </text>
+          </g>
+        ))}
+      </svg>
+    );
+  }
+
+  // Bar chart
+  const padL = 42;
+  const padR = 16;
+  const padT = 26;
+  const padB = 42;
+  const w = 460 - padL - padR;
+  const h = 230 - padT - padB;
+  const slotW = w / Math.max(1, chart.values.length);
+  const barW = Math.min(48, slotW * 0.62);
+
+  return (
+    <svg viewBox="0 0 460 230" className="w-full h-full">
+      <line x1={padL} y1={padT + h} x2={padL + w} y2={padT + h} stroke="#CBD5E1" strokeWidth="1.5" />
+      {chart.values.map((v, i) => {
+        const bh = Math.max(4, (Math.max(0, v) / maxVal) * h);
+        const bx = padL + i * slotW + (slotW - barW) / 2;
+        const by = padT + h - bh;
+        return (
+          <g key={i}>
+            <rect x={bx} y={by} width={barW} height={bh} rx="5" fill={colors[i % colors.length]} />
+            <text
+              x={bx + barW / 2}
+              y={by - 6}
+              textAnchor="middle"
+              fontSize="10.5"
+              fontWeight="700"
+              fill="#0F172A"
+            >
+              {v}{chart.unit ? ` ${chart.unit}` : ""}
+            </text>
+            <text
+              x={bx + barW / 2}
+              y={padT + h + 18}
+              textAnchor="middle"
+              fontSize="10"
+              fill="#475569"
+            >
+              {chart.labels[i].slice(0, 14)}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   material,
   slides: rawSlides,
   themeKey,
   isGeneratingSlides,
+  isClaudeConnected = false,
+  claudeModel = "claude-haiku-4-5-20251001",
+  isGeneratingClaudeSlides = false,
+  onOpenClaudeKeyModal,
+  onGenerateSlidesWithClaude,
+  onEnhanceSingleSlideWithClaude,
   onChangeTheme,
   onUpdateSlide,
   onRegenerateSlides,
@@ -76,13 +238,16 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   const [showNotes, setShowNotes] = useState(true);
   const [showSlideQa, setShowSlideQa] = useState(false);
   const [isEditingSlide, setIsEditingSlide] = useState(false);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editSubtitle, setEditSubtitle] = useState("");
   const [editLayout, setEditLayout] = useState<SlideLayoutType>("split_cards");
   const [editKeyMessage, setEditKeyMessage] = useState("");
   const [editBulletsText, setEditBulletsText] = useState("");
   const [editCodeOrFormula, setEditCodeOrFormula] = useState("");
+  const [editImageCaption, setEditImageCaption] = useState("");
   const [editSpeakerNotes, setEditSpeakerNotes] = useState("");
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   const { slides, report: slideQa } = auditAndPolishSlideDeck(rawSlides, material);
 
@@ -110,6 +275,7 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
     setEditKeyMessage(currentSlide.keyMessage || "");
     setEditBulletsText((currentSlide.bullets || []).join("\n"));
     setEditCodeOrFormula(currentSlide.codeOrFormula || "");
+    setEditImageCaption(currentSlide.imageCaption || "");
     setEditSpeakerNotes(currentSlide.speakerNotes || "");
   }, [safeIdx, currentSlide]);
 
@@ -127,6 +293,7 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
       keyMessage: editKeyMessage.trim() || undefined,
       bullets: cleanedBullets.length > 0 ? cleanedBullets : currentSlide.bullets,
       codeOrFormula: editCodeOrFormula.trim() || undefined,
+      imageCaption: editImageCaption.trim() || undefined,
       speakerNotes: editSpeakerNotes.trim() || currentSlide.speakerNotes,
     };
     if (editLayout === "quiz_interactive" && cleanedBullets.length >= 2) {
@@ -135,6 +302,38 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
     onUpdateSlide(safeIdx - 1, updated);
     setIsEditingSlide(false);
   };
+
+  const handleUploadSlideImage = async (file: File) => {
+    if (!currentSlide || !onUpdateSlide || safeIdx <= 0) return;
+    setIsUploadingImage(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      const cleanName = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+      onUpdateSlide(safeIdx - 1, {
+        ...currentSlide,
+        layout: "diagram_showcase",
+        imageDataUrl: dataUrl,
+        imageCaption: currentSlide.imageCaption || cleanName,
+      });
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
+  const handleRemoveSlideImage = () => {
+    if (!currentSlide || !onUpdateSlide || safeIdx <= 0) return;
+    onUpdateSlide(safeIdx - 1, {
+      ...currentSlide,
+      imageDataUrl: undefined,
+      layout: currentSlide.svgDiagram ? "diagram_showcase" : "split_cards",
+    });
+  };
+
+  const claudeShortLabel = claudeModel.includes("sonnet-4-6")
+    ? "Sonnet 4.6"
+    : claudeModel.includes("sonnet")
+      ? "Sonnet 4.5"
+      : "Haiku 4.5";
 
   return (
     <div className="p-4 sm:p-5 space-y-4">
@@ -211,19 +410,46 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
             <span>AI Nâng cấp (1 API)</span>
           </button>
           {onUpdateSlide && currentSlide && (
-            <button
-              type="button"
-              onClick={() => setIsEditingSlide((v) => !v)}
-              title="Sửa trực tiếp tiêu đề, nội dung, bố cục hoặc lời giảng của slide này (0 API)"
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border transition-colors ${
-                isEditingSlide
-                  ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
-                  : "bg-white text-slate-800 border-slate-300 hover:bg-blue-50 hover:text-[#1E3A8A]"
-              }`}
-            >
-              <PencilLine className="w-3.5 h-3.5" />
-              <span>{isEditingSlide ? "Đang sửa slide" : "Sửa slide này (0 API)"}</span>
-            </button>
+            <>
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleUploadSlideImage(f);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                disabled={isUploadingImage}
+                onClick={() => imageInputRef.current?.click()}
+                title="Chèn ảnh sơ đồ mạch, máy móc hoặc biểu đồ thật từ máy tính vào slide này (0 API)"
+                className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg disabled:opacity-50"
+              >
+                {isUploadingImage ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ImagePlus className="w-3.5 h-3.5" />
+                )}
+                <span>{currentSlide.imageDataUrl ? "Đổi ảnh (0 API)" : "Chèn ảnh (0 API)"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsEditingSlide((v) => !v)}
+                title="Sửa trực tiếp tiêu đề, nội dung, bố cục hoặc lời giảng của slide này (0 API)"
+                className={`h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border transition-colors ${
+                  isEditingSlide
+                    ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
+                    : "bg-white text-slate-800 border-slate-300 hover:bg-blue-50 hover:text-[#1E3A8A]"
+                }`}
+              >
+                <PencilLine className="w-3.5 h-3.5" />
+                <span>{isEditingSlide ? "Đang sửa slide" : "Sửa slide này (0 API)"}</span>
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -235,6 +461,101 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Thanh Tùy chọn Claude AI Thiết kế Slide Đẹp (Vẽ Sơ đồ SVG / Bảng biểu / Biểu đồ — Tiết kiệm token) */}
+      {(onOpenClaudeKeyModal || onGenerateSlidesWithClaude) && (
+        <div className="px-3 py-2 rounded-xl bg-violet-50/75 border border-violet-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 font-bold text-violet-900">
+              <Wand2 className="w-3.5 h-3.5 text-violet-700 shrink-0" />
+              <span>Tùy chọn Claude AI (Sơ đồ SVG · Bảng · Biểu đồ):</span>
+            </span>
+            {onOpenClaudeKeyModal && (
+              <button
+                type="button"
+                onClick={onOpenClaudeKeyModal}
+                className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg border text-[11px] font-semibold transition-colors ${
+                  isClaudeConnected
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                    : "bg-white text-violet-800 border-violet-300 hover:bg-violet-100"
+                }`}
+              >
+                <KeyRound className="w-3 h-3 shrink-0" />
+                <span>
+                  {isClaudeConnected
+                    ? `Claude (${claudeShortLabel})`
+                    : "Kết nối Claude Key (tùy chọn)"}
+                </span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onEnhanceSingleSlideWithClaude && currentSlide && (
+              <>
+                <button
+                  type="button"
+                  disabled={isGeneratingClaudeSlides || isGeneratingSlides}
+                  onClick={() =>
+                    onEnhanceSingleSlideWithClaude(safeIdx - 1, "diagram_showcase")
+                  }
+                  title="Chỉ gửi đúng Slide này sang Claude để vẽ Sơ đồ kỹ thuật SVG sắc nét (tiết kiệm ~80% token)"
+                  className="h-7 inline-flex items-center gap-1 px-2.5 text-[11px] font-semibold text-violet-900 bg-white hover:bg-violet-100 border border-violet-300 rounded-lg disabled:opacity-50"
+                >
+                  {isGeneratingClaudeSlides ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3 h-3 text-violet-700" />
+                  )}
+                  <span>Vẽ sơ đồ SVG slide này</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isGeneratingClaudeSlides || isGeneratingSlides}
+                  onClick={() =>
+                    onEnhanceSingleSlideWithClaude(safeIdx - 1, "table_matrix")
+                  }
+                  title="Chuyển Slide này thành Bảng biểu chuẩn PowerPoint bằng Claude (tiết kiệm token)"
+                  className="h-7 inline-flex items-center gap-1 px-2.5 text-[11px] font-semibold text-violet-900 bg-white hover:bg-violet-100 border border-violet-300 rounded-lg disabled:opacity-50"
+                >
+                  <Table2 className="w-3 h-3 text-violet-700" />
+                  <span>Tạo bảng</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isGeneratingClaudeSlides || isGeneratingSlides}
+                  onClick={() =>
+                    onEnhanceSingleSlideWithClaude(safeIdx - 1, "chart_visual")
+                  }
+                  title="Chuyển Slide này thành Biểu đồ số liệu native PowerPoint bằng Claude"
+                  className="h-7 inline-flex items-center gap-1 px-2.5 text-[11px] font-semibold text-violet-900 bg-white hover:bg-violet-100 border border-violet-300 rounded-lg disabled:opacity-50"
+                >
+                  <BarChart3 className="w-3 h-3 text-violet-700" />
+                  <span>Biểu đồ</span>
+                </button>
+              </>
+            )}
+            {onGenerateSlidesWithClaude && (
+              <button
+                type="button"
+                disabled={isGeneratingClaudeSlides || isGeneratingSlides}
+                onClick={onGenerateSlidesWithClaude}
+                title="Dùng Claude thiết kế lại toàn bộ Slide với bản tóm tắt nén tiết kiệm ~70% token"
+                className="h-7 inline-flex items-center gap-1.5 px-2.5 text-[11px] font-semibold text-white bg-violet-700 hover:bg-violet-800 rounded-lg disabled:opacity-50"
+              >
+                {isGeneratingClaudeSlides ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Wand2 className="w-3 h-3" />
+                )}
+                <span>
+                  {isGeneratingClaudeSlides ? "Claude đang thiết kế..." : "Claude làm cả bộ"}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {showSlideQa && (
         <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -647,6 +968,144 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
                       </span>
                     </div>
                   </div>
+                ) : currentLayout === "table_matrix" &&
+                  currentSlide.tableData &&
+                  currentSlide.tableData.headers.length >= 2 ? (
+                  <div className="space-y-2">
+                    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
+                      <table className="w-full text-left text-[11px] border-collapse">
+                        <thead>
+                          <tr style={{ backgroundColor: `#${pal.primary}` }}>
+                            {currentSlide.tableData.headers.slice(0, 5).map((h, hi) => (
+                              <th
+                                key={hi}
+                                className="py-2 px-2.5 font-bold text-white border-r border-white/15 last:border-r-0"
+                              >
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {currentSlide.tableData.rows.slice(0, 6).map((row, ri) => (
+                            <tr
+                              key={ri}
+                              style={{
+                                backgroundColor:
+                                  ri % 2 === 0 ? `#${pal.surface}` : `#${pal.surfaceAlt}`,
+                              }}
+                              className="border-t border-slate-200"
+                            >
+                              {currentSlide.tableData!.headers.slice(0, 5).map((_, ci) => (
+                                <td
+                                  key={ci}
+                                  className={`py-1.5 px-2.5 leading-snug ${
+                                    ci === 0 ? "font-bold" : "text-slate-800"
+                                  }`}
+                                  style={ci === 0 ? { color: `#${pal.primary}` } : undefined}
+                                >
+                                  {row[ci] || "—"}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {currentSlide.tableData.caption && (
+                      <div className="text-[10px] italic text-slate-500">
+                        {currentSlide.tableData.caption}
+                      </div>
+                    )}
+                  </div>
+                ) : currentLayout === "chart_visual" &&
+                  currentSlide.chartData &&
+                  currentSlide.chartData.labels.length >= 2 ? (
+                  <div className="grid grid-cols-12 gap-3 h-full items-center">
+                    <div className="col-span-7 p-2.5 rounded-xl bg-white border border-slate-200 h-full flex flex-col justify-between">
+                      {currentSlide.chartData.title && (
+                        <div
+                          className="text-[11px] font-bold text-center"
+                          style={{ color: `#${pal.primary}` }}
+                        >
+                          {currentSlide.chartData.title}
+                        </div>
+                      )}
+                      <div className="flex-1 min-h-0">
+                        {renderChartPreviewSvg(currentSlide.chartData, pal)}
+                      </div>
+                    </div>
+                    <div className="col-span-5 flex flex-col gap-2">
+                      {(currentSlide.bullets.length > 0
+                        ? currentSlide.bullets
+                        : [currentSlide.keyMessage || currentSlide.title]
+                      )
+                        .slice(0, 4)
+                        .map((b, bi) => (
+                          <div
+                            key={bi}
+                            className="p-2 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-800 leading-snug"
+                            style={{
+                              borderLeft: `3px solid #${bi % 2 === 0 ? pal.primary : pal.secondary}`,
+                            }}
+                          >
+                            {b}
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                ) : currentLayout === "diagram_showcase" &&
+                  (currentSlide.imageDataUrl || currentSlide.svgDiagram) ? (
+                  <div className="grid grid-cols-12 gap-3 h-full items-center">
+                    <div className="col-span-7 p-2 rounded-xl bg-white border border-slate-200 h-full flex flex-col items-center justify-center overflow-hidden">
+                      {currentSlide.imageDataUrl ? (
+                        <img
+                          src={currentSlide.imageDataUrl}
+                          alt={currentSlide.imageCaption || currentSlide.title}
+                          className="max-h-full max-w-full object-contain rounded-lg"
+                        />
+                      ) : (
+                        (() => {
+                          const safeSvg = sanitizeSlideSvg(currentSlide.svgDiagram);
+                          return safeSvg ? (
+                            <div
+                              className="w-full h-full flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:max-h-[260px]"
+                              dangerouslySetInnerHTML={{ __html: safeSvg }}
+                            />
+                          ) : null;
+                        })()
+                      )}
+                      {currentSlide.imageCaption && (
+                        <div className="text-[10px] italic text-slate-500 mt-1 text-center truncate max-w-full">
+                          {currentSlide.imageCaption}
+                        </div>
+                      )}
+                    </div>
+                    <div className="col-span-5 flex flex-col gap-2">
+                      {(currentSlide.bullets.length > 0
+                        ? currentSlide.bullets
+                        : [currentSlide.keyMessage || currentSlide.title]
+                      )
+                        .slice(0, 4)
+                        .map((b, bi) => (
+                          <div
+                            key={bi}
+                            className="p-2 rounded-lg bg-white border border-slate-200 flex items-start gap-2 text-[11px] text-slate-800 leading-snug"
+                          >
+                            <span
+                              className="w-5 h-5 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0"
+                              style={{
+                                backgroundColor: `#${pal.surfaceAlt}`,
+                                color: `#${pal.primary}`,
+                              }}
+                            >
+                              {bi + 1}
+                            </span>
+                            <span className="line-clamp-3">{b}</span>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
                 ) : (
                   /* split_cards */
                   <div className="grid grid-cols-12 gap-3 h-full">
@@ -874,6 +1333,33 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
                 onChange={(e) => setEditCodeOrFormula(e.target.value)}
                 className="w-full p-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25 focus:border-[#1E3A8A]"
               />
+            </div>
+          )}
+
+          {(currentSlide.imageDataUrl || currentSlide.svgDiagram) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-white border border-slate-200 rounded-lg">
+              <div className="flex-1 min-w-[200px]">
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Chú thích hình ảnh / sơ đồ minh họa
+                </label>
+                <input
+                  type="text"
+                  value={editImageCaption}
+                  onChange={(e) => setEditImageCaption(e.target.value)}
+                  placeholder="VD: Hình 1. Sơ đồ khối mạch điều khiển..."
+                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25"
+                />
+              </div>
+              {currentSlide.imageDataUrl && (
+                <button
+                  type="button"
+                  onClick={handleRemoveSlideImage}
+                  className="h-8 inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg self-end"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Gỡ ảnh</span>
+                </button>
+              )}
             </div>
           )}
 

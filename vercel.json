@@ -12,6 +12,9 @@
     "api/personal-gemini/tts.js": {
       "maxDuration": 60
     },
+    "api/claude/slides.js": {
+      "maxDuration": 60
+    },
     "api/db/status.js": {
       "maxDuration": 15
     },

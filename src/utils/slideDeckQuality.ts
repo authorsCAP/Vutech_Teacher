@@ -151,6 +151,36 @@ export function buildInstantSlideDeckNoApi(material: DigitalMaterial): SlideItem
     });
   }
 
+  // 2b. Slide Bảng biểu chuẩn (Ma trận CLO – PLO – Bloom & Phân bổ hoạt động, 0 API!)
+  if (material.mappings && material.mappings.length >= 2) {
+    slides.push({
+      slideNumber: slides.length + 1,
+      layout: "table_matrix",
+      title: "Ma trận Chuẩn đầu ra & Yêu cầu cần đạt",
+      subtitle: `Liên kết trực tiếp CLO – PLO – Mức độ Bloom bài ${material.lessonTitle}`,
+      cloTag: material.mappings.map((m) => m.cloCode).slice(0, 3).join(" · "),
+      keyMessage:
+        "Mọi nội dung giảng dạy và câu hỏi lượng giá đều bám sát ma trận chuẩn đầu ra.",
+      bullets: material.mappings
+        .slice(0, 3)
+        .map((m) => `${m.cloCode} (${m.bloomLevel}): ${shortenBulletForSlide(m.cloDescription, 14).short}`),
+      tableData: {
+        headers: ["Mã CLO", "Ánh xạ PLO", "Mức Bloom", "Yêu cầu đầu ra trọng tâm"],
+        rows: material.mappings.slice(0, 5).map((m) => [
+          m.cloCode,
+          m.ploCodes || "PLO",
+          m.bloomLevel || "Vận dụng",
+          shortenBulletForSlide(m.cloDescription || m.contributionNote, 18).short,
+        ]),
+        caption: `Bảng chuẩn đầu ra học phần ${material.courseCode} — ${material.courseName}`,
+      },
+      visualSuggestion: "Bảng ma trận chuẩn đầu ra native PowerPoint có thể chỉnh sửa trực tiếp.",
+      speakerNotes: material.mappings
+        .map((m) => `- ${m.cloCode} (${m.ploCodes} · ${m.bloomLevel}): ${m.cloDescription}`)
+        .join("\n"),
+    });
+  }
+
   // 3. Các slide nội dung chính luân phiên bố cục đồ họa (Process Flow -> Split Cards -> Worked Example)
   const mainSections = sections.filter(
     (s, idx) =>
@@ -324,12 +354,15 @@ export function auditAndPolishSlideDeck(
   const polished: SlideItem[] = rawSlides.map((raw, idx) => {
     let layout: SlideLayoutType = raw.layout || "split_cards";
 
-    // Chống 2 slide liên tiếp dùng chung 1 layout (trừ khi đã là quiz/summary/worked_example)
+    // Chống 2 slide liên tiếp dùng chung 1 layout (trừ khi đã là quiz/summary/worked_example/table/chart/diagram)
     if (
       prevLayout &&
       layout === prevLayout &&
       layout !== "quiz_interactive" &&
-      layout !== "summary_takeaways"
+      layout !== "summary_takeaways" &&
+      layout !== "table_matrix" &&
+      layout !== "chart_visual" &&
+      layout !== "diagram_showcase"
     ) {
       if (raw.diagramNodes && raw.diagramNodes.length >= 2 && prevLayout !== "process_flow") {
         layout = "process_flow";

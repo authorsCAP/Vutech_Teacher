@@ -8,8 +8,15 @@ import {
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { AuthGateScreen } from "./components/AuthGateScreen";
 import { ChangePasswordModal } from "./components/ChangePasswordModal";
+import { ClaudeKeyModal } from "./components/ClaudeKeyModal";
 import { ToastStack, type ToastItem, type ToastTone } from "./components/ToastStack";
 import { TopBar } from "./components/TopBar";
+import {
+  enhanceSingleSlideWithClaude,
+  generateSlideDeckWithClaude,
+  getStoredClaudeModel,
+  isClaudeConnected as checkClaudeConnected,
+} from "./services/claudeSlideService";
 import {
   clearLocalLecturerSession,
   fetchServerAuthSession,
@@ -90,6 +97,7 @@ import type {
   AgentStepStatus,
   ApprovedArtifactItem,
   ArtifactFormatKey,
+  ClaudeSlideModel,
   CourseItem,
   CourseSchedule,
   DbSyncState,
@@ -351,6 +359,14 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
+  const [isClaudeKeyModalOpen, setIsClaudeKeyModalOpen] = useState(false);
+  const [claudeConnected, setClaudeConnected] = useState<boolean>(() =>
+    checkClaudeConnected()
+  );
+  const [claudeModel, setClaudeModel] = useState<ClaudeSlideModel>(() =>
+    getStoredClaudeModel()
+  );
+  const [isGeneratingClaudeSlides, setIsGeneratingClaudeSlides] = useState(false);
   const [isGeminiConnected, setIsGeminiConnected] = useState<boolean>(() => {
     const key = getStoredPersonalApiKey();
     const model = getStoredActiveModel();
@@ -2949,6 +2965,143 @@ export default function App() {
     await handleGenerateSlidesFor(selectedMaterial);
   };
 
+  const handleGenerateSlidesWithClaude = async () => {
+    if (!selectedMaterial || isGeneratingClaudeSlides || isGeneratingSlides) return;
+    if (!checkClaudeConnected()) {
+      setIsClaudeKeyModalOpen(true);
+      return;
+    }
+
+    setErrorMessage(null);
+    setIsGeneratingClaudeSlides(true);
+    startActivityTracking(
+      `Claude AI (${claudeModel}): Đang thiết kế bộ Slide đồ họa + Bảng + Sơ đồ SVG...`,
+      false
+    );
+    appendPipelineLog(
+      "Claude Slide",
+      `Đang gửi bản nén tiết kiệm token tới ${claudeModel} để thiết kế lại bộ Slide...`,
+      "running"
+    );
+    try {
+      const result = await generateSlideDeckWithClaude(selectedMaterial);
+      updateMaterialInWorkspace({
+        ...selectedMaterial,
+        slides: result.slides,
+        generatedFormats: ensureFormatFlag(selectedMaterial.generatedFormats, "pptx"),
+        updatedAt: Date.now(),
+      });
+      setActivePreviewTab("slides");
+      const tokenNote =
+        result.usage?.input_tokens || result.usage?.output_tokens
+          ? ` (${result.usage.input_tokens || 0} in / ${result.usage.output_tokens || 0} out tokens)`
+          : "";
+      appendPipelineLog(
+        "Claude Slide",
+        `Claude (${result.usedModel}) đã tạo ${result.slides.length} Slide đẹp kèm bảng/biểu đồ/SVG${tokenNote}.`,
+        "done",
+        1
+      );
+      pushToast(
+        "success",
+        `Claude đã thiết kế ${result.slides.length} trang Slide đồ họa${tokenNote}.`,
+        "Hoàn tất thiết kế Slide bằng Claude"
+      );
+    } catch (err) {
+      appendPipelineLog(
+        "Lỗi Claude Slide",
+        err instanceof Error ? err.message : String(err),
+        "error"
+      );
+      handleAiError(err);
+    } finally {
+      setIsGeneratingClaudeSlides(false);
+      finishActivityTracking();
+    }
+  };
+
+  const handleEnhanceSingleSlideWithClaude = async (
+    slideIndex: number,
+    mode: "auto" | "diagram_showcase" | "table_matrix" | "chart_visual"
+  ) => {
+    if (
+      !selectedMaterial ||
+      !selectedMaterial.slides ||
+      !selectedMaterial.slides[slideIndex] ||
+      isGeneratingClaudeSlides ||
+      isGeneratingSlides
+    ) {
+      return;
+    }
+    if (!checkClaudeConnected()) {
+      setIsClaudeKeyModalOpen(true);
+      return;
+    }
+
+    const targetSlide = selectedMaterial.slides[slideIndex];
+    const modeLabel =
+      mode === "diagram_showcase"
+        ? "vẽ Sơ đồ SVG"
+        : mode === "table_matrix"
+          ? "tạo Bảng biểu"
+          : mode === "chart_visual"
+            ? "tạo Biểu đồ"
+            : "làm đẹp đồ họa";
+
+    setErrorMessage(null);
+    setIsGeneratingClaudeSlides(true);
+    startActivityTracking(
+      `Claude AI · Slide ${slideIndex + 1}: Đang ${modeLabel} (chế độ tiết kiệm token)...`,
+      false
+    );
+    appendPipelineLog(
+      "Claude 1 Slide",
+      `Đang ${modeLabel} cho riêng Slide ${slideIndex + 1} ("${targetSlide.title}")...`,
+      "running"
+    );
+    try {
+      const result = await enhanceSingleSlideWithClaude(
+        selectedMaterial,
+        targetSlide,
+        mode
+      );
+      const nextSlides = selectedMaterial.slides.map((s, idx) =>
+        idx === slideIndex ? { ...result.slide, slideNumber: idx + 1 } : s
+      );
+      updateMaterialInWorkspace({
+        ...selectedMaterial,
+        slides: nextSlides,
+        generatedFormats: ensureFormatFlag(selectedMaterial.generatedFormats, "pptx"),
+        updatedAt: Date.now(),
+      });
+      const tokenNote =
+        result.usage?.input_tokens || result.usage?.output_tokens
+          ? ` (${result.usage.input_tokens || 0} in / ${result.usage.output_tokens || 0} out tokens)`
+          : "";
+      appendPipelineLog(
+        "Claude 1 Slide",
+        `Đã ${modeLabel} xong cho Slide ${slideIndex + 1}${tokenNote}.`,
+        "done",
+        1
+      );
+      pushToast(
+        "success",
+        `Đã ${modeLabel} thành công cho Slide ${slideIndex + 1}${tokenNote} — sẵn sàng tải .pptx!`,
+        "Claude nâng cấp Slide thành công"
+      );
+    } catch (err) {
+      appendPipelineLog(
+        "Lỗi Claude Slide",
+        err instanceof Error ? err.message : String(err),
+        "error"
+      );
+      handleAiError(err);
+    } finally {
+      setIsGeneratingClaudeSlides(false);
+      finishActivityTracking();
+    }
+  };
+
   const handleGeneratePdfJpg = () => {
     if (!selectedMaterial || isGeneratingPdfJpg) return;
     setErrorMessage(null);
@@ -3648,6 +3801,9 @@ export default function App() {
           isCheckingQuality={isCheckingQuality}
           isRepairingQuality={isRepairingQuality}
           isGeneratingDossier={isGeneratingDossier}
+          isClaudeConnected={claudeConnected}
+          claudeModel={claudeModel}
+          isGeneratingClaudeSlides={isGeneratingClaudeSlides}
           pipelineLogs={pipelineLogs}
           pipelineStartedAt={pipelineStartedAt}
           pipelineFinishedDurationSec={pipelineFinishedDurationSec}
@@ -3696,6 +3852,11 @@ export default function App() {
           onRunQualityRepairLoop={() => void handleRunQualityRepairLoop()}
           onChangeSlideTheme={handleChangeSlideTheme}
           onUpdateSlide={handleUpdateSlide}
+          onOpenClaudeKeyModal={() => setIsClaudeKeyModalOpen(true)}
+          onGenerateSlidesWithClaude={() => void handleGenerateSlidesWithClaude()}
+          onEnhanceSingleSlideWithClaude={(idx, mode) =>
+            void handleEnhanceSingleSlideWithClaude(idx, mode)
+          }
           onBundleExported={(fileNames) => {
             appendPipelineLog(
               "Trọn bộ .zip · 0 API",
@@ -3896,6 +4057,24 @@ export default function App() {
         userEmail={currentUser.email}
         onClose={() => setIsChangePasswordOpen(false)}
         onSuccess={(msg) => pushToast("success", msg, "Đổi mật khẩu thành công")}
+      />
+
+      <ClaudeKeyModal
+        isOpen={isClaudeKeyModalOpen}
+        onClose={() => setIsClaudeKeyModalOpen(false)}
+        onConnected={(model) => {
+          setClaudeConnected(true);
+          setClaudeModel(model);
+          pushToast(
+            "success",
+            `Đã kết nối Claude (${model}) — Thầy/Cô có thể dùng nút vẽ Sơ đồ SVG / Bảng / Biểu đồ trên tab Slide.`,
+            "Kết nối Claude API thành công"
+          );
+        }}
+        onDisconnected={() => {
+          setClaudeConnected(false);
+          pushToast("info", "Đã gỡ Claude API Key khỏi trình duyệt.");
+        }}
       />
 
       <ApiKeyModal

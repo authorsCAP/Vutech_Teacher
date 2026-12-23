@@ -6,6 +6,7 @@ import type {
 } from "../types/vutech";
 import { sanitizeLessonDocxName } from "./exporters";
 import { auditAndPolishSlideDeck } from "./slideDeckQuality";
+import { renderSvgToPngDataUrl } from "./slideVisualUtils";
 
 export interface SlidePalette {
   key: SlideThemeKey;
@@ -107,7 +108,17 @@ function adaptiveFontSize(
 }
 
 function resolveLayout(s: SlideItem, idx: number): SlideLayoutType {
+  if (s.imageDataUrl && (!s.layout || s.layout === "split_cards")) {
+    return "diagram_showcase";
+  }
   if (s.layout) return s.layout;
+  if (s.tableData && s.tableData.headers.length >= 2 && s.tableData.rows.length >= 1) {
+    return "table_matrix";
+  }
+  if (s.chartData && s.chartData.labels.length >= 2 && s.chartData.values.length >= 2) {
+    return "chart_visual";
+  }
+  if (s.imageDataUrl || s.svgDiagram) return "diagram_showcase";
   if (s.quizOptions && s.quizOptions.length >= 2) return "quiz_interactive";
   if (s.codeOrFormula && s.codeOrFormula.trim().length > 10) return "worked_example";
   if (s.comparison && (s.comparison.leftPoints.length > 0 || s.comparison.rightPoints.length > 0)) {
@@ -373,9 +384,10 @@ async function createGraphicSlidesPptxInstance(
   });
 
   // =========================================================================
-  // CONTENT SLIDES (8 DIVERSE GRAPHIC LAYOUTS)
+  // CONTENT SLIDES (11 DIVERSE GRAPHIC LAYOUTS: TABLES, CHARTS, SVG & IMAGES)
   // =========================================================================
-  slides.forEach((s, idx) => {
+  for (let idx = 0; idx < slides.length; idx++) {
+    const s = slides[idx];
     const slide = pptx.addSlide();
     const layout = resolveLayout(s, idx);
     const pageIndex = idx + 3;
@@ -1009,6 +1021,301 @@ async function createGraphicSlidesPptxInstance(
           valign: "middle",
         }
       );
+    } else if (layout === "table_matrix" && s.tableData && s.tableData.headers.length >= 2) {
+      slide.background = { color: pal.slideBg };
+      drawStandardChrome(slide, pptx, pal, {
+        eyebrow: "BẢNG BIỂU & ĐỐI CHIẾU DỮ LIỆU",
+        title: s.title,
+        cloTag: s.cloTag,
+        pageIndex,
+        totalPages: totalDeckSlides,
+        footerTitle,
+      });
+
+      const headers = s.tableData.headers.slice(0, 5);
+      const rows = s.tableData.rows.slice(0, 6);
+      const colCount = headers.length;
+      const totalTableW = 12.03;
+      const colW: number[] =
+        colCount === 2
+          ? [3.8, totalTableW - 3.8]
+          : colCount === 3
+            ? [2.6, 3.2, totalTableW - 5.8]
+            : colCount === 4
+              ? [1.8, 1.8, 2.0, totalTableW - 5.6]
+              : Array.from({ length: colCount }, () => Number((totalTableW / colCount).toFixed(2)));
+
+      const fontSize = rows.length >= 5 || colCount >= 5 ? 10.5 : 11.5;
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const tableRows: any[] = [
+        headers.map((h) => ({
+          text: truncate(h, 42),
+          options: {
+            bold: true,
+            color: "FFFFFF",
+            fill: { color: pal.primary },
+            fontFace: FONT_HEAD,
+            fontSize,
+            align: "left",
+            valign: "middle",
+            margin: [0.08, 0.1, 0.08, 0.1],
+          },
+        })),
+        ...rows.map((r, rIdx) =>
+          headers.map((_, cIdx) => ({
+            text: truncate(r[cIdx] || "—", cIdx === colCount - 1 ? 120 : 52),
+            options: {
+              bold: cIdx === 0,
+              color: cIdx === 0 ? pal.primary : pal.ink,
+              fill: { color: rIdx % 2 === 0 ? pal.surface : pal.surfaceAlt },
+              fontFace: cIdx === 0 ? FONT_HEAD : FONT_BODY,
+              fontSize,
+              align: "left",
+              valign: "middle",
+              margin: [0.07, 0.1, 0.07, 0.1],
+            },
+          }))
+        ),
+      ];
+
+      slide.addTable(tableRows, {
+        x: 0.65,
+        y: 1.65,
+        w: totalTableW,
+        colW,
+        border: { type: "solid", color: pal.border, pt: 0.75 },
+        rowH: Math.min(0.68, 3.7 / (rows.length + 1)),
+      });
+
+      if (s.tableData.caption) {
+        slide.addText(truncate(s.tableData.caption, 110), {
+          x: 0.65,
+          y: 5.52,
+          w: 12.03,
+          h: 0.34,
+          fontFace: FONT_BODY,
+          fontSize: 10.5,
+          italic: true,
+          color: pal.muted,
+        });
+      }
+
+      drawBottomKeyMessage(slide, pptx, pal, s.keyMessage || s.subtitle);
+    } else if (
+      layout === "chart_visual" &&
+      s.chartData &&
+      s.chartData.labels.length >= 2 &&
+      s.chartData.values.length >= 2
+    ) {
+      slide.background = { color: pal.slideBg };
+      drawStandardChrome(slide, pptx, pal, {
+        eyebrow: "BIỂU ĐỒ TRỰC QUAN & PHÂN TÍCH SỐ LIỆU",
+        title: s.title,
+        cloTag: s.cloTag,
+        pageIndex,
+        totalPages: totalDeckSlides,
+        footerTitle,
+      });
+
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.65,
+        y: 1.62,
+        w: 7.45,
+        h: 4.18,
+        fill: { color: pal.surface },
+        line: { color: pal.border, width: 1 },
+        rectRadius: 0.14,
+      });
+
+      const chartType =
+        s.chartData.chartType === "line"
+          ? pptx.ChartType.line
+          : s.chartData.chartType === "pie"
+            ? pptx.ChartType.pie
+            : pptx.ChartType.bar;
+
+      const chartDataSeries = [
+        {
+          name: s.chartData.seriesName || s.chartData.unit || "Giá trị",
+          labels: s.chartData.labels.map((l) => truncate(l, 22)),
+          values: s.chartData.values,
+        },
+      ];
+
+      const hasDecimals = s.chartData.values.some((v) => Math.abs(v % 1) > 0.001);
+      slide.addChart(chartType, chartDataSeries, {
+        x: 0.82,
+        y: 1.76,
+        w: 7.1,
+        h: 3.9,
+        chartColors: [pal.primary, pal.secondary, pal.accent, "0D9488", "6366F1", "EC4899"],
+        showTitle: Boolean(s.chartData.title),
+        title: s.chartData.title || "",
+        titleColor: pal.primary,
+        titleFontFace: FONT_HEAD,
+        titleFontSize: 12,
+        showLegend: s.chartData.chartType === "pie",
+        legendPos: "b",
+        showValue: true,
+        dataLabelFormatCode: hasDecimals ? "0.0" : "#,##0",
+        dataLabelColor: pal.ink,
+        dataLabelFontSize: 10,
+        barDir: "col",
+        catAxisLabelColor: pal.muted,
+        catAxisLabelFontSize: 10,
+        valAxisLabelColor: pal.muted,
+        valAxisLabelFontSize: 10,
+      });
+
+      const insights = (s.bullets.length > 0 ? s.bullets : [s.keyMessage || s.title]).slice(0, 4);
+      const cardGap = 0.14;
+      const cardH = Math.min(1.0, (4.18 - cardGap * Math.max(0, insights.length - 1)) / Math.max(1, insights.length));
+      insights.forEach((b, bi) => {
+        const by = 1.62 + bi * (cardH + cardGap);
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 8.32,
+          y: by,
+          w: 4.36,
+          h: cardH,
+          fill: { color: pal.surface },
+          line: { color: pal.border, width: 0.9 },
+          rectRadius: 0.12,
+        });
+        slide.addShape(pptx.ShapeType.rect, {
+          x: 8.32,
+          y: by,
+          w: 0.1,
+          h: cardH,
+          fill: { color: bi % 2 === 0 ? pal.primary : pal.secondary },
+        });
+        slide.addText(truncate(b, 105), {
+          x: 8.56,
+          y: by + 0.08,
+          w: 3.98,
+          h: cardH - 0.16,
+          fontFace: FONT_BODY,
+          fontSize: adaptiveFontSize(b, 12.5, 65, 10.5),
+          color: pal.ink,
+          valign: "middle",
+        });
+      });
+
+      drawBottomKeyMessage(slide, pptx, pal, s.keyMessage || s.subtitle);
+    } else if (layout === "diagram_showcase" && (s.imageDataUrl || s.svgDiagram)) {
+      slide.background = { color: pal.slideBg };
+      drawStandardChrome(slide, pptx, pal, {
+        eyebrow: s.imageDataUrl ? "HÌNH ẢNH MINH HỌA THỰC TẾ" : "SƠ ĐỒ KỸ THUẬT VECTOR",
+        title: s.title,
+        cloTag: s.cloTag,
+        pageIndex,
+        totalPages: totalDeckSlides,
+        footerTitle,
+      });
+
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: 0.65,
+        y: 1.62,
+        w: 7.45,
+        h: 4.18,
+        fill: { color: pal.surface },
+        line: { color: pal.border, width: 1 },
+        rectRadius: 0.14,
+      });
+
+      let embeddedDataUrl: string | null = s.imageDataUrl || null;
+      if (!embeddedDataUrl && s.svgDiagram) {
+        embeddedDataUrl = await renderSvgToPngDataUrl(s.svgDiagram, 1280, 720);
+      }
+
+      if (embeddedDataUrl) {
+        slide.addImage({
+          data: embeddedDataUrl,
+          x: 0.8,
+          y: 1.74,
+          w: 7.15,
+          h: s.imageCaption ? 3.55 : 3.92,
+          sizing: { type: "contain", w: 7.15, h: s.imageCaption ? 3.55 : 3.92 },
+        });
+      } else {
+        slide.addText(
+          "Sơ đồ vector SVG (tự xuất ảnh sắc nét khi tải trực tiếp trên trình duyệt).",
+          {
+            x: 1.0,
+            y: 3.2,
+            w: 6.75,
+            h: 0.8,
+            fontFace: FONT_BODY,
+            fontSize: 13,
+            color: pal.muted,
+            align: "center",
+            valign: "middle",
+          }
+        );
+      }
+
+      if (s.imageCaption) {
+        slide.addText(truncate(s.imageCaption, 95), {
+          x: 0.82,
+          y: 5.36,
+          w: 7.1,
+          h: 0.34,
+          fontFace: FONT_BODY,
+          fontSize: 10,
+          italic: true,
+          color: pal.muted,
+          align: "center",
+          valign: "middle",
+        });
+      }
+
+      const pts = (s.bullets.length > 0 ? s.bullets : [s.keyMessage || s.title]).slice(0, 4);
+      const ptGap = 0.14;
+      const ptH = Math.min(1.0, (4.18 - ptGap * Math.max(0, pts.length - 1)) / Math.max(1, pts.length));
+      pts.forEach((b, bi) => {
+        const by = 1.62 + bi * (ptH + ptGap);
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 8.32,
+          y: by,
+          w: 4.36,
+          h: ptH,
+          fill: { color: pal.surface },
+          line: { color: pal.border, width: 0.9 },
+          rectRadius: 0.12,
+        });
+        slide.addShape(pptx.ShapeType.ellipse, {
+          x: 8.48,
+          y: by + (ptH - 0.36) / 2,
+          w: 0.36,
+          h: 0.36,
+          fill: { color: pal.surfaceAlt },
+          line: { color: pal.secondary, width: 0.9 },
+        });
+        slide.addText(`${bi + 1}`, {
+          x: 8.48,
+          y: by + (ptH - 0.36) / 2,
+          w: 0.36,
+          h: 0.36,
+          fontFace: FONT_HEAD,
+          fontSize: 11,
+          bold: true,
+          color: pal.primary,
+          align: "center",
+          valign: "middle",
+        });
+        slide.addText(truncate(b, 105), {
+          x: 8.96,
+          y: by + 0.08,
+          w: 3.58,
+          h: ptH - 0.16,
+          fontFace: FONT_BODY,
+          fontSize: adaptiveFontSize(b, 12.5, 62, 10.5),
+          color: pal.ink,
+          valign: "middle",
+        });
+      });
+
+      drawBottomKeyMessage(slide, pptx, pal, s.keyMessage || s.subtitle);
     } else {
       // DEFAULT: "split_cards" (Left numbered takeaway cards + Right Key Message Hero Card)
       slide.background = { color: pal.slideBg };
@@ -1138,7 +1445,7 @@ async function createGraphicSlidesPptxInstance(
     if (notesParts.length > 0) {
       slide.addNotes(notesParts.join("\n\n"));
     }
-  });
+  }
 
   return pptx;
 }

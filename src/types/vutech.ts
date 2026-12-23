@@ -344,10 +344,18 @@ export type SlideLayoutType =
   | "comparison_grid"
   | "kpi_highlights"
   | "worked_example"
+  | "table_matrix"
+  | "chart_visual"
+  | "diagram_showcase"
   | "quiz_interactive"
   | "summary_takeaways";
 
 export type SlideThemeKey = "vutech_navy" | "modern_teal" | "editorial_light";
+
+export type ClaudeSlideModel =
+  | "claude-haiku-4-5-20251001"
+  | "claude-sonnet-4-6"
+  | "claude-sonnet-4-5-20250929";
 
 export interface SlideDiagramNode {
   step?: string;
@@ -368,6 +376,21 @@ export interface SlideHighlightStat {
   caption?: string;
 }
 
+export interface SlideTableData {
+  headers: string[];
+  rows: string[][];
+  caption?: string;
+}
+
+export interface SlideChartData {
+  chartType: "bar" | "line" | "pie";
+  title?: string;
+  unit?: string;
+  seriesName?: string;
+  labels: string[];
+  values: number[];
+}
+
 export interface SlideItem {
   slideNumber: number;
   title: string;
@@ -379,6 +402,11 @@ export interface SlideItem {
   diagramNodes?: SlideDiagramNode[];
   comparison?: SlideComparisonData;
   highlightStats?: SlideHighlightStat[];
+  tableData?: SlideTableData;
+  chartData?: SlideChartData;
+  svgDiagram?: string;
+  imageDataUrl?: string;
+  imageCaption?: string;
   codeOrFormula?: string;
   quizOptions?: string[];
   visualSuggestion: string;

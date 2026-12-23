@@ -84,6 +84,16 @@ import {
   auditAndPolishSlideDeck,
   buildInstantSlideDeckNoApi,
 } from "../src/utils/slideDeckQuality.js";
+import {
+  buildCompactSlideBrief,
+  normalizeChartData,
+  normalizeTableData,
+  sanitizeSlideSvg,
+} from "../src/utils/slideVisualUtils.js";
+import {
+  handleClaudeSlideRequest,
+  isValidClaudeApiKeyFormat,
+} from "../lib/claudeProxy.js";
 
 function makeSampleTemplate(): ScheduleTemplateData {
   return {
@@ -1116,4 +1126,69 @@ test("Login brute-force rate limit & AI cancellation helper work reliably", () =
   assert.equal(isAiOperationCancelledError(err), true);
   assert.equal(isAiOperationCancelledError(new Error("other")), false);
   resetAiCancellation();
+});
+
+test("Slide visual utils sanitize SVG safely, normalize tables/charts, compress brief & validate Claude proxy", async () => {
+  // 1. SVG sanitizer strips scripts & event handlers while preserving valid vector elements
+  const dirtySvg = `<svg viewBox="0 0 640 360" onload="alert(1)"><script>alert(2)</script><rect x="10" y="10" width="200" height="80" fill="#1E3A8A" onclick="hack()"/><text x="30" y="55" fill="#fff">Khối điều khiển</text></svg>`;
+  const cleanSvg = sanitizeSlideSvg(dirtySvg);
+  assert.ok(cleanSvg);
+  assert.ok(!cleanSvg!.includes("<script"));
+  assert.ok(!cleanSvg!.includes("onload"));
+  assert.ok(!cleanSvg!.includes("onclick"));
+  assert.ok(cleanSvg!.includes("xmlns=\"http://www.w3.org/2000/svg\""));
+  assert.ok(cleanSvg!.includes("Khối điều khiển"));
+
+  // 2. Table & Chart normalizers enforce valid shapes
+  const tbl = normalizeTableData({
+    headers: ["Tiêu chí", "HTTP/1.1", "HTTP/2"],
+    rows: [["Ghép kênh", "Không", "Có"], ["Nén Header", "Không"]],
+    caption: "So sánh giao thức",
+  });
+  assert.ok(tbl);
+  assert.equal(tbl!.rows[1].length, 3);
+  assert.equal(tbl!.rows[1][2], "—");
+
+  const chart = normalizeChartData({
+    chartType: "bar",
+    title: "Phân bổ thời lượng",
+    unit: "phút",
+    labels: ["Khởi động", "Nội dung", "Thực hành"],
+    values: [10, 45, 35],
+  });
+  assert.ok(chart);
+  assert.equal(chart!.chartType, "bar");
+  assert.equal(chart!.values.length, 3);
+
+  // 3. Compact Slide Brief stays concise & 0-API instant slides include native table_matrix when >=2 CLOs
+  const mat = makeSampleMaterial();
+  mat.mappings = [
+    {
+      cloCode: "CLO1",
+      cloDescription: "Giải thích kiến trúc giao thức mạng",
+      ploCodes: "PLO1",
+      bloomLevel: "Hiểu",
+      contributionNote: "Nền tảng",
+    },
+    {
+      cloCode: "CLO2",
+      cloDescription: "Vận dụng phân tích gói tin thực tế",
+      ploCodes: "PLO3",
+      bloomLevel: "Vận dụng",
+      contributionNote: "Thực hành",
+    },
+  ];
+  const brief = buildCompactSlideBrief(mat);
+  assert.ok(brief.length < 4000, "Compact brief phải gọn để tiết kiệm token");
+  const instant = buildInstantSlideDeckNoApi(mat);
+  assert.ok(
+    instant.some((s) => s.layout === "table_matrix" && (s.tableData?.rows.length || 0) >= 2),
+    "Slide 0 API phải tự sinh slide bảng ma trận CLO native"
+  );
+
+  // 4. Claude proxy rejects invalid API key format cleanly without making external requests
+  assert.equal(isValidClaudeApiKeyFormat("sk-ant-api03-abcdefghijklmnopqrstuvwxyz12345"), true);
+  assert.equal(isValidClaudeApiKeyFormat("AIzaSyFakeGeminiKey"), false);
+  const badRes = await handleClaudeSlideRequest({ apiKey: "invalid-key", action: "verify" });
+  assert.equal(badRes.status, 400);
 });

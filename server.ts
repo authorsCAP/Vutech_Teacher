@@ -6,6 +6,7 @@ import {
   synthesizeGeminiTts,
   verifyGeminiModels,
 } from "./lib/geminiProxy.js";
+import { handleClaudeSlideRequest } from "./lib/claudeProxy.js";
 import {
   getDatabaseStatus,
   loadWorkspaceFromDb,
@@ -113,6 +114,11 @@ async function startServer() {
 
   app.post("/api/personal-gemini/tts", async (req: Request, res: Response) => {
     const result = await synthesizeGeminiTts(req.body);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post("/api/claude/slides", async (req: Request, res: Response) => {
+    const result = await handleClaudeSlideRequest(req.body);
     res.status(result.status).json(result.body);
   });
 

@@ -1966,13 +1966,13 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                   <span>Kiểm định &amp; Vòng lặp Đạt chuẩn</span>
                 </span>
                 <span className="text-[10px] font-semibold text-blue-800 bg-white px-1.5 py-0.5 rounded border border-blue-200">
-                  12 luật + Rubric 28đ
+                  Đảm bảo Rubric cao
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                    Ngưỡng Rubric đạt
+                    Ngưỡng Rubric
                   </label>
                   <select
                     value={qualityLoopConfig.targetRubricScore}
@@ -1984,8 +1984,8 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                     }
                     className="w-full h-7 px-2 text-[11px] font-semibold bg-white border border-blue-200 rounded text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1E3A8A]"
                   >
-                    <option value={21}>Chuẩn bài báo (≥ 21/28)</option>
-                    <option value={24}>Nâng cao (≥ 24/28)</option>
+                    <option value={21}>Thấp</option>
+                    <option value={24}>Cao</option>
                   </select>
                 </div>
                 <div>

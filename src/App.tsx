@@ -212,7 +212,7 @@ const INITIAL_AGENT_STEPS: AgentStepState[] = [
     key: "quality_gate",
     stepNumber: 6,
     title: "Gate 3 & Rubric Loop",
-    subtitle: "12 luật + Rubric 28đ + tự lặp sửa",
+    subtitle: "Đảm bảo Rubric cao & tự lặp sửa",
     status: "idle",
   },
 ];
@@ -2150,15 +2150,15 @@ export default function App() {
         });
       }
 
-      // Bước 2: Gọi Agent 6 chấm Rubric 28đ (chỉ gọi 1 lần chốt sau khi đã qua Cổng 3!)
+      // Bước 2: Gọi Agent 6 kiểm định Rubric chốt sau khi đã qua Cổng 3
       updateStepStatus(
         "quality_gate",
         "running",
-        `AI Check Rubric 28đ (Cổng 3: ${bestGate3.passedCount}/12)...`
+        "Đang kiểm định đảm bảo Rubric cao..."
       );
       appendPipelineLog(
         "Agent 6 · AI Check",
-        `Đang thẩm định 7 tiêu chí Rubric (thang 28 điểm) và lập Báo cáo Check chất lượng...`,
+        "Đang thẩm định chất lượng đảm bảo Rubric cao và lập Báo cáo Check...",
         "running"
       );
       let bestRubric = await runAgent6QualityGateReviewer({
@@ -2543,7 +2543,7 @@ export default function App() {
 
       appendPipelineLog(
         "Agent 6 · AI Check",
-        "Đang gọi AI Reviewer thẩm định 7 tiêu chí Rubric (28 điểm) và lập Báo cáo Check...",
+        "Đang gọi AI kiểm định đảm bảo Rubric cao và lập Báo cáo Check...",
         "running"
       );
       const freshRubric = await runAgent6QualityGateReviewer({
@@ -2750,7 +2750,7 @@ export default function App() {
       );
       appendPipelineLog(
         "Agent 6 · AI Check",
-        `Đang thẩm định lại Rubric 28 điểm (Cổng 3 hiện đạt ${nextGate3.passedCount}/12 luật)...`,
+        "Đang thẩm định lại để đảm bảo Rubric cao...",
         "running"
       );
       const nextRubric = await runAgent6QualityGateReviewer({

@@ -159,7 +159,7 @@ export function computeMacroWorkflowStages(input: MacroStageInput): MacroWorkflo
             ? "Cần xem báo cáo"
             : checkExportStatus === "done"
               ? "Đạt chuẩn · Sẵn sàng"
-              : "Rubric 28đ & Hồ sơ",
+              : "Đảm bảo Rubric cao",
       status: checkExportStatus,
     },
   ];

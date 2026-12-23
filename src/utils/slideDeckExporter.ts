@@ -337,14 +337,15 @@ export async function exportGraphicSlidesToPptx(
     bold: true,
     color: pal.heroAccent,
   });
-  const beats = (material.pacing || []).slice(0, 5);
+  const beats = (material.pacing || []).slice(0, 6);
+  const beatStep = beats.length > 5 ? 0.7 : 0.84;
   beats.forEach((beat, bi) => {
-    const by = 2.3 + bi * 0.84;
+    const by = 2.26 + bi * beatStep;
     agenda.addShape(pptx.ShapeType.roundRect, {
       x: 7.65,
       y: by,
       w: 1.12,
-      h: 0.42,
+      h: 0.4,
       fill: { color: pal.accent },
       rectRadius: 0.08,
     });
@@ -352,7 +353,7 @@ export async function exportGraphicSlidesToPptx(
       x: 7.65,
       y: by,
       w: 1.12,
-      h: 0.42,
+      h: 0.4,
       fontFace: FONT_HEAD,
       fontSize: 10.5,
       bold: true,
@@ -364,9 +365,9 @@ export async function exportGraphicSlidesToPptx(
       x: 8.92,
       y: by - 0.04,
       w: 3.55,
-      h: 0.62,
+      h: 0.56,
       fontFace: FONT_BODY,
-      fontSize: 12,
+      fontSize: beats.length > 5 ? 11.5 : 12,
       color: "F1F5F9",
       valign: "middle",
     });
@@ -1066,7 +1067,7 @@ export async function exportGraphicSlidesToPptx(
         });
       });
 
-      // Right Key-Message Spotlight Card (replaces ugly gray "visual suggestion" text box!)
+      // Right Key-Message Spotlight Card (clean internal geometry, never overflows card border)
       slide.addShape(pptx.ShapeType.roundRect, {
         x: 8.4,
         y: 1.65,
@@ -1075,12 +1076,12 @@ export async function exportGraphicSlidesToPptx(
         fill: { color: pal.heroBg },
         rectRadius: 0.16,
       });
-      slide.addShape(pptx.ShapeType.ellipse, {
-        x: 10.6,
-        y: 4.7,
-        w: 2.4,
-        h: 2.4,
-        fill: { color: pal.heroAccentSoft, transparency: 55 },
+      slide.addShape(pptx.ShapeType.rect, {
+        x: 8.72,
+        y: 5.62,
+        w: 1.25,
+        h: 0.06,
+        fill: { color: pal.heroAccent },
       });
       slide.addShape(pptx.ShapeType.roundRect, {
         x: 8.72,

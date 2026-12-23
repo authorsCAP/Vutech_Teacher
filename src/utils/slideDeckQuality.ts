@@ -27,6 +27,13 @@ function cleanLine(text: string): string {
     .trim();
 }
 
+function splitLabelAndDetail(bullet: string): { head: string; tail: string } | null {
+  // Chỉ tách ở dấu hai chấm có khoảng trắng hoặc dấu gạch ngang có khoảng trắng 2 bên
+  // (tuyệt đối KHÔNG tách bên trong khoảng số như "5–20 ms" hay từ ghép "Cortex-M"!)
+  const match = bullet.match(/^(.{3,48}?)(?::\s+|\s+[–—-]\s+)(.+)$/);
+  if (!match) return null;
+  return { head: match[1].trim(), tail: match[2].trim() };
+}
 function wordCount(text: string): number {
   const clean = cleanLine(text);
   if (!clean) return 0;
@@ -87,12 +94,16 @@ export function buildInstantSlideDeckNoApi(material: DigitalMaterial): SlideItem
         }));
   const defaultClo = material.mappings?.[0]?.cloCode || "CLO1";
 
-  // 1. Hero mở bài (Context Hook)
+  // 1. Hero mở bài (Context Hook) — dùng đúng các ý dẫn nhập của mục Khởi động để không trùng Slide 2 Mục tiêu
   const firstSec = sections[0];
+  const warmupBullets = extractBulletsFromSlideContent(
+    firstSec?.slideContent,
+    firstSec?.callToAction || firstSec?.content
+  );
   slides.push({
     slideNumber: 1,
     layout: "section_hero",
-    title: firstSec?.heading || material.lessonTitle,
+    title: shortenBulletForSlide(firstSec?.heading || material.lessonTitle, 15).short,
     subtitle:
       firstSec?.contextHook ||
       material.grounding?.sourceHighlights ||
@@ -100,9 +111,13 @@ export function buildInstantSlideDeckNoApi(material: DigitalMaterial): SlideItem
       `Giới thiệu tổng quan bài học ${material.lessonTitle}`,
     cloTag: defaultClo,
     keyMessage:
+      firstSec?.callToAction ||
       material.lessonObjectives[0] ||
       `Nắm vững nền tảng & vận dụng thực tiễn bài ${material.lessonTitle}`,
-    bullets: (material.lessonObjectives || []).slice(0, 3).map((o) => shortenBulletForSlide(o, 16).short),
+    bullets:
+      warmupBullets.length > 0
+        ? warmupBullets.slice(0, 3)
+        : (material.lessonObjectives || []).slice(0, 3).map((o) => shortenBulletForSlide(o, 18).short),
     visualSuggestion: "Hình minh họa tình huống dẫn nhập thực tế ngành kỹ thuật.",
     speakerNotes:
       firstSec?.speakerNotes ||
@@ -161,7 +176,7 @@ export function buildInstantSlideDeckNoApi(material: DigitalMaterial): SlideItem
       slides.push({
         slideNumber: slides.length + 1,
         layout: "worked_example",
-        title: shortenBulletForSlide(sec.heading, 10).short,
+        title: shortenBulletForSlide(sec.heading, 15).short,
         subtitle: sec.contextHook ? shortenBulletForSlide(sec.contextHook, 18).short : undefined,
         cloTag,
         keyMessage:
@@ -179,7 +194,7 @@ export function buildInstantSlideDeckNoApi(material: DigitalMaterial): SlideItem
       slides.push({
         slideNumber: slides.length + 1,
         layout: "process_flow",
-        title: shortenBulletForSlide(sec.heading, 10).short,
+        title: shortenBulletForSlide(sec.heading, 15).short,
         subtitle: sec.contextHook ? shortenBulletForSlide(sec.contextHook, 18).short : undefined,
         cloTag,
         keyMessage:
@@ -188,11 +203,11 @@ export function buildInstantSlideDeckNoApi(material: DigitalMaterial): SlideItem
             : sec.keyTakeaways?.[0] || bullets[0],
         bullets,
         diagramNodes: bullets.slice(0, 4).map((b, bi) => {
-          const [head, ...rest] = b.split(/[:–-]\s*/);
+          const split = splitLabelAndDetail(b);
           return {
             step: `0${bi + 1}`,
-            title: rest.length > 0 ? shortenBulletForSlide(head, 6).short : `Bước ${bi + 1}`,
-            detail: shortenBulletForSlide(rest.length > 0 ? rest.join(": ") : b, 15).short,
+            title: split ? shortenBulletForSlide(split.head, 7).short : `Bước ${bi + 1}`,
+            detail: shortenBulletForSlide(split ? split.tail : b, 16).short,
           };
         }),
         visualSuggestion: "Sơ đồ quy trình từng bước nối mũi tên ngang.",
@@ -204,7 +219,7 @@ export function buildInstantSlideDeckNoApi(material: DigitalMaterial): SlideItem
       slides.push({
         slideNumber: slides.length + 1,
         layout: "split_cards",
-        title: shortenBulletForSlide(sec.heading, 10).short,
+        title: shortenBulletForSlide(sec.heading, 15).short,
         subtitle: sec.contextHook ? shortenBulletForSlide(sec.contextHook, 18).short : undefined,
         cloTag,
         keyMessage:
@@ -345,7 +360,7 @@ export function auditAndPolishSlideDeck(
       ...raw,
       slideNumber: idx + 1,
       layout,
-      title: shortenBulletForSlide(raw.title || `Slide ${idx + 1}`, 12).short,
+      title: shortenBulletForSlide(raw.title || `Slide ${idx + 1}`, 15).short,
       bullets: cleanBullets,
       keyMessage: raw.keyMessage
         ? shortenBulletForSlide(raw.keyMessage, 22).short
@@ -361,11 +376,11 @@ export function auditAndPolishSlideDeck(
       next.diagramNodes = (next.bullets.length >= 2 ? next.bullets : [next.title, next.keyMessage || "Thực thi"])
         .slice(0, 4)
         .map((b, bi) => {
-          const [head, ...rest] = b.split(/[:–-]\s*/);
+          const split = splitLabelAndDetail(b);
           return {
             step: `0${bi + 1}`,
-            title: rest.length > 0 ? shortenBulletForSlide(head, 6).short : `Bước ${bi + 1}`,
-            detail: shortenBulletForSlide(rest.length > 0 ? rest.join(": ") : b, 15).short,
+            title: split ? shortenBulletForSlide(split.head, 7).short : `Bước ${bi + 1}`,
+            detail: shortenBulletForSlide(split ? split.tail : b, 16).short,
           };
         });
     }
@@ -373,11 +388,11 @@ export function auditAndPolishSlideDeck(
       next.highlightStats = (next.bullets.length >= 2 ? next.bullets : [next.title, next.keyMessage || "Trọng tâm"])
         .slice(0, 3)
         .map((b, bi) => {
-          const [head, ...rest] = b.split(/[:–-]\s*/);
+          const split = splitLabelAndDetail(b);
           return {
             value: `0${bi + 1}`,
-            label: shortenBulletForSlide(rest.length > 0 ? head : `Ý ${bi + 1}`, 6).short,
-            caption: shortenBulletForSlide(rest.length > 0 ? rest.join(": ") : b, 15).short,
+            label: split ? shortenBulletForSlide(split.head, 7).short : `Trọng tâm ${bi + 1}`,
+            caption: shortenBulletForSlide(split ? split.tail : b, 16).short,
           };
         });
     }

@@ -1986,10 +1986,10 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                     }
                     className="w-full h-7 px-2 text-[11px] font-semibold bg-white border border-blue-200 rounded text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1E3A8A]"
                   >
-                    <option value={0}>Tắt (chạy 1 lượt)</option>
-                    <option value={1}>Tối đa 1 vòng sửa</option>
-                    <option value={2}>Tối đa 2 vòng (Khuyên dùng)</option>
-                    <option value={3}>Tối đa 3 vòng (Chặt)</option>
+                    <option value={0}>Tắt (siêu nhẹ · 4 API)</option>
+                    <option value={1}>Tối đa 1 vòng (Khuyên dùng · Key Free)</option>
+                    <option value={2}>Tối đa 2 vòng (Kỹ hơn)</option>
+                    <option value={3}>Tối đa 3 vòng (Chặt nhất)</option>
                   </select>
                 </div>
               </div>

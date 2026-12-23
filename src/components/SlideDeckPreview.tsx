@@ -9,7 +9,9 @@ import {
   MessageSquareText,
   Palette,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import type {
   DigitalMaterial,
@@ -18,6 +20,7 @@ import type {
   SlideThemeKey,
 } from "../types/vutech";
 import { SLIDE_THEMES } from "../utils/slideDeckExporter";
+import { auditAndPolishSlideDeck } from "../utils/slideDeckQuality";
 
 interface SlideDeckPreviewProps {
   material: DigitalMaterial;
@@ -26,6 +29,7 @@ interface SlideDeckPreviewProps {
   isGeneratingSlides: boolean;
   onChangeTheme: (theme: SlideThemeKey) => void;
   onRegenerateSlides: () => void;
+  onBuildInstantSlides?: () => void;
   onDownloadPptx: () => void;
 }
 
@@ -55,15 +59,19 @@ function resolveSlideLayout(s: SlideItem, idx: number): SlideLayoutType {
 
 export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   material,
-  slides,
+  slides: rawSlides,
   themeKey,
   isGeneratingSlides,
   onChangeTheme,
   onRegenerateSlides,
+  onBuildInstantSlides,
   onDownloadPptx,
 }) => {
   const [activeIdx, setActiveIdx] = useState(0);
   const [showNotes, setShowNotes] = useState(true);
+  const [showSlideQa, setShowSlideQa] = useState(false);
+
+  const { slides, report: slideQa } = auditAndPolishSlideDeck(rawSlides, material);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -110,19 +118,46 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowSlideQa((v) => !v)}
+            className={`h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border tabular-nums ${
+              slideQa.passed
+                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                : "bg-amber-50 text-amber-900 border-amber-300"
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>
+              Đồ họa: {slideQa.passedCount}/{slideQa.totalChecks} chuẩn ({slideQa.diversityCount} bố cục)
+            </span>
+          </button>
+          {onBuildInstantSlides && (
+            <button
+              type="button"
+              onClick={onBuildInstantSlides}
+              disabled={isGeneratingSlides}
+              title="Dựng lại bộ Slide đồ họa tức thì từ bài giảng (0 tốn lượt API)"
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg disabled:opacity-50"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>Dựng nhanh (0 API)</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onRegenerateSlides}
             disabled={isGeneratingSlides}
-            className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg disabled:opacity-50"
+            title="Dùng 1 lượt AI thiết kế lại sơ đồ so sánh & lời giảng nâng cao"
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg disabled:opacity-50"
           >
             {isGeneratingSlides ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <RefreshCw className="w-3.5 h-3.5" />
             )}
-            <span>Tạo lại bộ Slide đồ họa</span>
+            <span>AI Nâng cấp (1 API)</span>
           </button>
           <button
             type="button"
@@ -130,10 +165,33 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
             className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] rounded-lg shadow-2xs"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Tải PowerPoint (.pptx)</span>
+            <span>Tải .pptx</span>
           </button>
         </div>
       </div>
+
+      {showSlideQa && (
+        <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {slideQa.checks.map((c) => (
+            <div
+              key={c.id}
+              className={`p-2 rounded-lg border text-xs ${
+                c.passed
+                  ? "bg-emerald-50/70 border-emerald-200 text-slate-800"
+                  : "bg-amber-50 border-amber-300 text-amber-950"
+              }`}
+            >
+              <div className="font-semibold flex items-center justify-between gap-2">
+                <span>{c.title}</span>
+                <span className="text-[10px] font-bold">
+                  {c.passed ? "✓ ĐẠT" : "Cần chú ý"}
+                </span>
+              </div>
+              <p className="text-[11px] opacity-85 mt-0.5">{c.detail}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* 16:9 Live Slide Stage */}
       <div className="space-y-2.5">

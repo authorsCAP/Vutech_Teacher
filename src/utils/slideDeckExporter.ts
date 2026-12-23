@@ -5,6 +5,7 @@ import type {
   SlideThemeKey,
 } from "../types/vutech";
 import { sanitizeLessonDocxName } from "./exporters";
+import { auditAndPolishSlideDeck } from "./slideDeckQuality";
 
 export interface SlidePalette {
   key: SlideThemeKey;
@@ -92,6 +93,19 @@ function truncate(text: string, max: number): string {
   return clean.slice(0, max - 1).trimEnd() + "…";
 }
 
+function adaptiveFontSize(
+  text: string,
+  baseSize: number,
+  softLimitChars: number,
+  minSize: number
+): number {
+  const len = (text || "").trim().length;
+  if (len <= softLimitChars) return baseSize;
+  const overflowRatio = (len - softLimitChars) / Math.max(1, softLimitChars);
+  const reduced = Math.round((baseSize - overflowRatio * 4.5) * 2) / 2;
+  return Math.max(minSize, Math.min(baseSize, reduced));
+}
+
 function resolveLayout(s: SlideItem, idx: number): SlideLayoutType {
   if (s.layout) return s.layout;
   if (s.quizOptions && s.quizOptions.length >= 2) return "quiz_interactive";
@@ -113,10 +127,11 @@ function resolveLayout(s: SlideItem, idx: number): SlideLayoutType {
  */
 export async function exportGraphicSlidesToPptx(
   material: DigitalMaterial,
-  slides: SlideItem[],
+  rawSlides: SlideItem[],
   customFileName?: string,
   themeKey: SlideThemeKey = material.slideTheme || "vutech_navy"
 ): Promise<void> {
+  const { slides } = auditAndPolishSlideDeck(rawSlides, material);
   const { default: PptxGenJS } = await import("pptxgenjs");
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_WIDE"; // 13.33" x 7.5"
@@ -191,14 +206,14 @@ export async function exportGraphicSlidesToPptx(
     color: "CBD5E1",
   });
 
-  // Main lesson title
+  // Main lesson title (adaptive font size prevents overflow on long Vietnamese titles)
   cover.addText(material.lessonTitle, {
     x: 0.85,
     y: 2.15,
     w: 9.5,
     h: 2.2,
     fontFace: FONT_HEAD,
-    fontSize: 36,
+    fontSize: adaptiveFontSize(material.lessonTitle, 36, 48, 24),
     bold: true,
     color: "FFFFFF",
     valign: "top",
@@ -1045,7 +1060,7 @@ export async function exportGraphicSlidesToPptx(
           w: 6.35,
           h: rowH - 0.24,
           fontFace: FONT_BODY,
-          fontSize: 14.5,
+          fontSize: adaptiveFontSize(b, 14.5, 72, 11.5),
           color: pal.ink,
           valign: "middle",
         });
@@ -1166,14 +1181,14 @@ function drawStandardChrome(
     bold: true,
     color: pal.secondary,
   });
-  // Main slide title
+  // Main slide title (adaptive font size prevents wrapping collisions)
   slide.addText(truncate(opts.title, 76), {
     x: 0.65,
     y: 0.56,
     w: 10.1,
     h: 0.7,
     fontFace: FONT_HEAD,
-    fontSize: 24,
+    fontSize: adaptiveFontSize(opts.title, 24, 42, 17),
     bold: true,
     color: pal.primary,
     valign: "middle",

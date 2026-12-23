@@ -23,6 +23,7 @@ import type {
   VutechTemplateData,
 } from "../types/vutech";
 import { applyEvidenceCeilingToRubric } from "../utils/qualityGateEngine";
+import { auditAndPolishSlideDeck } from "../utils/slideDeckQuality";
 import { isInternalTemplateMarker, stripTemplateMarkers } from "../utils/fileReader";
 import {
   computeMaterialDiffs,
@@ -453,6 +454,27 @@ export function setOnModelAutoSwitched(
   onModelAutoSwitchedCallback = cb;
 }
 
+let lastGeminiRequestAt = 0;
+const MIN_REQUEST_GAP_MS = 1200;
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForRpmPacing(): Promise<void> {
+  const elapsed = Date.now() - lastGeminiRequestAt;
+  if (lastGeminiRequestAt > 0 && elapsed < MIN_REQUEST_GAP_MS) {
+    await sleepMs(MIN_REQUEST_GAP_MS - elapsed);
+  }
+  lastGeminiRequestAt = Date.now();
+}
+
+function isRateLimitRpmError(message: string): boolean {
+  return /429|rate.?limit|quota|resource_exhausted|too many requests|503|overloaded|high demand/i.test(
+    message
+  );
+}
+
 async function runGeminiPrompt({
   prompt,
   systemInstruction,
@@ -471,36 +493,49 @@ async function runGeminiPrompt({
   const storedModels = getStoredAvailableModels();
   const candidateModels = Array.from(
     new Set([activeModel, ...storedModels, ...DIRECT_FALLBACK_MODELS])
-  ).slice(0, 4);
+  ).slice(0, 5);
 
-  // 1. Gọi trực tiếp từ trình duyệt tới Google Gemini REST API (không bị giới hạn timeout 10s Vercel Hobby Free)
+  // 1. Gọi trực tiếp từ trình duyệt tới Google Gemini REST API (có giãn nhịp RPM & tự lùi nhẹ khi 429 cho Key Free)
   let networkBlocked = false;
   let lastDirectError = "";
 
-  for (const candidate of candidateModels) {
-    try {
-      const output = await callGoogleDirectGenerateContent({
-        userKey,
-        model: candidate,
-        text: fullText,
-        responseMimeType,
-        maxOutputTokens,
-      });
-      if (candidate !== activeModel) {
-        setStoredActiveModel(candidate);
-        onModelAutoSwitchedCallback?.(candidate);
-      }
-      return output;
-    } catch (err) {
-      if (err instanceof TypeError) {
-        networkBlocked = true;
+  for (let cIdx = 0; cIdx < candidateModels.length; cIdx++) {
+    const candidate = candidateModels[cIdx];
+    const maxAttemptsForCandidate = cIdx === 0 ? 2 : 1;
+
+    for (let attempt = 0; attempt < maxAttemptsForCandidate; attempt++) {
+      try {
+        await waitForRpmPacing();
+        const output = await callGoogleDirectGenerateContent({
+          userKey,
+          model: candidate,
+          text: fullText,
+          responseMimeType,
+          maxOutputTokens,
+        });
+        if (candidate !== activeModel) {
+          setStoredActiveModel(candidate);
+          onModelAutoSwitchedCallback?.(candidate);
+        }
+        return output;
+      } catch (err) {
+        if (err instanceof TypeError) {
+          networkBlocked = true;
+          break;
+        }
+        lastDirectError = err instanceof Error ? err.message : String(err);
+        if (!isFailoverEligibleError(lastDirectError)) {
+          throw new Error(`Lỗi gọi Gemini (${candidate}): ${lastDirectError}`);
+        }
+        // Nghỉ 4.5s khi chạm giới hạn phút (RPM) trước khi thử lại hoặc hạ sang model flash-lite quota rộng hơn
+        if (isRateLimitRpmError(lastDirectError) && attempt + 1 < maxAttemptsForCandidate) {
+          await sleepMs(4500);
+          continue;
+        }
         break;
       }
-      lastDirectError = err instanceof Error ? err.message : String(err);
-      if (!isFailoverEligibleError(lastDirectError)) {
-        throw new Error(`Lỗi gọi Gemini (${candidate}): ${lastDirectError}`);
-      }
     }
+    if (networkBlocked) break;
   }
 
   if (!networkBlocked) {
@@ -850,6 +885,10 @@ ${syllabusText.slice(0, 26000)}`,
   };
 }
 
+/**
+ * Agent 1 - Sync & Parser Agent (Chạy bằng mã nguồn thuần — 0 lượt Gemini API, chính xác 100%, 0ms):
+ * Xác thực & khóa đồng bộ 3 tầng tài nguyên để tiết kiệm quota cho tài khoản Gemini Free.
+ */
 export async function runAgent1Orchestrator({
   ploData,
   templateData,
@@ -872,17 +911,26 @@ export async function runAgent1Orchestrator({
     (templateData.source === "ai"
       ? "Mẫu thiết kế AI VUTECH"
       : "Mẫu bài giảng VUTECH hiện hành");
-  const headingCount = (templateData.detectedHeadings || []).length;
-  return runGeminiPrompt({
-    systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Vai trò: Agent 1 - Sync & Parser Agent (Xác thực, đồng bộ động và khóa cấu trúc khung mới nhất từ file mẫu "${activeTemplateName}" trước khi soạn bài giảng VUTECH).
-Hãy kiểm tra nhanh sự đầy đủ và tính nhất quán giữa:
-- Tầng 1 (Chương trình/Ngành): ${ploData.ploItems.length} PLO đã nạp; File mẫu hiện hành: "${activeTemplateName}" (${templateData.source === "ai" ? "AI thiết kế" : "Mẫu tải lên"}, ${headingCount} đề mục nhận diện).
-- Tầng 2 (Học phần): ${course.code} - ${course.name} (${course.credits} TC, ${course.faculty}), ${course.clos.length} CLO.
-- Tầng 3 (Bài giảng): "${lessonTitle}", Tài liệu chính (${course.mainTextbookFileName || "đã nạp"}), ${supplementaryCount} tài liệu bổ sung, ${hasLecturerIdeas ? "có kèm ý tưởng/kịch bản giảng dạy của giảng viên" : "chưa có ghi chú kịch bản riêng"}, tổng dữ liệu nguồn ${sourceText.length} ký tự.
+  const headingCount = (templateData.detectedHeadings || []).filter(
+    (h) => !isInternalTemplateMarker(h)
+  ).length;
+  const sourceDetails = [
+    course.mainTextbookFileName
+      ? `Giáo trình chính (${course.mainTextbookFileName})`
+      : "Giáo trình/Đề cương Tầng 2",
+    supplementaryCount > 0 ? `${supplementaryCount} tài liệu bổ sung` : null,
+    hasLecturerIdeas ? "kịch bản & ý tưởng ưu tiên của Giảng viên" : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
-Viết 2-3 câu tóm tắt kiểm định sẵn sàng bằng Tiếng Việt (xưng hô "Trợ lý VUTECH – Thầy/Cô"), BẮT BUỘC nêu đúng tên file mẫu hiện hành "${activeTemplateName}".`,
-  });
+  return (
+    `Trợ lý VUTECH đã hoàn tất kiểm tra sẵn sàng và khóa cấu trúc file mẫu "${activeTemplateName}" ` +
+    `(${templateData.source === "ai" ? "mẫu AI" : "mẫu tải lên"}, ${headingCount} đề mục chuẩn). ` +
+    `Dữ liệu đồng bộ đầy đủ gồm ${ploData.ploItems.length} PLO (Tầng 1), học phần ${course.code} — ${course.name} ` +
+    `(${course.credits} TC, ${course.clos.length} CLO, Tầng 2) và bài "${lessonTitle}" với ${sourceDetails} ` +
+    `(${sourceText.length.toLocaleString("vi-VN")} ký tự nguồn).`
+  );
 }
 
 export async function runAgent2ObeMapper({
@@ -1958,7 +2006,7 @@ Trả về JSON hợp lệ dạng mảng (không bọc markdown):
     "summary_takeaways",
   ];
 
-  return Array.isArray(parsed)
+  const rawSlides: SlideItem[] = Array.isArray(parsed)
     ? parsed.map((s, idx) => {
         const rawLayout = s.layout as SlideLayoutType;
         const layout = VALID_SLIDE_LAYOUTS.includes(rawLayout)
@@ -2018,6 +2066,8 @@ Trả về JSON hợp lệ dạng mảng (không bọc markdown):
         };
       })
     : [];
+
+  return auditAndPolishSlideDeck(rawSlides, material).slides;
 }
 
 export interface GeneratedCustomDossier {

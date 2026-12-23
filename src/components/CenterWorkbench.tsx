@@ -106,6 +106,7 @@ interface CenterWorkbenchProps {
   onRunQualityRepairLoop?: () => void;
   onChangeSlideTheme?: (theme: SlideThemeKey) => void;
   onGenerateCustomDossier?: (prompt: string) => Promise<void>;
+  onBuildInstantSlides?: () => void;
   onGenerateSlides: () => void;
   onGenerateVideo: () => void;
   onGeneratePdfJpg: () => void;
@@ -178,6 +179,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onRunQualityRepairLoop,
   onChangeSlideTheme,
   onGenerateCustomDossier,
+  onBuildInstantSlides,
   onGenerateSlides,
   onGenerateVideo,
   onGeneratePdfJpg,
@@ -1762,23 +1764,36 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                     <p className="text-xs text-slate-600 max-w-md mx-auto">
                       Trợ lý VUTECH sẽ thiết kế bộ Slide 16:9 chuẩn UI/UX với đa dạng bố cục đồ họa (Sơ đồ quy trình mũi tên, Thẻ chỉ số, So sánh 2 vế, Khung Code/Công thức tối, Quiz 2×2) kèm 3 giao diện màu sắc chuyên nghiệp.
                     </p>
-                    <button
-                      type="button"
-                      onClick={onGenerateSlides}
-                      disabled={isGeneratingSlides}
-                      className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg"
-                    >
-                      {isGeneratingSlides ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-4 h-4 text-blue-200" />
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                      {onBuildInstantSlides && (
+                        <button
+                          type="button"
+                          onClick={onBuildInstantSlides}
+                          disabled={isGeneratingSlides}
+                          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:opacity-50 rounded-lg"
+                        >
+                          <Sparkles className="w-4 h-4 text-emerald-700" />
+                          <span>Tạo Slide đồ họa tức thì (0 tốn API)</span>
+                        </button>
                       )}
-                      <span>
-                        {isGeneratingSlides
-                          ? "Đang thiết kế bộ Slide đồ họa..."
-                          : "AI Thiết kế Bộ Slide Đồ họa (.pptx)"}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={onGenerateSlides}
+                        disabled={isGeneratingSlides}
+                        className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg"
+                      >
+                        {isGeneratingSlides ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-4 h-4 text-blue-200" />
+                        )}
+                        <span>
+                          {isGeneratingSlides
+                            ? "Đang thiết kế bộ Slide đồ họa..."
+                            : "AI Thiết kế Slide nâng cao (1 lượt API)"}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <SlideDeckPreview
@@ -1788,6 +1803,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                     isGeneratingSlides={isGeneratingSlides}
                     onChangeTheme={(theme) => onChangeSlideTheme?.(theme)}
                     onRegenerateSlides={onGenerateSlides}
+                    onBuildInstantSlides={onBuildInstantSlides}
                     onDownloadPptx={() => onQuickDownloadArtifact?.(selectedMaterial, "pptx")}
                   />
                 )}

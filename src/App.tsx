@@ -103,10 +103,12 @@ import type {
   VutechWorkspaceData,
 } from "./types/vutech";
 import {
+  autoPatchLessonDeterministic,
   evaluateGate3Rules,
   isCandidateQualityBetter,
   routeQualityRepairTargets,
 } from "./utils/qualityGateEngine";
+import { buildInstantSlideDeckNoApi } from "./utils/slideDeckQuality";
 import {
   exportAudioScriptToText,
   exportLessonToDocx,
@@ -311,7 +313,7 @@ export default function App() {
   const [isGeneratingDossier, setIsGeneratingDossier] = useState(false);
   const [qualityLoopConfig, setQualityLoopConfig] = useState<QualityLoopConfig>({
     targetRubricScore: 21,
-    maxAutoLoops: 2,
+    maxAutoLoops: 1,
   });
   const [isGeneratingSlides, setIsGeneratingSlides] = useState(false);
   const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
@@ -854,8 +856,13 @@ export default function App() {
     if (outputs.docx) formats.push("docx");
 
     if (outputs.pptx) {
-      const slides = await generateSlidesWithAI(mat);
-      mat = { ...mat, slides };
+      try {
+        const slides = await generateSlidesWithAI(mat);
+        mat = { ...mat, slides: slides.length > 0 ? slides : buildInstantSlideDeckNoApi(mat) };
+      } catch {
+        // Nếu Gemini Free Key chạm quota ở bước Slide -> tự dựng ngay bộ Slide đồ họa 0 API để không hỏng cả bài giảng
+        mat = { ...mat, slides: buildInstantSlideDeckNoApi(mat) };
+      }
       formats.push("pptx");
     }
 
@@ -1573,103 +1580,110 @@ export default function App() {
         ),
       };
 
-      const targetRubricScore = qualityLoopConfig.targetRubricScore;
-      const maxAutoLoops = qualityLoopConfig.maxAutoLoops;
-      const auditRuns: QualityLoopRunLog[] = [];
-
-      const evaluateCandidate = async (
+      const patchAndEvaluateGate3 = (
         contentArg: typeof currentContent,
         assessArg: typeof currentAssessments
       ) => {
+        const patched = autoPatchLessonDeterministic({
+          lessonObjectives: contentArg.lessonObjectives,
+          lessonSections: contentArg.lessonSections,
+          templateAlignedBlocks: contentArg.templateAlignedBlocks,
+          references: contentArg.references,
+          assessments: assessArg,
+          mappings: pendingGate.mappings,
+          usedUploadedTemplate: latestTemplate.source === "upload",
+          expectedTemplateHeadings: latestTemplate.detectedHeadings,
+        });
+        const nextContent = {
+          lessonObjectives: patched.lessonObjectives,
+          lessonSections: patched.lessonSections,
+          templateAlignedBlocks: lockBlocksIfUploaded(
+            patched.templateAlignedBlocks,
+            patched.lessonSections
+          ),
+          references: patched.references,
+        };
+        const nextAssessments = patched.assessments;
         const gate3 = evaluateGate3Rules(
           {
             lessonTitle: pendingGate.lessonTitle,
             mappings: pendingGate.mappings,
             pacing: pendingGate.pacing,
             grounding: pendingGate.grounding,
-            lessonObjectives: contentArg.lessonObjectives,
-            lessonSections: contentArg.lessonSections,
-            templateAlignedBlocks: contentArg.templateAlignedBlocks,
+            lessonObjectives: nextContent.lessonObjectives,
+            lessonSections: nextContent.lessonSections,
+            templateAlignedBlocks: nextContent.templateAlignedBlocks,
             usedUploadedTemplate: latestTemplate.source === "upload",
-            references: contentArg.references,
-            assessments: assessArg,
+            references: nextContent.references,
+            assessments: nextAssessments,
             expectedDurationMinutes: pendingGate.scheduleMeta?.expectedDurationMinutes,
           },
           latestTemplate.detectedHeadings
         );
-        const rubricEval = await runAgent6QualityGateReviewer({
-          lessonTitle: pendingGate.lessonTitle,
-          mappings: pendingGate.mappings,
-          pacing: pendingGate.pacing,
-          lessonObjectives: contentArg.lessonObjectives,
-          lessonSections: contentArg.lessonSections,
-          assessments: assessArg,
-          gate3Report: gate3,
-          targetScore: targetRubricScore,
-        });
-        return { gate3, rubric: rubricEval };
+        return { content: nextContent, assessments: nextAssessments, gate3 };
       };
 
+      const targetRubricScore = qualityLoopConfig.targetRubricScore;
+      const maxAutoLoops = qualityLoopConfig.maxAutoLoops;
+      const auditRuns: QualityLoopRunLog[] = [];
+
+      // Bước 1 (0 lượt AI): Tự vá lỗi hình thức + Chạy Cổng 3 (12 luật bằng code) TRƯỚC khi gọi Agent 6 AI
       updateStepStatus(
         "quality_gate",
         "running",
-        "Vòng 1: Kiểm định 12 luật & Rubric 28đ..."
+        "Đang kiểm định cứng 12 luật Cổng 3 (0 API)..."
       );
-      let { gate3: bestGate3, rubric: bestRubric } = await evaluateCandidate(
-        currentContent,
-        currentAssessments
-      );
-      let bestContent = currentContent;
-      let bestAssessments = currentAssessments;
+      const initialEval = patchAndEvaluateGate3(currentContent, currentAssessments);
+      let bestContent = initialEval.content;
+      let bestAssessments = initialEval.assessments;
+      let bestGate3 = initialEval.gate3;
 
-      const minCrit1 =
-        bestRubric.criteria.length > 0
-          ? Math.min(...bestRubric.criteria.map((c) => c.score))
-          : 0;
-      const route1 = routeQualityRepairTargets(
-        bestGate3,
-        bestRubric,
-        targetRubricScore
-      );
-      auditRuns.push({
-        runIndex: 1,
-        gate3PassedCount: bestGate3.passedCount,
-        gate3TotalRules: bestGate3.totalRules,
-        rubricScore: bestRubric.totalScore,
-        rubricMax: bestRubric.maxScore,
-        minCriterionScore: minCrit1,
-        passed: !route1.needsRepair,
-        repairedTargets: [],
-        summary: route1.needsRepair
-          ? `Vòng 1 chưa đạt (${bestGate3.passedCount}/12 luật · ${bestRubric.totalScore}/28đ) — kích hoạt sửa trúng đích.`
-          : `Đạt chuẩn ngay Vòng 1 (${bestGate3.passedCount}/12 luật · ${bestRubric.totalScore}/28đ).`,
-        createdAt: Date.now(),
-      });
+      let remainingLoops = maxAutoLoops;
+      let runCounter = 1;
 
-      // Closed-Loop Failure-Routed Surgical Repair (tối đa maxAutoLoops vòng)
-      for (let loopIdx = 1; loopIdx <= maxAutoLoops; loopIdx++) {
-        const route = routeQualityRepairTargets(
-          bestGate3,
-          bestRubric,
-          targetRubricScore
+      // Nếu Cổng 3 có lỗi chặn cứng -> Sửa trúng đích NGAY bằng Code Router (tiết kiệm 1–2 lượt gọi Agent 6!)
+      while (bestGate3.blockingFailCount > 0 && remainingLoops > 0) {
+        const failedBlocking = bestGate3.rules.filter(
+          (r) => !r.passed && r.severity === "blocking"
         );
-        if (!route.needsRepair) break;
+        const repairAgent4 = failedBlocking.some(
+          (r) => r.ownerAgent === "agent4" || r.ownerAgent === "both"
+        );
+        const repairAgent5 = failedBlocking.some(
+          (r) => r.ownerAgent === "agent5" || r.ownerAgent === "both"
+        );
+        const repairNotes = failedBlocking
+          .map(
+            (r) =>
+              `- [Luật ${r.order}: ${r.title}] ${r.detail}${r.recommendation ? ` -> Khắc phục: ${r.recommendation}` : ""}`
+          )
+          .join("\n");
 
-        const repairNotes = [
-          ...route.failedRulesSummary,
-          ...route.weakCriteriaSummary,
-        ].join("\n");
+        auditRuns.push({
+          runIndex: runCounter,
+          gate3PassedCount: bestGate3.passedCount,
+          gate3TotalRules: bestGate3.totalRules,
+          rubricScore: 0,
+          rubricMax: 28,
+          minCriterionScore: 0,
+          passed: false,
+          repairedTargets: [],
+          summary: `Cổng 3 sơ kiểm: ${bestGate3.passedCount}/12 luật — kích hoạt sửa trúng đích trước khi chấm Rubric (tiết kiệm quota API).`,
+          createdAt: Date.now(),
+        });
+
         const repairedTargets: Array<"agent4" | "agent5"> = [];
-
         let candidateContent = bestContent;
         let candidateAssessments = bestAssessments;
+        runCounter++;
+        remainingLoops--;
 
-        if (route.repairAgent4) {
+        if (repairAgent4) {
           repairedTargets.push("agent4");
           updateStepStatus(
             "content_builder",
             "running",
-            `Tự sửa Vòng ${loopIdx + 1}: nâng cấp nội dung & 3C...`
+            `Tự sửa Vòng ${runCounter}: vá lỗi Cổng 3 phần nội dung...`
           );
           candidateContent = await runTargetedAgent4ContentRepair({
             templateData: latestTemplate,
@@ -1677,26 +1691,19 @@ export default function App() {
             currentContent: bestContent,
             repairInstructions: repairNotes,
           });
-          candidateContent = {
-            ...candidateContent,
-            templateAlignedBlocks: lockBlocksIfUploaded(
-              candidateContent.templateAlignedBlocks,
-              candidateContent.lessonSections
-            ),
-          };
           updateStepStatus(
             "content_builder",
             "done",
-            `Đã sửa Vòng ${loopIdx + 1} (${candidateContent.lessonSections.length} mục)`
+            `Đã sửa Vòng ${runCounter} (${candidateContent.lessonSections.length} mục)`
           );
         }
 
-        if (route.repairAgent5) {
+        if (repairAgent5) {
           repairedTargets.push("agent5");
           updateStepStatus(
             "assessment_builder",
             "running",
-            `Tự sửa Vòng ${loopIdx + 1}: nâng cấp Quiz Bloom & Flashcards...`
+            `Tự sửa Vòng ${runCounter}: vá lỗi Cổng 3 Quiz & Flashcards...`
           );
           candidateAssessments = await runAgent5AssessmentBuilder({
             gateData: pendingGate,
@@ -1707,61 +1714,155 @@ export default function App() {
           updateStepStatus(
             "assessment_builder",
             "done",
-            `Đã sửa Vòng ${loopIdx + 1} (${candidateAssessments.mcqQuestions.length} TN · ${candidateAssessments.flashcards?.length || 0} thẻ)`
+            `Đã sửa Vòng ${runCounter} (${candidateAssessments.mcqQuestions.length} TN · ${candidateAssessments.flashcards?.length || 0} thẻ)`
           );
         }
 
-        updateStepStatus(
-          "quality_gate",
-          "running",
-          `Vòng ${loopIdx + 1}: Thẩm định lại 12 luật & Rubric...`
-        );
-        const evalNext = await evaluateCandidate(
-          candidateContent,
-          candidateAssessments
-        );
+        const nextEval = patchAndEvaluateGate3(candidateContent, candidateAssessments);
+        const improvedGate3 =
+          nextEval.gate3.blockingFailCount < bestGate3.blockingFailCount ||
+          (nextEval.gate3.blockingFailCount === bestGate3.blockingFailCount &&
+            nextEval.gate3.passedCount >= bestGate3.passedCount);
+
+        if (improvedGate3) {
+          bestContent = nextEval.content;
+          bestAssessments = nextEval.assessments;
+          bestGate3 = nextEval.gate3;
+        }
+
+        auditRuns.push({
+          runIndex: runCounter,
+          gate3PassedCount: nextEval.gate3.passedCount,
+          gate3TotalRules: nextEval.gate3.totalRules,
+          rubricScore: 0,
+          rubricMax: 28,
+          minCriterionScore: 0,
+          passed: nextEval.gate3.blockingFailCount === 0,
+          repairedTargets,
+          summary: improvedGate3
+            ? `Sửa (${repairedTargets.join("+")}) nâng Cổng 3 lên ${nextEval.gate3.passedCount}/12 luật.`
+            : `Vòng ${runCounter} không tăng thêm luật đạt — giữ bản tốt hơn (${bestGate3.passedCount}/12 luật).`,
+          createdAt: Date.now(),
+        });
+      }
+
+      // Bước 2: Gọi Agent 6 chấm Rubric 28đ (chỉ gọi 1 lần chốt sau khi đã qua Cổng 3!)
+      updateStepStatus(
+        "quality_gate",
+        "running",
+        `Chấm Rubric 28đ (Cổng 3: ${bestGate3.passedCount}/12)...`
+      );
+      let bestRubric = await runAgent6QualityGateReviewer({
+        lessonTitle: pendingGate.lessonTitle,
+        mappings: pendingGate.mappings,
+        pacing: pendingGate.pacing,
+        lessonObjectives: bestContent.lessonObjectives,
+        lessonSections: bestContent.lessonSections,
+        assessments: bestAssessments,
+        gate3Report: bestGate3,
+        targetScore: targetRubricScore,
+      });
+
+      const finalMinCrit =
+        bestRubric.criteria.length > 0
+          ? Math.min(...bestRubric.criteria.map((c) => c.score))
+          : 0;
+      const finalRoute = routeQualityRepairTargets(
+        bestGate3,
+        bestRubric,
+        targetRubricScore
+      );
+
+      // Nếu vẫn còn lượt sửa dư và Rubric chưa đạt ngưỡng mục tiêu -> chạy thêm 1 lượt tinh chỉnh chuyên sâu
+      if (finalRoute.needsRepair && remainingLoops > 0) {
+        const repairNotes = [
+          ...finalRoute.failedRulesSummary,
+          ...finalRoute.weakCriteriaSummary,
+        ].join("\n");
+        const repairedTargets: Array<"agent4" | "agent5"> = [];
+        let candidateContent = bestContent;
+        let candidateAssessments = bestAssessments;
+        runCounter++;
+
+        if (finalRoute.repairAgent4) {
+          repairedTargets.push("agent4");
+          candidateContent = await runTargetedAgent4ContentRepair({
+            templateData: latestTemplate,
+            gateData: pendingGate,
+            currentContent: bestContent,
+            repairInstructions: repairNotes,
+          });
+        }
+        if (finalRoute.repairAgent5) {
+          repairedTargets.push("agent5");
+          candidateAssessments = await runAgent5AssessmentBuilder({
+            gateData: pendingGate,
+            lessonSections: candidateContent.lessonSections,
+            repairInstructions: repairNotes,
+            existingAssessments: bestAssessments,
+          });
+        }
+
+        const reEval = patchAndEvaluateGate3(candidateContent, candidateAssessments);
+        const reRubric = await runAgent6QualityGateReviewer({
+          lessonTitle: pendingGate.lessonTitle,
+          mappings: pendingGate.mappings,
+          pacing: pendingGate.pacing,
+          lessonObjectives: reEval.content.lessonObjectives,
+          lessonSections: reEval.content.lessonSections,
+          assessments: reEval.assessments,
+          gate3Report: reEval.gate3,
+          targetScore: targetRubricScore,
+        });
+
         const improved = isCandidateQualityBetter(
-          evalNext.gate3,
-          evalNext.rubric,
+          reEval.gate3,
+          reRubric,
           bestGate3,
           bestRubric
         );
-
         if (improved) {
-          bestContent = candidateContent;
-          bestAssessments = candidateAssessments;
-          bestGate3 = evalNext.gate3;
-          bestRubric = evalNext.rubric;
+          bestContent = reEval.content;
+          bestAssessments = reEval.assessments;
+          bestGate3 = reEval.gate3;
+          bestRubric = reRubric;
         }
-
-        const nextMin =
-          evalNext.rubric.criteria.length > 0
-            ? Math.min(...evalNext.rubric.criteria.map((c) => c.score))
+        const reMin =
+          bestRubric.criteria.length > 0
+            ? Math.min(...bestRubric.criteria.map((c) => c.score))
             : 0;
-        const postRoute = routeQualityRepairTargets(
-          bestGate3,
-          bestRubric,
-          targetRubricScore
-        );
         auditRuns.push({
-          runIndex: loopIdx + 1,
-          gate3PassedCount: evalNext.gate3.passedCount,
-          gate3TotalRules: evalNext.gate3.totalRules,
-          rubricScore: evalNext.rubric.totalScore,
-          rubricMax: evalNext.rubric.maxScore,
-          minCriterionScore: nextMin,
-          passed: !postRoute.needsRepair,
+          runIndex: runCounter,
+          gate3PassedCount: bestGate3.passedCount,
+          gate3TotalRules: bestGate3.totalRules,
+          rubricScore: bestRubric.totalScore,
+          rubricMax: bestRubric.maxScore,
+          minCriterionScore: reMin,
+          passed: bestRubric.passed && bestGate3.blockingFailCount === 0,
           repairedTargets,
-          summary: improved
-            ? `Sửa (${repairedTargets.join("+")}) nâng lên ${evalNext.gate3.passedCount}/12 luật · ${evalNext.rubric.totalScore}/28đ${!postRoute.needsRepair ? " — ĐẠT CHUẨN" : ""}.`
-            : `Vòng ${loopIdx + 1} không tốt hơn bản trước — giữ nguyên bản tốt nhất (${bestGate3.passedCount}/12 · ${bestRubric.totalScore}/28đ).`,
+          summary: `Thẩm định chốt: ${bestGate3.passedCount}/12 luật · Rubric ${bestRubric.totalScore}/${bestRubric.maxScore}đ.`,
+          createdAt: Date.now(),
+        });
+      } else {
+        auditRuns.push({
+          runIndex: auditRuns.length === 0 ? 1 : runCounter + 1,
+          gate3PassedCount: bestGate3.passedCount,
+          gate3TotalRules: bestGate3.totalRules,
+          rubricScore: bestRubric.totalScore,
+          rubricMax: bestRubric.maxScore,
+          minCriterionScore: finalMinCrit,
+          passed: bestRubric.passed && bestGate3.blockingFailCount === 0,
+          repairedTargets: [],
+          summary: bestRubric.passed
+            ? `Đạt chuẩn xuất bản (${bestGate3.passedCount}/12 luật · Rubric ${bestRubric.totalScore}/${bestRubric.maxScore}đ).`
+            : `Chốt thẩm định: ${bestGate3.passedCount}/12 luật · Rubric ${bestRubric.totalScore}/${bestRubric.maxScore}đ.`,
           createdAt: Date.now(),
         });
       }
 
       const finalBlocks = bestContent.templateAlignedBlocks;
       const rubric = bestRubric;
-      const qaAuditNote = `${bestGate3.passedCount}/12 luật · ${auditRuns.length} vòng`;
+      const qaAuditNote = `${bestGate3.passedCount}/12 luật · ${bestRubric.totalScore}/${bestRubric.maxScore}đ`;
 
       const now = Date.now();
       const baseMaterial: DigitalMaterial = {
@@ -2073,6 +2174,23 @@ export default function App() {
       slideTheme: theme,
       updatedAt: Date.now(),
     });
+  };
+
+  const handleBuildInstantSlides = () => {
+    if (!selectedMaterial) return;
+    const instantSlides = buildInstantSlideDeckNoApi(selectedMaterial);
+    updateMaterialInWorkspace({
+      ...selectedMaterial,
+      slides: instantSlides,
+      generatedFormats: ensureFormatFlag(selectedMaterial.generatedFormats, "pptx"),
+      updatedAt: Date.now(),
+    });
+    setActivePreviewTab("slides");
+    pushToast(
+      "success",
+      `Đã dựng ngay ${instantSlides.length} trang Slide đồ họa 16:9 (0 tốn lượt API).`,
+      "Tạo Slide tức thì thành công"
+    );
   };
 
   const handleGenerateCustomDossier = async (requestPrompt: string) => {
@@ -2817,6 +2935,7 @@ export default function App() {
           onRunQualityRepairLoop={() => void handleRunQualityRepairLoop()}
           onChangeSlideTheme={handleChangeSlideTheme}
           onGenerateCustomDossier={handleGenerateCustomDossier}
+          onBuildInstantSlides={handleBuildInstantSlides}
           onGenerateSlides={() => void handleGenerateSlides()}
           onGenerateVideo={() => void handleGenerateVideo()}
           onGeneratePdfJpg={handleGeneratePdfJpg}

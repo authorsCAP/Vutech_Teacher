@@ -2,10 +2,15 @@ import type {
   DigitalMaterial,
   Gate3RuleResult,
   Gate3ValidationReport,
+  LessonAssessments,
   LessonSection,
+  PloCloMappingRow,
   RubricReport,
+  TemplateAlignedBlock,
 } from "../types/vutech";
+import { stripTemplateMarkers } from "./fileReader";
 import {
+  enforceTemplateLockOnBlocks,
   estimateTotalLessonMinutes,
   parseSectionMinutes,
   verifyTemplateStructureFidelity,
@@ -59,6 +64,178 @@ function getMainSections(sections: LessonSection[]): LessonSection[] {
     if (idx === sections.length - 1 && isSummarySection(s)) return false;
     return true;
   });
+}
+
+function cleanStr(val: string | undefined): string {
+  return stripTemplateMarkers(val || "")
+    .replace(/\{\{[^}]+\}\}/g, "")
+    .replace(/\[(?:điền|nhập|nguồn:[^\]]*|ý tưởng gv)\]/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/**
+ * Lớp Tự vá bằng Code (0 lượt Gemini API):
+ * Tự dọn sạch dấu giữ chỗ rác, chuẩn hóa sectionType warmup/summary,
+ * gắn nhãn CLO/Bloom mặc định cho câu hỏi bị thiếu, khóa ngưỡng 75% và khóa mẫu VUTECH
+ * TRƯỚC khi kiểm định Cổng 3 — tránh kích hoạt vòng lặp AI cho lỗi hình thức nhỏ.
+ */
+export function autoPatchLessonDeterministic({
+  lessonObjectives,
+  lessonSections,
+  templateAlignedBlocks,
+  references,
+  assessments,
+  mappings,
+  usedUploadedTemplate,
+  expectedTemplateHeadings,
+}: {
+  lessonObjectives: string[];
+  lessonSections: LessonSection[];
+  templateAlignedBlocks: TemplateAlignedBlock[];
+  references: string[];
+  assessments: LessonAssessments;
+  mappings: PloCloMappingRow[];
+  usedUploadedTemplate?: boolean;
+  expectedTemplateHeadings?: string[];
+}): {
+  lessonObjectives: string[];
+  lessonSections: LessonSection[];
+  templateAlignedBlocks: TemplateAlignedBlock[];
+  references: string[];
+  assessments: LessonAssessments;
+} {
+  const defaultClo = mappings[0]?.cloCode?.trim() || "CLO1";
+  const defaultBloom = mappings[0]?.bloomLevel?.trim() || "Hiểu";
+  const bloomByClo = new Map<string, string>();
+  mappings.forEach((m) => {
+    if (m.cloCode?.trim() && m.bloomLevel?.trim()) {
+      bloomByClo.set(m.cloCode.trim().toUpperCase(), m.bloomLevel.trim());
+    }
+  });
+
+  const cleanObjectives = (lessonObjectives || []).map(cleanStr).filter(Boolean);
+
+  const cleanSections: LessonSection[] = (lessonSections || []).map((s, idx, arr) => {
+    let sectionType = s.sectionType;
+    if (!sectionType) {
+      if (idx === 0) sectionType = "warmup";
+      else if (idx === arr.length - 1) sectionType = "summary";
+      else if (/hoạt động|tương tác|thảo luận|thực hành|bài tập/i.test(s.heading || "")) {
+        sectionType = "activity";
+      } else {
+        sectionType = "main";
+      }
+    }
+    return {
+      ...s,
+      sectionType,
+      heading: cleanStr(s.heading) || `Mục ${idx + 1}`,
+      durationMinutes: s.durationMinutes ? cleanStr(s.durationMinutes) : undefined,
+      contextHook: s.contextHook ? cleanStr(s.contextHook) : undefined,
+      content: stripTemplateMarkers(s.content || "").replace(/\{\{[^}]+\}\}/g, "").trim(),
+      examples: s.examples
+        ? stripTemplateMarkers(s.examples).replace(/\{\{[^}]+\}\}/g, "").trim()
+        : undefined,
+      callToAction: s.callToAction ? cleanStr(s.callToAction) : undefined,
+      keyTakeaways: Array.isArray(s.keyTakeaways)
+        ? s.keyTakeaways.map(cleanStr).filter(Boolean)
+        : undefined,
+      slideContent: s.slideContent
+        ? stripTemplateMarkers(s.slideContent).replace(/\{\{[^}]+\}\}/g, "").trim()
+        : undefined,
+      speakerNotes: s.speakerNotes
+        ? stripTemplateMarkers(s.speakerNotes).replace(/\{\{[^}]+\}\}/g, "").trim()
+        : undefined,
+      sourceReference: s.sourceReference ? cleanStr(s.sourceReference) : undefined,
+    };
+  });
+
+  const cleanRefs = (references || []).map(cleanStr).filter(Boolean);
+  const patchedAssessments: LessonAssessments = {
+    masteryThresholdPercent: Math.max(
+      75,
+      Number(assessments.masteryThresholdPercent) || 75
+    ),
+    warmupQuestions: (assessments.warmupQuestions || []).map(cleanStr).filter(Boolean),
+    midLessonQuestions: (assessments.midLessonQuestions || []).map(cleanStr).filter(Boolean),
+    mcqQuestions: (assessments.mcqQuestions || []).map((q) => {
+      const clo = cleanStr(q.cloCode) || defaultClo;
+      const bloom =
+        cleanStr(q.bloomLevel) ||
+        bloomByClo.get(clo.toUpperCase()) ||
+        defaultBloom;
+      return {
+        ...q,
+        question: cleanStr(q.question),
+        options: (q.options || []).map(cleanStr),
+        explanation: cleanStr(q.explanation),
+        optionFeedback: Array.isArray(q.optionFeedback)
+          ? q.optionFeedback.map(cleanStr)
+          : undefined,
+        cloCode: clo,
+        bloomLevel: bloom,
+      };
+    }),
+    essayQuestions: (assessments.essayQuestions || []).map((eq) => {
+      const clo = cleanStr(eq.cloCode) || defaultClo;
+      const bloom =
+        cleanStr(eq.bloomLevel) ||
+        bloomByClo.get(clo.toUpperCase()) ||
+        "Vận dụng";
+      return {
+        ...eq,
+        prompt: cleanStr(eq.prompt),
+        gradingGuide: cleanStr(eq.gradingGuide),
+        cloCode: clo,
+        bloomLevel: bloom,
+      };
+    }),
+    flashcards: (assessments.flashcards || [])
+      .map((fc, idx) => ({
+        id: fc.id || `fc_${idx + 1}`,
+        front: cleanStr(fc.front),
+        back: cleanStr(fc.back),
+        cloCode: fc.cloCode ? cleanStr(fc.cloCode) : defaultClo,
+        hint: fc.hint ? cleanStr(fc.hint) : undefined,
+      }))
+      .filter((fc) => fc.front && fc.back),
+  };
+
+  let cleanBlocks: TemplateAlignedBlock[] = (templateAlignedBlocks || []).map((b) => ({
+    ...b,
+    heading: cleanStr(b.heading),
+    paragraphs: (b.paragraphs || [])
+      .map((p) => stripTemplateMarkers(String(p || "")).replace(/\{\{[^}]+\}\}/g, "").trim())
+      .filter(Boolean),
+    tableHeaders: b.tableHeaders?.map(cleanStr),
+    tableRows: b.tableRows?.map((row) =>
+      Array.isArray(row) ? row.map(cleanStr) : []
+    ),
+  }));
+
+  if (
+    usedUploadedTemplate &&
+    expectedTemplateHeadings &&
+    expectedTemplateHeadings.length > 0
+  ) {
+    const check = verifyTemplateStructureFidelity(cleanBlocks, expectedTemplateHeadings);
+    if (!check.passed) {
+      cleanBlocks = enforceTemplateLockOnBlocks(
+        cleanBlocks,
+        expectedTemplateHeadings,
+        cleanSections
+      );
+    }
+  }
+
+  return {
+    lessonObjectives: cleanObjectives,
+    lessonSections: cleanSections,
+    templateAlignedBlocks: cleanBlocks,
+    references: cleanRefs,
+    assessments: patchedAssessments,
+  };
 }
 
 /**

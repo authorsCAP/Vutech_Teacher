@@ -46,12 +46,17 @@ import {
 } from "../lib/vutechDb.js";
 import {
   applyEvidenceCeilingToRubric,
+  autoPatchLessonDeterministic,
   buildContentJsonV3,
   buildGoogleFormsQuizScript,
   evaluateGate3Rules,
   isCandidateQualityBetter,
   routeQualityRepairTargets,
 } from "../src/utils/qualityGateEngine.js";
+import {
+  auditAndPolishSlideDeck,
+  buildInstantSlideDeckNoApi,
+} from "../src/utils/slideDeckQuality.js";
 
 function makeSampleTemplate(): ScheduleTemplateData {
   return {
@@ -701,4 +706,79 @@ test("Gate 3 (12 rules), Evidence Ceiling, Failure Router & Monotonic Guard work
   assert.ok(script.includes("FormApp.create("));
   assert.ok(script.includes("form.setIsQuiz(true);"));
   assert.ok(script.includes("setFeedbackForCorrect"));
+});
+
+test("Zero-API Auto-Patcher, Instant Slide Deck Builder & Slide Graphic QA work cleanly", () => {
+  const mat = makeSampleMaterial();
+  const patched = autoPatchLessonDeterministic({
+    lessonObjectives: ["Trình bày HTTP {{placeholder}}"],
+    lessonSections: [
+      {
+        heading: "Mở bài",
+        content: "Nội dung mở bài [Tài liệu chính]",
+      },
+      {
+        heading: "Tổng kết",
+        content: "Củng cố cuối bài",
+      },
+    ],
+    templateAlignedBlocks: mat.templateAlignedBlocks || [],
+    references: ["MDN {{ref}}"],
+    assessments: {
+      warmupQuestions: ["Q1"],
+      midLessonQuestions: ["Q2"],
+      mcqQuestions: [
+        {
+          question: "HTTP 200 là gì?",
+          options: ["A", "B", "C", "D"],
+          correctIndex: 0,
+          explanation: "Thành công",
+          cloCode: "",
+        },
+      ],
+      essayQuestions: [],
+    },
+    mappings: mat.mappings,
+  });
+
+  assert.equal(patched.lessonSections[0].sectionType, "warmup");
+  assert.equal(patched.lessonSections[1].sectionType, "summary");
+  assert.equal(patched.assessments.masteryThresholdPercent, 75);
+  assert.equal(patched.assessments.mcqQuestions[0].cloCode, "CLO1");
+  assert.equal(patched.assessments.mcqQuestions[0].bloomLevel, "Hiểu");
+  assert.ok(!patched.lessonObjectives[0].includes("{{"));
+
+  // Instant 0-API graphic slide deck
+  const instantSlides = buildInstantSlideDeckNoApi(mat);
+  assert.ok(instantSlides.length >= 3);
+  assert.ok(instantSlides.some((s) => s.layout === "quiz_interactive"));
+  assert.equal(instantSlides[instantSlides.length - 1].layout, "summary_takeaways");
+
+  // Slide QA eliminates consecutive duplicate layouts & trims verbose bullets
+  const noisy = [
+    {
+      slideNumber: 1,
+      layout: "split_cards" as const,
+      title: "Slide 1",
+      bullets: ["Một câu quá dài có rất nhiều chữ để kiểm tra cơ chế tự động rút gọn nội dung và đưa phần mở rộng xuống ghi chú lời giảng của giảng viên trên lớp học đại học kỹ thuật"],
+      visualSuggestion: "",
+      speakerNotes: "Lời giảng slide 1 đầy đủ chi tiết cho giảng viên.",
+    },
+    {
+      slideNumber: 2,
+      layout: "split_cards" as const,
+      title: "Slide 2",
+      bullets: ["Ý 1", "Ý 2", "Ý 3"],
+      visualSuggestion: "",
+      speakerNotes: "Lời giảng slide 2 đầy đủ chi tiết cho giảng viên.",
+    },
+  ];
+  const { slides: polished, report } = auditAndPolishSlideDeck(noisy, mat);
+  assert.notEqual(
+    polished[0].layout,
+    polished[1].layout,
+    "Không được để 2 slide liên tiếp dùng chung 1 layout"
+  );
+  assert.ok(polished[0].speakerNotes.includes("[Chi tiết mở rộng từ slide]"));
+  assert.ok(report.diversityCount >= 2);
 });

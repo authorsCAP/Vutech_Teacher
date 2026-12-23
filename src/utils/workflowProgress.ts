@@ -21,6 +21,7 @@ export interface MacroStageInput {
   agentSteps: AgentStepState[];
   pendingGate: PendingPipelineGate | null;
   selectedMaterial: DigitalMaterial | null;
+  isPreparingAi?: boolean;
   isPipelineRunning: boolean;
   isRepairingQuality: boolean;
   isCheckingQuality: boolean;
@@ -39,7 +40,8 @@ export function computeMacroWorkflowStages(input: MacroStageInput): MacroWorkflo
   const s6 = stepMap.get("quality_gate");
 
   const prepReady = input.hasPlo && input.hasTemplate && input.courseCount > 0;
-  const activeRunInProgress = input.isPipelineRunning || Boolean(input.pendingGate);
+  const activeRunInProgress =
+    Boolean(input.isPreparingAi) || input.isPipelineRunning || Boolean(input.pendingGate);
   const useSelectedMaterial = !activeRunInProgress && Boolean(input.selectedMaterial);
 
   const stage1Running =
@@ -56,7 +58,11 @@ export function computeMacroWorkflowStages(input: MacroStageInput): MacroWorkflo
   const stage5ActiveByAgent6 = s6?.status === "running" && !stage4ActiveByAgent6;
 
   // Stage 1: Chuẩn bị 3 Tầng
-  const prepareStatus: MacroStageStatus = prepReady ? "done" : "active";
+  const prepareStatus: MacroStageStatus = input.isPreparingAi
+    ? "active"
+    : prepReady
+      ? "done"
+      : "active";
 
   // Stage 2: Phân tích & Cổng 1
   let analyzeStatus: MacroStageStatus = "pending";
@@ -103,7 +109,11 @@ export function computeMacroWorkflowStages(input: MacroStageInput): MacroWorkflo
       stepNumber: 1,
       key: "prepare",
       label: "Chuẩn bị 3 Tầng",
-      shortHint: prepReady ? "Đủ PLO · Mẫu · Môn" : "Nạp PLO, Mẫu & Môn",
+      shortHint: input.isPreparingAi
+        ? "Đang xử lý Tầng 1–2"
+        : prepReady
+          ? "Đủ PLO · Mẫu · Môn"
+          : "Nạp PLO, Mẫu & Môn",
       status: prepareStatus,
     },
     {
@@ -153,4 +163,16 @@ export function computeMacroWorkflowStages(input: MacroStageInput): MacroWorkflo
       status: checkExportStatus,
     },
   ];
+}
+
+export function computeWorkflowProgressPercent(stages: MacroWorkflowStage[]): number {
+  if (stages.length === 0) return 0;
+  let weight = 0;
+  for (const st of stages) {
+    if (st.status === "done") weight += 1;
+    else if (st.status === "active" || st.status === "waiting" || st.status === "warning") {
+      weight += 0.5;
+    }
+  }
+  return Math.min(100, Math.round((weight / stages.length) * 100));
 }

@@ -68,6 +68,7 @@ interface CenterWorkbenchProps {
   activePreviewTab: PreviewFormatTab;
   refinementPrompt: string;
   isRefining: boolean;
+  isPreparingAi?: boolean;
   isCheckingQuality?: boolean;
   isRepairingQuality?: boolean;
   isGeneratingDossier?: boolean;
@@ -150,6 +151,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   activePreviewTab,
   refinementPrompt,
   isRefining,
+  isPreparingAi = false,
   isCheckingQuality = false,
   isRepairingQuality = false,
   isGeneratingDossier = false,
@@ -250,7 +252,6 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
 
   const completedAgentCount = agentSteps.filter((s) => s.status === "done").length;
   const hasActiveProgress = agentSteps.some((s) => s.status !== "idle");
-  const progressPercent = Math.round((completedAgentCount / Math.max(1, agentSteps.length)) * 100);
 
   const previewArtifactFormat: ArtifactFormatKey =
     activePreviewTab === "slides"
@@ -264,48 +265,8 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   return (
     <main className="flex-1 min-w-0 bg-[#EFF3F8] flex flex-col overflow-hidden">
       {/* Thanh hiển thị tiến trình 6 Tác tử AI & Bộ chọn Định dạng đầu ra */}
-      <div className="shrink-0 bg-white border-b border-slate-200/90 px-4 sm:px-6 py-3.5 space-y-3 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <h2 className="font-display text-base leading-snug font-semibold text-slate-900 truncate">
-              Điều phối 6 AI Agents Soạn Học liệu
-            </h2>
-            {hasActiveProgress && (
-              <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] font-semibold text-[#1E3A8A] tabular-nums shrink-0">
-                {completedAgentCount}/{agentSteps.length}
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            {isPipelineRunning && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E3A8A]">
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                <span>Đang xử lý &amp; xuất học liệu...</span>
-              </span>
-            )}
-            {pendingGate && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
-                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                <span>Chờ duyệt khung (Cổng 1)</span>
-              </span>
-            )}
-          </div>
-        </div>
-
-        {hasActiveProgress && (
-          <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${
-                completedAgentCount === agentSteps.length
-                  ? "bg-emerald-500"
-                  : "bg-[#1E3A8A]"
-              }`}
-              style={{ width: `${Math.max(8, progressPercent)}%` }}
-            />
-          </div>
-        )}
-
-        {/* Thanh theo dõi 5 giai đoạn + Trạng thái trực tiếp & Nhật ký từng bước */}
+      <div className="shrink-0 bg-white border-b border-slate-200/90 px-4 sm:px-6 py-3 space-y-2.5 shadow-2xs">
+        {/* KHU VỰC THEO DÕI TIẾN TRÌNH (MÀU NỀN RIÊNG BIỆT, LUÔN HIỂN THỊ RÕ ĐANG Ở BƯỚC NÀO) */}
         <WorkflowProgressTracker
           hasPlo={hasPlo}
           hasTemplate={hasTemplate}
@@ -313,6 +274,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
           agentSteps={agentSteps}
           pendingGate={pendingGate}
           selectedMaterial={selectedMaterial}
+          isPreparingAi={isPreparingAi}
           isPipelineRunning={isPipelineRunning}
           isRepairingQuality={isRepairingQuality}
           isCheckingQuality={isCheckingQuality}
@@ -325,6 +287,25 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
           pipelineLogs={pipelineLogs}
           onClearLogs={onClearPipelineLogs}
         />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="font-display text-xs sm:text-sm leading-snug font-bold text-slate-800 truncate">
+              Trạng thái chi tiết 6 AI Agents
+            </h2>
+            {hasActiveProgress && (
+              <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] font-semibold text-[#1E3A8A] tabular-nums shrink-0">
+                {completedAgentCount}/{agentSteps.length} hoàn tất
+              </span>
+            )}
+          </div>
+          {pendingGate && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              <span>Chờ duyệt khung (Cổng 1)</span>
+            </span>
+          )}
+        </div>
 
         {/* Single Source of Truth: Live Active Template Status */}
         {(() => {
@@ -376,7 +357,9 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
             const isError = step.status === "error";
 
             let boxStyle = "bg-slate-50 border-slate-200 text-slate-600";
-            if (isRunning) boxStyle = "bg-blue-50 border-[#1E3A8A] text-[#1E3A8A]";
+            if (isRunning)
+              boxStyle =
+                "bg-[#1E3A8A] border-[#1E3A8A] text-white shadow-sm ring-2 ring-blue-300/60";
             else if (isDone) boxStyle = "bg-emerald-50 border-emerald-300 text-emerald-900";
             else if (isWaiting) boxStyle = "bg-amber-50 border-amber-300 text-amber-900";
             else if (isError) boxStyle = "bg-red-50 border-red-300 text-red-800";

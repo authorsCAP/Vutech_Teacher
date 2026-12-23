@@ -6,7 +6,10 @@ import type {
   DigitalMaterial,
   ScheduleTemplateData,
 } from "../src/types/vutech.js";
-import { computeMacroWorkflowStages } from "../src/utils/workflowProgress.js";
+import {
+  computeMacroWorkflowStages,
+  computeWorkflowProgressPercent,
+} from "../src/utils/workflowProgress.js";
 import {
   buildHolidayMapForRange,
   countPeriodsFromString,
@@ -975,4 +978,24 @@ test("Workflow progress macro tracker accurately identifies every active stage",
     activeActivityLabel: "Agent 6 · AI Check: Đang thẩm định lại...",
   });
   assert.equal(standaloneCheck[4].status, "active");
+
+  // 5. Đang chạy AI chuẩn bị Tầng 1-2 (isPreparingAi) -> Bước 1 sáng active & phần trăm tiến độ chính xác
+  const prepAi = computeMacroWorkflowStages({
+    hasPlo: true,
+    hasTemplate: true,
+    courseCount: 1,
+    agentSteps: makeSteps(),
+    pendingGate: null,
+    selectedMaterial: samplePassed,
+    isPreparingAi: true,
+    isPipelineRunning: false,
+    isRepairingQuality: false,
+    isCheckingQuality: false,
+    isRefining: false,
+    isExportBusy: false,
+    activeActivityLabel: "Tầng 2 · AI đang trích xuất CLO...",
+  });
+  assert.equal(prepAi[0].status, "active");
+  assert.equal(computeWorkflowProgressPercent(prepAi), 10);
+  assert.equal(computeWorkflowProgressPercent(savedPass), 100);
 });

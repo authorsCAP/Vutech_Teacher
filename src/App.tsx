@@ -308,6 +308,7 @@ export default function App() {
   const [agentSteps, setAgentSteps] = useState<AgentStepState[]>(INITIAL_AGENT_STEPS);
   const [pendingGate, setPendingGate] = useState<PendingPipelineGate | null>(null);
   const [isPipelineRunning, setIsPipelineRunning] = useState(false);
+  const [isSavingPlo, setIsSavingPlo] = useState(false);
   const [isDesigningTemplate, setIsDesigningTemplate] = useState(false);
   const [isAddingCourse, setIsAddingCourse] = useState(false);
   const [isRefining, setIsRefining] = useState(false);
@@ -989,6 +990,13 @@ export default function App() {
   ) => {
     if (!ensureAuthenticated()) return;
     setErrorMessage(null);
+    setIsSavingPlo(true);
+    startActivityTracking("Tầng 1 · Đang dùng AI trích xuất Chuẩn đầu ra PLO...", false);
+    appendPipelineLog(
+      "Tầng 1 · PLO",
+      `Đang trích xuất danh mục Chuẩn đầu ra PLO${fileName ? ` từ "${fileName}"` : ""}...`,
+      "running"
+    );
     try {
       const ploItems = await parsePloItemsWithAI(rawText);
       const now = Date.now();
@@ -1019,13 +1027,23 @@ export default function App() {
           activePloSetId: targetId,
         });
       });
+      appendPipelineLog(
+        "Tầng 1 · PLO",
+        `Đã trích xuất và lưu ${ploItems.length} chuẩn đầu ra PLO vào Thư viện & CSDL.`,
+        "done",
+        1
+      );
       pushToast(
         "success",
         `Đã trích xuất và lưu ${ploItems.length} chuẩn đầu ra PLO vào Thư viện.`,
         "Lưu Tầng 1 thành công"
       );
     } catch (err) {
+      appendPipelineLog("Lỗi PLO", err instanceof Error ? err.message : String(err), "error");
       handleAiError(err);
+    } finally {
+      setIsSavingPlo(false);
+      finishActivityTracking();
     }
   };
 
@@ -1139,6 +1157,12 @@ export default function App() {
     if (!ensureAuthenticated()) return;
     setErrorMessage(null);
     setIsDesigningTemplate(true);
+    startActivityTracking("Tầng 1 · AI đang thiết kế Mẫu bài giảng chuẩn VUTECH...", false);
+    appendPipelineLog(
+      "Tầng 1 · Mẫu AI",
+      "Đang thiết kế cấu trúc Mẫu bài giảng chuẩn VUTECH bằng AI...",
+      "running"
+    );
     try {
       const prevName = getActiveTemplateDisplayName(workspace.templateData);
       const content = await designVutechTemplateWithAI();
@@ -1169,10 +1193,18 @@ export default function App() {
           : `Đã đồng bộ ${newName} (${headings.length} đề mục).`,
         newName
       );
+      appendPipelineLog(
+        "Tầng 1 · Mẫu AI",
+        `Đã thiết kế xong "${newName}" (${headings.length} đề mục) & lưu Thư viện mẫu.`,
+        "done",
+        1
+      );
     } catch (err) {
+      appendPipelineLog("Lỗi Mẫu AI", err instanceof Error ? err.message : String(err), "error");
       handleAiError(err);
     } finally {
       setIsDesigningTemplate(false);
+      finishActivityTracking();
     }
   };
 
@@ -1253,6 +1285,15 @@ export default function App() {
     }
     setErrorMessage(null);
     setIsAddingCourse(true);
+    startActivityTracking(
+      `Tầng 2 · AI đang trích xuất CLO & chương từ đề cương ${payload.code}...`,
+      false
+    );
+    appendPipelineLog(
+      "Tầng 2 · Học phần",
+      `Đang phân tích đề cương "${payload.code} — ${payload.name}" để trích xuất CLO & danh mục bài học...`,
+      "running"
+    );
     try {
       const extracted = await extractCourseSyllabusWithAI({
         courseName: payload.name,
@@ -1282,16 +1323,24 @@ export default function App() {
         courses: [newCourse, ...prev.courses],
       }));
       setSelectedCourseId(newCourse.id);
+      appendPipelineLog(
+        "Tầng 2 · Học phần",
+        `Đã lưu ${newCourse.code} — ${newCourse.name} (${extracted.clos.length} CLO · ${extracted.chapters.length} chương/bài).`,
+        "done",
+        1
+      );
       pushToast(
         "success",
         `Đã thêm học phần ${newCourse.code} — ${newCourse.name} (${extracted.clos.length} CLO, ${extracted.chapters.length} chương/bài).`,
         "Thêm học phần thành công"
       );
     } catch (err) {
+      appendPipelineLog("Lỗi Học phần", err instanceof Error ? err.message : String(err), "error");
       handleAiError(err);
       throw err;
     } finally {
       setIsAddingCourse(false);
+      finishActivityTracking();
     }
   };
 
@@ -3000,6 +3049,21 @@ export default function App() {
 
     setErrorMessage(null);
     setIsRunningMaterialAction(true);
+    const modeLabelMap: Record<MaterialActionMode, string> = {
+      ask: "Hỏi AI",
+      read: "Đọc & Tóm tắt",
+      check: "Kiểm định AI",
+      edit: "Sửa & Thẩm định lại",
+    };
+    startActivityTracking(
+      `${modeLabelMap[mode]}: Đang xử lý ${checkedMaterials.length} học liệu đã chọn...`,
+      false
+    );
+    appendPipelineLog(
+      modeLabelMap[mode],
+      `Đang thực hiện tác vụ "${modeLabelMap[mode]}" cho ${checkedMaterials.length} học liệu đã chọn...`,
+      "running"
+    );
 
     try {
       if (mode === "ask") {
@@ -3011,6 +3075,7 @@ export default function App() {
           responseText: answer,
           timestamp: Date.now(),
         });
+        appendPipelineLog("Hỏi AI", "Đã trả lời câu hỏi chuyên môn trên học liệu đã chọn.", "done", 1);
       } else if (mode === "read") {
         const summary = await readSummarizeMaterialsWithAI(checkedMaterials);
         setMaterialActionResult({
@@ -3020,6 +3085,7 @@ export default function App() {
           responseText: summary,
           timestamp: Date.now(),
         });
+        appendPipelineLog("Đọc & Tóm tắt", "Đã lập bản tóm tắt & kịch bản đọc giảng.", "done", 1);
       } else if (mode === "check") {
         const auditReport = await auditMaterialsWithAI(checkedMaterials);
         setMaterialActionResult({
@@ -3029,6 +3095,7 @@ export default function App() {
           responseText: auditReport,
           timestamp: Date.now(),
         });
+        appendPipelineLog("Kiểm định AI", "Đã hoàn tất báo cáo kiểm định cho các học liệu đã chọn.", "done", 1);
       } else if (mode === "edit") {
         const logs: string[] = [];
         const updatedMap = new Map<string, DigitalMaterial>();
@@ -3072,11 +3139,19 @@ export default function App() {
           responseText: `Đã hoàn tất Sửa & Thẩm định lại ${checkedMaterials.length} học liệu:\n\n${logs.join("\n")}`,
           timestamp: Date.now(),
         });
+        appendPipelineLog(
+          "Sửa & Thẩm định lại",
+          `Đã cập nhật & thẩm định lại ${checkedMaterials.length} học liệu.`,
+          "done",
+          checkedMaterials.length
+        );
       }
     } catch (err) {
+      appendPipelineLog("Lỗi tác vụ", err instanceof Error ? err.message : String(err), "error");
       handleAiError(err);
     } finally {
       setIsRunningMaterialAction(false);
+      finishActivityTracking();
     }
   };
 
@@ -3397,6 +3472,7 @@ export default function App() {
           activePreviewTab={activePreviewTab}
           refinementPrompt={refinementPrompt}
           isRefining={isRefining}
+          isPreparingAi={isSavingPlo || isDesigningTemplate || isAddingCourse}
           isCheckingQuality={isCheckingQuality}
           isRepairingQuality={isRepairingQuality}
           isGeneratingDossier={isGeneratingDossier}

@@ -6,6 +6,11 @@ import {
   synthesizeGeminiTts,
   verifyGeminiModels,
 } from "./lib/geminiProxy.js";
+import {
+  getDatabaseStatus,
+  loadWorkspaceFromDb,
+  saveWorkspaceToDb,
+} from "./lib/vutechDb.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,6 +23,22 @@ async function startServer() {
 
   app.get("/api/health", (_req: Request, res: Response) => {
     res.json({ ok: true });
+  });
+
+  app.get("/api/db/status", async (_req: Request, res: Response) => {
+    const result = await getDatabaseStatus();
+    res.status(result.status).json(result.body);
+  });
+
+  app.get("/api/db/workspace", async (req: Request, res: Response) => {
+    const email = typeof req.query.email === "string" ? req.query.email : "";
+    const result = await loadWorkspaceFromDb(email);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post("/api/db/workspace", async (req: Request, res: Response) => {
+    const result = await saveWorkspaceToDb(req.body);
+    res.status(result.status).json(result.body);
   });
 
   app.post("/api/gemini/verify-models", async (req: Request, res: Response) => {

@@ -11,6 +11,12 @@
     },
     "api/personal-gemini/tts.js": {
       "maxDuration": 60
+    },
+    "api/db/status.js": {
+      "maxDuration": 15
+    },
+    "api/db/workspace.js": {
+      "maxDuration": 30
     }
   },
   "headers": [

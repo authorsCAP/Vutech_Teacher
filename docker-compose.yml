@@ -1,0 +1,40 @@
+# Docker Compose — Dựng trọn bộ VUTECH Teacher AI + PostgreSQL 16 trên Server nhà trường
+# Lệnh khởi chạy: docker compose up -d --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: vutech-teacher-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vutech_teacher}
+      POSTGRES_USER: ${POSTGRES_USER:-vutech}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-VutechStrongPass2026!}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - vutech_pgdata:/var/lib/postgresql/data
+      - ./sql/001_vutech_db_schema.sql:/docker-entrypoint-initdb.d/001_vutech_db_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vutech} -d ${POSTGRES_DB:-vutech_teacher}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: vutech-teacher-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      STORAGE_MODE: local_disk
+      PGSSLMODE: disable
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vutech}:${POSTGRES_PASSWORD:-VutechStrongPass2026!}@postgres:5432/${POSTGRES_DB:-vutech_teacher}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+
+volumes:
+  vutech_pgdata:

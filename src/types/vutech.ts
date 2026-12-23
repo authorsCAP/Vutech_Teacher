@@ -15,6 +15,8 @@ export interface PloItem {
 }
 
 export interface PloMatrixData {
+  id?: string;
+  label?: string;
   rawText: string;
   ploItems: PloItem[];
   fileName?: string;
@@ -23,6 +25,7 @@ export interface PloMatrixData {
 
 export interface VutechTemplateData {
   templateId?: string;
+  label?: string;
   content: string;
   source: "upload" | "ai";
   fileName?: string;
@@ -480,10 +483,36 @@ export interface MaterialActionResult {
   timestamp: number;
 }
 
+export interface SavedLessonInputRecord {
+  inputKey: string;
+  courseId: string;
+  lessonTitle: string;
+  selectedScheduleSessionNumber?: number | null;
+  supplementaryDocs: SupplementaryMaterialItem[];
+  lecturerIdeas: string;
+  allowStandardKnowledgeFallback: boolean;
+  updatedAt: number;
+}
+
+export interface DbSyncState {
+  provider: "postgresql" | "local_only";
+  configured: boolean;
+  connected: boolean;
+  label: string;
+  syncing: boolean;
+  lastSavedAt?: number;
+  error?: string;
+}
+
 export interface VutechWorkspaceData {
   ploData: PloMatrixData | null;
+  ploSets?: PloMatrixData[];
+  activePloSetId?: string | null;
   templateData: VutechTemplateData | null;
+  templateLibrary?: VutechTemplateData[];
+  activeTemplateId?: string | null;
   courses: CourseItem[];
+  lessonInputs?: Record<string, SavedLessonInputRecord>;
   materials: DigitalMaterial[];
 }
 

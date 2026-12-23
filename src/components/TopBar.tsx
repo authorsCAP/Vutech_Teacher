@@ -1,19 +1,23 @@
 import React, { useRef } from "react";
 import {
   CheckCircle2,
+  Database,
   Download,
   KeyRound,
+  Loader2,
   LogOut,
   PanelLeft,
   PanelRight,
+  RefreshCw,
   Upload,
 } from "lucide-react";
-import type { GoogleLecturerUser } from "../types/vutech";
+import type { DbSyncState, GoogleLecturerUser } from "../types/vutech";
 import { isTestDeploymentSite } from "../utils/envBadge";
 import { VutechLogo } from "./VutechLogo";
 
 interface TopBarProps {
   currentUser: GoogleLecturerUser;
+  dbSyncState: DbSyncState;
   isGeminiConnected: boolean;
   activeModel: string;
   availableModels: string[];
@@ -21,6 +25,7 @@ interface TopBarProps {
   isRightPanelOpen: boolean;
   onToggleLeftPanel: () => void;
   onToggleRightPanel: () => void;
+  onSyncDbNow: () => void;
   onSignOut: () => void;
   onOpenAuthModal: () => void;
   onSelectModel: (model: string) => void;
@@ -30,6 +35,7 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({
   currentUser,
+  dbSyncState,
   isGeminiConnected,
   activeModel,
   availableModels,
@@ -37,6 +43,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   isRightPanelOpen,
   onToggleLeftPanel,
   onToggleRightPanel,
+  onSyncDbNow,
   onSignOut,
   onOpenAuthModal,
   onSelectModel,
@@ -45,6 +52,19 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const isTestSite = isTestDeploymentSite();
+  const isRemoteDbActive =
+    dbSyncState.provider === "postgresql" && dbSyncState.connected;
+  const lastSavedText = dbSyncState.lastSavedAt
+    ? new Date(dbSyncState.lastSavedAt).toLocaleTimeString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
+  const dbTooltip = dbSyncState.error
+    ? `Lỗi đồng bộ CSDL: ${dbSyncState.error} (đã lưu an toàn cục bộ)`
+    : isRemoteDbActive
+      ? `${dbSyncState.label}${lastSavedText ? ` · Đồng bộ lúc ${lastSavedText}` : ""} — Nhấn để đồng bộ ngay`
+      : `${dbSyncState.label}${lastSavedText ? ` · Đã lưu lúc ${lastSavedText}` : ""} — Cấu hình DATABASE_URL trên Vercel hoặc Server trường để đồng bộ đa thiết bị`;
 
   return (
     <header className="shrink-0 bg-gradient-to-r from-[#162A5E] via-[#1C3578] to-[#1E3A8A] text-white border-b border-[#12224D] px-3 sm:px-5 py-3 shadow-sm z-40">
@@ -93,6 +113,37 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* Actions */}
         <div className="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap justify-end">
+          {/* DB Sync Status Pill */}
+          <button
+            type="button"
+            onClick={onSyncDbNow}
+            disabled={dbSyncState.syncing}
+            title={dbTooltip}
+            className={`h-9 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+              dbSyncState.error
+                ? "bg-amber-500/20 border-amber-300/50 text-amber-100 hover:bg-amber-500/30"
+                : isRemoteDbActive
+                  ? "bg-emerald-500/20 border-emerald-300/45 text-emerald-100 hover:bg-emerald-500/30"
+                  : "bg-white/10 border-white/15 text-blue-100 hover:bg-white/20"
+            }`}
+          >
+            {dbSyncState.syncing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : (
+              <Database className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="hidden md:inline">
+              {dbSyncState.syncing
+                ? "Đang lưu DB..."
+                : isRemoteDbActive
+                  ? "CSDL Server"
+                  : "CSDL Cục bộ"}
+            </span>
+            {!dbSyncState.syncing && (
+              <RefreshCw className="w-3 h-3 opacity-75 hidden xl:inline shrink-0" />
+            )}
+          </button>
+
           {/* Backup / Restore group */}
           <div className="inline-flex items-center rounded-lg bg-white/10 border border-white/15 p-0.5">
             <button

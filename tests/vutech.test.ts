@@ -33,6 +33,17 @@ import {
   isInternalTemplateMarker,
   stripTemplateMarkers,
 } from "../src/utils/fileReader.js";
+import {
+  buildLessonInputKey,
+  mergeRemoteAndLocalWorkspace,
+  normalizeWorkspaceData,
+} from "../src/utils/storage.js";
+import { prepareWorkspacePayloadForRemoteSync } from "../src/services/dbService.js";
+import {
+  getDatabaseStatus,
+  loadWorkspaceFromDb,
+  normalizeUserEmail,
+} from "../lib/vutechDb.js";
 
 function makeSampleTemplate(): ScheduleTemplateData {
   return {
@@ -356,4 +367,144 @@ test("Approved artifact immutable snapshots (V.1 -> V.2) & diff tracking", () =>
 
   const hydrated = hydrateMaterialFromApprovedSnapshot(updatedMat, snap1);
   assert.equal(hydrated.lessonTitle, mat.lessonTitle);
+});
+
+test("Multi-library workspace normalization migrates legacy PLO & Template safely", () => {
+  const legacyNormalized = normalizeWorkspaceData({
+    ploData: {
+      rawText: "PLO1: Kiến thức nền tảng",
+      ploItems: [{ code: "PLO1", description: "Kiến thức nền tảng" }],
+      fileName: "CTDT_CNTT.docx",
+      savedAt: 1000,
+    },
+    templateData: {
+      templateId: "tpl_legacy_1",
+      content: "I. Mục tiêu\nII. Nội dung",
+      source: "upload",
+      fileName: "Mau_Ly_Thuyet.docx",
+      updatedAt: 2000,
+    },
+    courses: [makeSampleCourse()],
+    materials: [makeSampleMaterial()],
+  });
+
+  assert.equal(legacyNormalized.ploSets?.length, 1);
+  assert.equal(legacyNormalized.activePloSetId, legacyNormalized.ploData?.id);
+  assert.equal(legacyNormalized.templateLibrary?.length, 1);
+  assert.equal(legacyNormalized.activeTemplateId, "tpl_legacy_1");
+  assert.equal(
+    buildLessonInputKey("course_1", "  Bài 1:   Kiến trúc HTTP  "),
+    buildLessonInputKey("course_1", "bai 1: kien truc http")
+  );
+});
+
+test("Multi-device DB merge keeps newest records and preserves local heavy media blobs", () => {
+  const matOld = makeSampleMaterial();
+  const matLocalWithMedia: DigitalMaterial = {
+    ...matOld,
+    updatedAt: 5000,
+    audioDataUrl: "data:audio/wav;base64,LOCAL_AUDIO_BLOB",
+  };
+  const matRemoteNewer: DigitalMaterial = {
+    ...matOld,
+    lessonTitle: "Bài 1: Kiến trúc HTTP (Bản mới trên Server)",
+    updatedAt: 9000,
+    audioDataUrl: undefined,
+  };
+
+  const merged = mergeRemoteAndLocalWorkspace(
+    {
+      ploData: null,
+      ploSets: [
+        {
+          id: "plo_cntt",
+          label: "CNTT",
+          rawText: "PLO1",
+          ploItems: [{ code: "PLO1", description: "CNTT" }],
+          savedAt: 1000,
+        },
+      ],
+      templateData: null,
+      templateLibrary: [],
+      courses: [makeSampleCourse()],
+      lessonInputs: {
+        "course_test_1::bai 1": {
+          inputKey: "course_test_1::bai 1",
+          courseId: "course_test_1",
+          lessonTitle: "Bài 1",
+          supplementaryDocs: [],
+          lecturerIdeas: "Ý tưởng cục bộ",
+          allowStandardKnowledgeFallback: false,
+          updatedAt: 3000,
+        },
+      },
+      materials: [matLocalWithMedia],
+    },
+    {
+      ploData: null,
+      ploSets: [
+        {
+          id: "plo_cokhi",
+          label: "Cơ khí",
+          rawText: "PLO2",
+          ploItems: [{ code: "PLO2", description: "Cơ khí" }],
+          savedAt: 2000,
+        },
+      ],
+      templateData: null,
+      templateLibrary: [],
+      courses: [],
+      lessonInputs: {},
+      materials: [matRemoteNewer],
+    }
+  );
+
+  assert.equal(merged.ploSets?.length, 2, "Phải giữ cả 2 bộ PLO không ghi đè");
+  assert.equal(merged.materials.length, 1);
+  assert.equal(
+    merged.materials[0].lessonTitle,
+    "Bài 1: Kiến trúc HTTP (Bản mới trên Server)"
+  );
+  assert.equal(
+    merged.materials[0].audioDataUrl,
+    "data:audio/wav;base64,LOCAL_AUDIO_BLOB",
+    "Phải giữ lại bản media cục bộ khi Server rút gọn payload"
+  );
+  assert.equal(
+    merged.lessonInputs?.["course_test_1::bai 1"]?.lecturerIdeas,
+    "Ý tưởng cục bộ"
+  );
+
+  const hugeAudio = "A".repeat(400_000);
+  const payload = prepareWorkspacePayloadForRemoteSync({
+    ...merged,
+    materials: [{ ...matLocalWithMedia, audioDataUrl: hugeAudio }],
+  });
+  assert.equal(
+    payload.materials[0].audioDataUrl,
+    undefined,
+    "Payload gửi lên API phải tự cắt blob >350KB để không vượt giới hạn Vercel"
+  );
+});
+
+test("PostgreSQL DB engine falls back gracefully when DATABASE_URL is unset", async () => {
+  const prevDb = process.env.DATABASE_URL;
+  const prevPg = process.env.POSTGRES_URL;
+  delete process.env.DATABASE_URL;
+  delete process.env.POSTGRES_URL;
+  try {
+    assert.equal(normalizeUserEmail("  GV@VUTECH.EDU.VN "), "gv@vutech.edu.vn");
+    const status = await getDatabaseStatus();
+    assert.equal(status.status, 200);
+    assert.equal(status.body.configured, false);
+    assert.equal(status.body.provider, "local_only");
+
+    const loaded = await loadWorkspaceFromDb("gv@vutech.edu.vn");
+    assert.equal(loaded.status, 200);
+    assert.equal(loaded.body.configured, false);
+    assert.equal(loaded.body.data, null);
+  } finally {
+    if (prevDb !== undefined) process.env.DATABASE_URL = prevDb;
+    if (prevPg !== undefined) process.env.POSTGRES_URL = prevPg;
+  }
 });

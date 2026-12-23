@@ -14,6 +14,11 @@ import {
   getStoredLocalLecturer,
   signInAsLocalLecturer,
 } from "./services/authService";
+import {
+  fetchDatabaseStatus,
+  loadRemoteWorkspace,
+  saveRemoteWorkspace,
+} from "./services/dbService";
 import { isTestDeploymentSite } from "./utils/envBadge";
 
 const LeftResourcePanel = lazy(() =>
@@ -78,6 +83,7 @@ import type {
   ArtifactFormatKey,
   CourseItem,
   CourseSchedule,
+  DbSyncState,
   DigitalMaterial,
   GoogleLecturerUser,
   LecturerRole,
@@ -123,8 +129,15 @@ import {
   stripTemplateMarkers,
 } from "./utils/fileReader";
 import {
+  buildLessonInputKey,
+  buildPloSetId,
   downloadWorkspaceBackup,
+  EMPTY_WORKSPACE,
+  getPloSetDisplayName,
+  isWorkspaceEmpty,
   loadWorkspaceData,
+  mergeRemoteAndLocalWorkspace,
+  normalizeWorkspaceData,
   parseWorkspaceBackupFile,
   saveWorkspaceData,
 } from "./utils/storage";
@@ -202,13 +215,21 @@ export default function App() {
     getStoredLocalLecturer()
   );
 
-  const [workspace, setWorkspace] = useState<VutechWorkspaceData>({
-    ploData: null,
-    templateData: null,
-    courses: [],
-    materials: [],
-  });
+  const [workspace, setWorkspace] = useState<VutechWorkspaceData>(() =>
+    normalizeWorkspaceData(EMPTY_WORKSPACE)
+  );
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false);
+  const [dbSyncState, setDbSyncState] = useState<DbSyncState>({
+    provider: "local_only",
+    configured: false,
+    connected: false,
+    label: "CSDL cục bộ trình duyệt",
+    syncing: false,
+  });
+  const workspaceRef = useRef<VutechWorkspaceData>(workspace);
+  workspaceRef.current = workspace;
+  const skipNextRemoteSaveRef = useRef(false);
+  const lastRestoredInputKeyRef = useRef<string>("");
 
   const [selectedCourseId, setSelectedCourseId] = useState("");
   const [selectedScheduleSessionNumber, setSelectedScheduleSessionNumber] = useState<
@@ -336,21 +357,18 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => {
-    void loadWorkspaceData().then((loaded) => {
-      const cleanedTemplate = loaded.templateData
-        ? {
-            ...loaded.templateData,
-            templateId:
-              loaded.templateData.templateId ||
-              buildTemplateId(loaded.templateData.source),
-            content: stripTemplateMarkers(loaded.templateData.content || ""),
-            detectedHeadings: (loaded.templateData.detectedHeadings || []).filter(
-              (h) => !isInternalTemplateMarker(h)
-            ),
-          }
-        : loaded.templateData;
-      const cleanedMaterials = loaded.materials.map((m) => ({
+  const cleanLoadedWorkspace = useCallback(
+    (loaded: VutechWorkspaceData): VutechWorkspaceData => {
+      const normalized = normalizeWorkspaceData(loaded);
+      const cleanTemplates = (normalized.templateLibrary || []).map((tpl) => ({
+        ...tpl,
+        templateId: tpl.templateId || buildTemplateId(tpl.source),
+        content: stripTemplateMarkers(tpl.content || ""),
+        detectedHeadings: (tpl.detectedHeadings || []).filter(
+          (h) => !isInternalTemplateMarker(h)
+        ),
+      }));
+      const cleanedMaterials = normalized.materials.map((m) => ({
         ...m,
         lessonObjectives: (m.lessonObjectives || [])
           .map((o) => stripTemplateMarkers(String(o || "")))
@@ -361,10 +379,16 @@ export default function App() {
           content: stripTemplateMarkers(s.content || ""),
           examples: s.examples ? stripTemplateMarkers(s.examples) : undefined,
           keyTakeaways: s.keyTakeaways
-            ? s.keyTakeaways.map((k) => stripTemplateMarkers(String(k || ""))).filter(Boolean)
+            ? s.keyTakeaways
+                .map((k) => stripTemplateMarkers(String(k || "")))
+                .filter(Boolean)
             : undefined,
-          slideContent: s.slideContent ? stripTemplateMarkers(s.slideContent) : undefined,
-          speakerNotes: s.speakerNotes ? stripTemplateMarkers(s.speakerNotes) : undefined,
+          slideContent: s.slideContent
+            ? stripTemplateMarkers(s.slideContent)
+            : undefined,
+          speakerNotes: s.speakerNotes
+            ? stripTemplateMarkers(s.speakerNotes)
+            : undefined,
         })),
         references: (m.references || [])
           .map((r) => stripTemplateMarkers(String(r || "")))
@@ -388,24 +412,126 @@ export default function App() {
               }))
             : m.templateAlignedBlocks,
       }));
-      setWorkspace({
-        ...loaded,
-        templateData: cleanedTemplate,
+      return normalizeWorkspaceData({
+        ...normalized,
+        templateLibrary: cleanTemplates,
         materials: cleanedMaterials,
       });
-      if (cleanedTemplate) {
-        const name = getActiveTemplateDisplayName(cleanedTemplate);
-        setAgentSteps(buildFreshAgentSteps(name));
+    },
+    []
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    setWorkspaceLoaded(false);
+    const userEmail = currentUser?.email;
+
+    const bootstrapWorkspace = async () => {
+      const localRaw = await loadWorkspaceData(userEmail);
+      let resolved = cleanLoadedWorkspace(localRaw);
+
+      if (!cancelled) {
+        setWorkspace(resolved);
+        if (resolved.templateData) {
+          setAgentSteps(
+            buildFreshAgentSteps(getActiveTemplateDisplayName(resolved.templateData))
+          );
+        }
+        setSelectedCourseId(resolved.courses[0]?.id || "");
+        setSelectedMaterialId(resolved.materials[0]?.id || null);
       }
-      if (loaded.courses.length > 0) {
-        setSelectedCourseId(loaded.courses[0].id);
+
+      if (userEmail) {
+        setDbSyncState((prev) => ({ ...prev, syncing: true }));
+        const [status, remote] = await Promise.all([
+          fetchDatabaseStatus(),
+          loadRemoteWorkspace(userEmail),
+        ]);
+        if (cancelled) return;
+
+        if (remote.configured && remote.connected) {
+          if (remote.exists && remote.data) {
+            const merged = cleanLoadedWorkspace(
+              mergeRemoteAndLocalWorkspace(resolved, remote.data)
+            );
+            resolved = merged;
+            skipNextRemoteSaveRef.current = true;
+            setWorkspace(merged);
+            void saveWorkspaceData(merged, userEmail);
+            if (merged.templateData) {
+              setAgentSteps(
+                buildFreshAgentSteps(getActiveTemplateDisplayName(merged.templateData))
+              );
+            }
+            if (merged.courses.length > 0) {
+              setSelectedCourseId((curr) =>
+                curr && merged.courses.some((c) => c.id === curr)
+                  ? curr
+                  : merged.courses[0].id
+              );
+            }
+            if (merged.materials.length > 0) {
+              setSelectedMaterialId((curr) =>
+                curr && merged.materials.some((m) => m.id === curr)
+                  ? curr
+                  : merged.materials[0].id
+              );
+            }
+            setDbSyncState({
+              provider: "postgresql",
+              configured: true,
+              connected: true,
+              label: remote.label || status.label,
+              syncing: false,
+              lastSavedAt: remote.updatedAt || Date.now(),
+            });
+          } else if (!isWorkspaceEmpty(resolved) && currentUser) {
+            // Di chuyển tự động dữ liệu cục bộ lên PostgreSQL ở lần đầu kết nối
+            const saveRes = await saveRemoteWorkspace(currentUser, resolved);
+            if (!cancelled) {
+              setDbSyncState({
+                provider: "postgresql",
+                configured: true,
+                connected: saveRes.connected,
+                label: saveRes.label || status.label,
+                syncing: false,
+                lastSavedAt: saveRes.savedAt || Date.now(),
+                error: saveRes.error,
+              });
+            }
+          } else {
+            setDbSyncState({
+              provider: "postgresql",
+              configured: true,
+              connected: true,
+              label: remote.label || status.label,
+              syncing: false,
+            });
+          }
+        } else {
+          setDbSyncState({
+            ...status,
+            syncing: false,
+            error: remote.error || status.error,
+          });
+        }
+      } else {
+        const status = await fetchDatabaseStatus();
+        if (!cancelled) {
+          setDbSyncState({ ...status, syncing: false });
+        }
       }
-      if (loaded.materials.length > 0) {
-        setSelectedMaterialId(loaded.materials[0].id);
+
+      if (!cancelled) {
+        setWorkspaceLoaded(true);
       }
-      setWorkspaceLoaded(true);
-    });
-  }, []);
+    };
+
+    void bootstrapWorkspace();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.email, cleanLoadedWorkspace]);
 
   useEffect(() => {
     setOnModelAutoSwitched((newModel) => {
@@ -414,13 +540,183 @@ export default function App() {
     return () => setOnModelAutoSwitched(null);
   }, []);
 
+  // Tự động lưu cục bộ IndexedDB (600ms debounce)
   useEffect(() => {
     if (!workspaceLoaded) return;
+    const userEmail = currentUser?.email;
     const timer = window.setTimeout(() => {
-      void saveWorkspaceData(workspace);
+      void saveWorkspaceData(workspace, userEmail).then(() => {
+        setDbSyncState((prev) =>
+          prev.provider === "local_only"
+            ? { ...prev, lastSavedAt: Date.now() }
+            : prev
+        );
+      });
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [workspace, workspaceLoaded]);
+  }, [workspace, workspaceLoaded, currentUser?.email]);
+
+  // Tự động đồng bộ sang PostgreSQL Server / Cloud khi đã cấu hình DATABASE_URL (1400ms debounce)
+  useEffect(() => {
+    if (!workspaceLoaded || !currentUser?.email || !dbSyncState.configured) return;
+    if (skipNextRemoteSaveRef.current) {
+      skipNextRemoteSaveRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDbSyncState((prev) => ({ ...prev, syncing: true }));
+      void saveRemoteWorkspace(currentUser, workspaceRef.current).then((res) => {
+        setDbSyncState((prev) => ({
+          ...prev,
+          provider: res.configured ? "postgresql" : "local_only",
+          configured: res.configured,
+          connected: res.connected,
+          label: res.label || prev.label,
+          syncing: false,
+          lastSavedAt: res.savedAt || prev.lastSavedAt,
+          error: res.error,
+        }));
+      });
+    }, 1400);
+    return () => window.clearTimeout(timer);
+  }, [workspace, workspaceLoaded, currentUser, dbSyncState.configured]);
+
+  // Tự động khôi phục Tài liệu tham khảo & Ý tưởng GV đã lưu khi chọn lại Bài học cũ
+  useEffect(() => {
+    if (!workspaceLoaded) return;
+    const key = buildLessonInputKey(selectedCourseId, lessonTitle);
+    if (!key) {
+      lastRestoredInputKeyRef.current = "";
+      return;
+    }
+    if (lastRestoredInputKeyRef.current === key) return;
+    const saved = workspace.lessonInputs?.[key];
+    if (saved) {
+      lastRestoredInputKeyRef.current = key;
+      setSupplementaryDocs(saved.supplementaryDocs || []);
+      setLecturerIdeas(saved.lecturerIdeas || "");
+      setAllowStandardKnowledgeFallback(
+        Boolean(saved.allowStandardKnowledgeFallback)
+      );
+    } else if (lastRestoredInputKeyRef.current) {
+      // Đổi sang bài học mới chưa có bản lưu riêng -> làm sạch nguồn riêng của bài cũ
+      lastRestoredInputKeyRef.current = key;
+      setSupplementaryDocs([]);
+      setLecturerIdeas("");
+      setAllowStandardKnowledgeFallback(false);
+    }
+  }, [selectedCourseId, lessonTitle, workspaceLoaded, workspace.lessonInputs]);
+
+  const persistCurrentLessonInput = useCallback(
+    (patch: {
+      supplementaryDocs?: SupplementaryMaterialItem[];
+      lecturerIdeas?: string;
+      allowStandardKnowledgeFallback?: boolean;
+      selectedScheduleSessionNumber?: number | null;
+    }) => {
+      const key = buildLessonInputKey(selectedCourseId, lessonTitle);
+      if (!key) return;
+      lastRestoredInputKeyRef.current = key;
+      setWorkspace((prev) => {
+        const existing = prev.lessonInputs?.[key];
+        const nextRecord = {
+          inputKey: key,
+          courseId: selectedCourseId,
+          lessonTitle: lessonTitle.trim(),
+          selectedScheduleSessionNumber:
+            patch.selectedScheduleSessionNumber !== undefined
+              ? patch.selectedScheduleSessionNumber
+              : (existing?.selectedScheduleSessionNumber ??
+                  selectedScheduleSessionNumber),
+          supplementaryDocs:
+            patch.supplementaryDocs !== undefined
+              ? patch.supplementaryDocs
+              : existing?.supplementaryDocs ?? supplementaryDocs,
+          lecturerIdeas:
+            patch.lecturerIdeas !== undefined
+              ? patch.lecturerIdeas
+              : existing?.lecturerIdeas ?? lecturerIdeas,
+          allowStandardKnowledgeFallback:
+            patch.allowStandardKnowledgeFallback !== undefined
+              ? patch.allowStandardKnowledgeFallback
+              : existing?.allowStandardKnowledgeFallback ??
+                allowStandardKnowledgeFallback,
+          updatedAt: Date.now(),
+        };
+        return {
+          ...prev,
+          lessonInputs: {
+            ...(prev.lessonInputs || {}),
+            [key]: nextRecord,
+          },
+        };
+      });
+    },
+    [
+      selectedCourseId,
+      lessonTitle,
+      selectedScheduleSessionNumber,
+      supplementaryDocs,
+      lecturerIdeas,
+      allowStandardKnowledgeFallback,
+    ]
+  );
+
+  const handleSyncDbNow = async () => {
+    if (!currentUser?.email) return;
+    setDbSyncState((prev) => ({ ...prev, syncing: true, error: undefined }));
+    const status = await fetchDatabaseStatus();
+    if (!status.configured) {
+      await saveWorkspaceData(workspaceRef.current, currentUser.email);
+      setDbSyncState({
+        ...status,
+        syncing: false,
+        lastSavedAt: Date.now(),
+      });
+      pushToast(
+        "info",
+        "Đang lưu an toàn trên CSDL cục bộ trình duyệt. Để đồng bộ đa thiết bị, cấu hình biến DATABASE_URL (PostgreSQL) trên Vercel hoặc Server trường.",
+        "CSDL cục bộ đã lưu"
+      );
+      return;
+    }
+
+    const remote = await loadRemoteWorkspace(currentUser.email);
+    let target = workspaceRef.current;
+    if (remote.connected && remote.exists && remote.data) {
+      target = cleanLoadedWorkspace(
+        mergeRemoteAndLocalWorkspace(workspaceRef.current, remote.data)
+      );
+      skipNextRemoteSaveRef.current = true;
+      setWorkspace(target);
+      await saveWorkspaceData(target, currentUser.email);
+    }
+
+    const saveRes = await saveRemoteWorkspace(currentUser, target);
+    setDbSyncState({
+      provider: saveRes.configured ? "postgresql" : "local_only",
+      configured: saveRes.configured,
+      connected: saveRes.connected,
+      label: saveRes.label || status.label,
+      syncing: false,
+      lastSavedAt: saveRes.savedAt || Date.now(),
+      error: saveRes.error,
+    });
+
+    if (saveRes.saved) {
+      pushToast(
+        "success",
+        `Đã đồng bộ ${target.ploSets?.length || 0} bộ PLO, ${target.templateLibrary?.length || 0} mẫu, ${target.courses.length} học phần và ${target.materials.length} bài giảng với ${saveRes.label || "PostgreSQL"}.`,
+        "Đồng bộ CSDL thành công"
+      );
+    } else {
+      pushToast(
+        "warning",
+        saveRes.error || "Chưa kết nối được PostgreSQL — dữ liệu vẫn an toàn tại CSDL cục bộ.",
+        "Cảnh báo đồng bộ CSDL"
+      );
+    }
+  };
 
   const handleLocalSignIn = (profile: {
     displayName: string;
@@ -585,28 +881,82 @@ export default function App() {
     };
   };
 
-  const handleSavePlo = async (rawText: string, fileName?: string) => {
+  const handleSavePlo = async (
+    rawText: string,
+    fileName?: string,
+    options?: { label?: string; saveAsNew?: boolean }
+  ) => {
     if (!ensureAuthenticated()) return;
     setErrorMessage(null);
     try {
       const ploItems = await parsePloItemsWithAI(rawText);
-      setWorkspace((prev) => ({
-        ...prev,
-        ploData: {
+      const now = Date.now();
+      setWorkspace((prev) => {
+        const existingSets = prev.ploSets || (prev.ploData ? [prev.ploData] : []);
+        const updateCurrent =
+          !options?.saveAsNew && Boolean(prev.ploData?.id) && existingSets.length > 0;
+        const targetId = updateCurrent ? prev.ploData!.id! : buildPloSetId(now);
+        const nextItem = {
+          id: targetId,
+          label:
+            options?.label?.trim() ||
+            fileName?.trim() ||
+            (updateCurrent && prev.ploData ? getPloSetDisplayName(prev.ploData) : "") ||
+            `Bộ PLO (${ploItems.length} chuẩn)`,
           rawText,
           ploItems,
           fileName,
-          savedAt: Date.now(),
-        },
-      }));
+          savedAt: now,
+        };
+        const nextSets = updateCurrent
+          ? existingSets.map((item) => (item.id === targetId ? nextItem : item))
+          : [nextItem, ...existingSets];
+        return normalizeWorkspaceData({
+          ...prev,
+          ploData: nextItem,
+          ploSets: nextSets,
+          activePloSetId: targetId,
+        });
+      });
       pushToast(
         "success",
-        `Đã trích xuất và lưu ${ploItems.length} chuẩn đầu ra PLO.`,
+        `Đã trích xuất và lưu ${ploItems.length} chuẩn đầu ra PLO vào Thư viện.`,
         "Lưu Tầng 1 thành công"
       );
     } catch (err) {
       handleAiError(err);
     }
+  };
+
+  const handleSelectPloSet = (ploSetId: string) => {
+    setWorkspace((prev) => {
+      const target = (prev.ploSets || []).find((p) => p.id === ploSetId);
+      if (!target) return prev;
+      return normalizeWorkspaceData({
+        ...prev,
+        ploData: target,
+        activePloSetId: target.id || ploSetId,
+      });
+    });
+    if (pendingGate) {
+      invalidatePipelineOnResourceChange(
+        "Đã chuyển bộ Chuẩn đầu ra PLO — cần chạy lại 6 AI Agents để ánh xạ mới."
+      );
+    }
+  };
+
+  const handleDeletePloSet = (ploSetId: string) => {
+    setWorkspace((prev) => {
+      const remaining = (prev.ploSets || []).filter((p) => p.id !== ploSetId);
+      const nextActive = remaining[0] || null;
+      return normalizeWorkspaceData({
+        ...prev,
+        ploSets: remaining,
+        ploData: nextActive,
+        activePloSetId: nextActive?.id || null,
+      });
+    });
+    pushToast("info", "Đã xóa bộ chuẩn đầu ra PLO khỏi thư viện.");
   };
 
   const invalidatePipelineOnResourceChange = (
@@ -633,28 +983,54 @@ export default function App() {
     ).filter((h) => !isInternalTemplateMarker(h));
     const newId = buildTemplateId("upload");
     const newName = (payload.fileName || "").trim() || "Mẫu bài giảng VUTECH hiện hành";
-    setWorkspace((prev) => ({
-      ...prev,
-      templateData: {
-        templateId: newId,
-        content: cleanContent,
-        source: "upload",
-        fileName: payload.fileName,
-        originalDocxBase64: payload.originalDocxBase64,
-        detectedHeadings: cleanHeadings,
-        updatedAt: Date.now(),
-      },
-    }));
+    const newTemplate = {
+      templateId: newId,
+      label: newName,
+      content: cleanContent,
+      source: "upload" as const,
+      fileName: payload.fileName,
+      originalDocxBase64: payload.originalDocxBase64,
+      detectedHeadings: cleanHeadings,
+      updatedAt: Date.now(),
+    };
+    setWorkspace((prev) => {
+      const existingLib = prev.templateLibrary || (prev.templateData ? [prev.templateData] : []);
+      return normalizeWorkspaceData({
+        ...prev,
+        templateData: newTemplate,
+        templateLibrary: [newTemplate, ...existingLib],
+        activeTemplateId: newId,
+      });
+    });
     invalidatePipelineOnResourceChange(
       prevName && prevName !== newName
-        ? `Đã xóa cache mẫu cũ (${prevName}) và nạp cấu trúc mới (${cleanHeadings.length} mục).`
-        : `Đã đồng bộ mẫu mới (${cleanHeadings.length} đề mục).`,
+        ? `Đã thêm vào Thư viện mẫu & kích hoạt "${newName}" (${cleanHeadings.length} mục).`
+        : `Đã lưu & đồng bộ mẫu mới (${cleanHeadings.length} đề mục).`,
       newName
     );
     pushToast(
       "success",
-      `Đã nạp và khóa cấu trúc "${newName}" (${cleanHeadings.length} đề mục).`,
+      `Đã lưu "${newName}" (${cleanHeadings.length} đề mục) vào Thư viện mẫu — mẫu cũ vẫn được giữ lại.`,
       "Tải mẫu bài giảng thành công"
+    );
+  };
+
+  const handleSelectTemplate = (templateId: string) => {
+    const target = (workspace.templateLibrary || []).find(
+      (t) => t.templateId === templateId
+    );
+    if (!target) return;
+    const nextName = getActiveTemplateDisplayName(target);
+    setWorkspace((prev) =>
+      normalizeWorkspaceData({
+        ...prev,
+        templateData: target,
+        activeTemplateId: target.templateId || templateId,
+      })
+    );
+    invalidatePipelineOnResourceChange(
+      `Đã chuyển sang mẫu "${nextName}" từ Thư viện mẫu đã lưu.`,
+      nextName
     );
   };
 
@@ -666,21 +1042,29 @@ export default function App() {
       const prevName = getActiveTemplateDisplayName(workspace.templateData);
       const content = await designVutechTemplateWithAI();
       const headings = extractTemplateHeadings(content);
+      const newId = buildTemplateId("ai");
       const newName = "Mẫu thiết kế AI VUTECH";
-      setWorkspace((prev) => ({
-        ...prev,
-        templateData: {
-          templateId: buildTemplateId("ai"),
-          content,
-          source: "ai",
-          fileName: newName,
-          detectedHeadings: headings,
-          updatedAt: Date.now(),
-        },
-      }));
+      const newTemplate = {
+        templateId: newId,
+        label: newName,
+        content,
+        source: "ai" as const,
+        fileName: newName,
+        detectedHeadings: headings,
+        updatedAt: Date.now(),
+      };
+      setWorkspace((prev) => {
+        const existingLib = prev.templateLibrary || (prev.templateData ? [prev.templateData] : []);
+        return normalizeWorkspaceData({
+          ...prev,
+          templateData: newTemplate,
+          templateLibrary: [newTemplate, ...existingLib],
+          activeTemplateId: newId,
+        });
+      });
       invalidatePipelineOnResourceChange(
         prevName
-          ? `Đã xóa cache mẫu cũ (${prevName}) và áp dụng ${newName}.`
+          ? `Đã thêm ${newName} vào Thư viện mẫu & áp dụng (${headings.length} mục).`
           : `Đã đồng bộ ${newName} (${headings.length} đề mục).`,
         newName
       );
@@ -695,24 +1079,36 @@ export default function App() {
     const cleanContent = stripTemplateMarkers(content);
     const headings = extractTemplateHeadings(cleanContent);
     const updatedName = getActiveTemplateDisplayName(workspace.templateData);
-    setWorkspace((prev) => ({
-      ...prev,
-      templateData: prev.templateData
+    setWorkspace((prev) => {
+      const current = prev.templateData;
+      const targetId = current?.templateId || buildTemplateId("upload");
+      const updatedTpl = current
         ? {
-            ...prev.templateData,
-            templateId: buildTemplateId(prev.templateData.source),
+            ...current,
+            templateId: targetId,
             content: cleanContent,
             detectedHeadings: headings,
             updatedAt: Date.now(),
           }
         : {
-            templateId: buildTemplateId("upload"),
+            templateId: targetId,
+            label: "Mẫu bài giảng VUTECH",
             content: cleanContent,
-            source: "upload",
+            source: "upload" as const,
             detectedHeadings: headings,
             updatedAt: Date.now(),
-          },
-    }));
+          };
+      const existingLib = prev.templateLibrary || [];
+      const nextLib = existingLib.some((t) => t.templateId === targetId)
+        ? existingLib.map((t) => (t.templateId === targetId ? updatedTpl : t))
+        : [updatedTpl, ...existingLib];
+      return normalizeWorkspaceData({
+        ...prev,
+        templateData: updatedTpl,
+        templateLibrary: nextLib,
+        activeTemplateId: targetId,
+      });
+    });
     invalidatePipelineOnResourceChange(
       `Đã cập nhật & khóa lại cấu trúc mẫu (${headings.length} đề mục).`,
       updatedName
@@ -720,16 +1116,25 @@ export default function App() {
   };
 
   const handleDeleteTemplate = () => {
+    const removedId = workspace.templateData?.templateId;
     const removedName = getActiveTemplateDisplayName(workspace.templateData);
-    setWorkspace((prev) => ({
-      ...prev,
-      templateData: null,
-    }));
+    setWorkspace((prev) => {
+      const remaining = (prev.templateLibrary || []).filter(
+        (t) => t.templateId !== removedId
+      );
+      const nextActive = remaining[0] || null;
+      return normalizeWorkspaceData({
+        ...prev,
+        templateLibrary: remaining,
+        templateData: nextActive,
+        activeTemplateId: nextActive?.templateId || null,
+      });
+    });
     setPendingGate(null);
     setAgentSteps(buildFreshAgentSteps());
     setLastSyncNotice(
       removedName
-        ? `Đã xóa file mẫu "${removedName}" và dọn sạch cache/schema cũ.`
+        ? `Đã xóa mẫu "${removedName}" khỏi Thư viện mẫu.`
         : "Đã xóa file mẫu và dọn sạch cache/schema cũ."
     );
   };
@@ -936,6 +1341,12 @@ export default function App() {
       );
     }
     const combinedSourceText = sourceParts.join("\n\n");
+    persistCurrentLessonInput({
+      supplementaryDocs,
+      lecturerIdeas: ideasText,
+      allowStandardKnowledgeFallback,
+      selectedScheduleSessionNumber,
+    });
     const combinedSourceLabel = [
       mainText ? `Chính: ${mainFileName || "Giáo trình"}` : null,
       supplementaryDocs.length > 0 ? `+${supplementaryDocs.length} tham khảo` : null,
@@ -1628,17 +2039,11 @@ export default function App() {
     setErrorMessage(null);
     try {
       const imported = await parseWorkspaceBackupFile(file);
-      const nextTemplate = imported.templateData
-        ? {
-            ...imported.templateData,
-            templateId:
-              imported.templateData.templateId ||
-              buildTemplateId(imported.templateData.source),
-          }
-        : null;
-      setWorkspace({ ...imported, templateData: nextTemplate });
-      setSelectedCourseId(imported.courses[0]?.id || "");
-      setSelectedMaterialId(imported.materials[0]?.id || null);
+      const cleaned = cleanLoadedWorkspace(imported);
+      const nextTemplate = cleaned.templateData;
+      setWorkspace(cleaned);
+      setSelectedCourseId(cleaned.courses[0]?.id || "");
+      setSelectedMaterialId(cleaned.materials[0]?.id || null);
       setCheckedMaterialIds([]);
       setPendingGate(null);
       const tplName = getActiveTemplateDisplayName(nextTemplate);
@@ -1690,6 +2095,7 @@ export default function App() {
     <div className="min-h-screen lg:h-screen flex flex-col bg-slate-100/70 text-slate-900 lg:overflow-hidden">
       <TopBar
         currentUser={currentUser}
+        dbSyncState={dbSyncState}
         isGeminiConnected={isGeminiConnected}
         activeModel={activeModel}
         availableModels={availableModels}
@@ -1697,6 +2103,7 @@ export default function App() {
         isRightPanelOpen={isRightPanelOpen}
         onToggleLeftPanel={() => setIsLeftPanelOpen((v) => !v)}
         onToggleRightPanel={() => setIsRightPanelOpen((v) => !v)}
+        onSyncDbNow={() => void handleSyncDbNow()}
         onSignOut={handleSignOut}
         onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
         onSelectModel={(model) => {
@@ -1777,8 +2184,11 @@ export default function App() {
           desktopWidthPx={leftPanelWidth}
           activeTierSignal={activeTierSignal}
           ploData={workspace.ploData}
+          ploSets={workspace.ploSets || []}
           templateData={workspace.templateData}
+          templateLibrary={workspace.templateLibrary || []}
           courses={workspace.courses}
+          materials={workspace.materials}
           selectedCourseId={selectedCourseId}
           selectedScheduleSessionNumber={selectedScheduleSessionNumber}
           lessonTitle={lessonTitle}
@@ -1792,7 +2202,10 @@ export default function App() {
           isPipelineRunning={isPipelineRunning}
           errorMessage={errorMessage}
           onSavePlo={handleSavePlo}
+          onSelectPloSet={handleSelectPloSet}
+          onDeletePloSet={handleDeletePloSet}
           onUploadTemplate={handleUploadTemplate}
+          onSelectTemplate={handleSelectTemplate}
           onDesignTemplateWithAI={handleDesignTemplateWithAI}
           onUpdateTemplateText={handleUpdateTemplateText}
           onDeleteTemplate={handleDeleteTemplate}
@@ -1851,7 +2264,9 @@ export default function App() {
           }}
           onSaveMainTextbook={handleSaveMainTextbook}
           onAddSupplementaryDocs={(docs) => {
-            setSupplementaryDocs((prev) => [...prev, ...docs]);
+            const nextDocs = [...supplementaryDocs, ...docs];
+            setSupplementaryDocs(nextDocs);
+            persistCurrentLessonInput({ supplementaryDocs: nextDocs });
             if (pendingGate) {
               invalidatePipelineOnResourceChange(
                 `Đã bổ sung ${docs.length} tài liệu tham khảo — cần chạy lại 6 AI Agents.`
@@ -1859,7 +2274,9 @@ export default function App() {
             }
           }}
           onRemoveSupplementaryDoc={(id) => {
-            setSupplementaryDocs((prev) => prev.filter((item) => item.id !== id));
+            const nextDocs = supplementaryDocs.filter((item) => item.id !== id);
+            setSupplementaryDocs(nextDocs);
+            persistCurrentLessonInput({ supplementaryDocs: nextDocs });
             if (pendingGate) {
               invalidatePipelineOnResourceChange(
                 "Đã cập nhật danh sách tài liệu tham khảo — cần chạy lại 6 AI Agents."
@@ -1868,13 +2285,32 @@ export default function App() {
           }}
           onLecturerIdeasChange={(val) => {
             setLecturerIdeas(val);
+            persistCurrentLessonInput({ lecturerIdeas: val });
             if (pendingGate) {
               setPendingGate(null);
               setLastSyncNotice("Kịch bản giảng viên vừa thay đổi — cần chạy lại 6 AI Agents để đồng bộ.");
             }
           }}
-          onToggleStandardKnowledgeFallback={setAllowStandardKnowledgeFallback}
+          onToggleStandardKnowledgeFallback={(val) => {
+            setAllowStandardKnowledgeFallback(val);
+            persistCurrentLessonInput({ allowStandardKnowledgeFallback: val });
+          }}
           onLaunchAgents={() => void handleLaunchAgents()}
+          onOpenSavedMaterial={(materialId) => {
+            setSelectedMaterialId(materialId);
+            setPendingGate(null);
+            setMobilePanelTab("workbench");
+            setTimeout(() => {
+              centerWorkbenchRef.current?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              });
+            }, 60);
+            pushToast(
+              "info",
+              "Đã mở lại bài giảng đã lưu từ CSDL (không cần chạy lại AI)."
+            );
+          }}
           onNotifyError={(msg) => setErrorMessage(msg)}
         />
           </div>
@@ -1986,6 +2422,7 @@ export default function App() {
         <RightMaterialsPanel
           desktopWidthPx={rightPanelWidth}
           materials={workspace.materials}
+          courses={workspace.courses}
           selectedMaterialId={selectedMaterialId}
           checkedMaterialIds={checkedMaterialIds}
           isRunningMaterialAction={isRunningMaterialAction}

@@ -6,7 +6,9 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Database,
   Download,
+  Eye,
   FileText,
   Layers,
   Lightbulb,
@@ -24,6 +26,7 @@ import {
 import type {
   CourseItem,
   CourseSchedule,
+  DigitalMaterial,
   PloMatrixData,
   ScheduleRow,
   SupplementaryMaterialItem,
@@ -34,6 +37,7 @@ import {
   extractTextFromUploadedFile,
   readUploadedTemplateFile,
 } from "../utils/fileReader";
+import { getPloSetDisplayName } from "../utils/storage";
 import { ExpandableTextarea } from "./ExpandableTextarea";
 
 const VUTECH_FACULTIES = [
@@ -51,8 +55,11 @@ const VUTECH_FACULTIES = [
 
 interface LeftResourcePanelProps {
   ploData: PloMatrixData | null;
+  ploSets: PloMatrixData[];
   templateData: VutechTemplateData | null;
+  templateLibrary: VutechTemplateData[];
   courses: CourseItem[];
+  materials: DigitalMaterial[];
   selectedCourseId: string;
   selectedScheduleSessionNumber: number | null;
   lessonTitle: string;
@@ -65,13 +72,20 @@ interface LeftResourcePanelProps {
   isAddingCourse: boolean;
   isPipelineRunning: boolean;
   errorMessage?: string | null;
-  onSavePlo: (rawText: string, fileName?: string) => Promise<void>;
+  onSavePlo: (
+    rawText: string,
+    fileName?: string,
+    options?: { label?: string; saveAsNew?: boolean }
+  ) => Promise<void>;
+  onSelectPloSet: (ploSetId: string) => void;
+  onDeletePloSet: (ploSetId: string) => void;
   onUploadTemplate: (payload: {
     content: string;
     fileName?: string;
     originalDocxBase64?: string;
     detectedHeadings?: string[];
   }) => void;
+  onSelectTemplate: (templateId: string) => void;
   onDesignTemplateWithAI: () => Promise<void>;
   onUpdateTemplateText: (content: string) => void;
   onDeleteTemplate: () => void;
@@ -95,6 +109,7 @@ interface LeftResourcePanelProps {
   onLecturerIdeasChange: (val: string) => void;
   onToggleStandardKnowledgeFallback: (val: boolean) => void;
   onLaunchAgents: () => void;
+  onOpenSavedMaterial: (materialId: string) => void;
   onNotifyError: (message: string) => void;
   desktopWidthPx?: number;
   activeTierSignal?: { tier: 1 | 2 | 3; seq: number } | null;
@@ -102,8 +117,11 @@ interface LeftResourcePanelProps {
 
 export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   ploData,
+  ploSets,
   templateData,
+  templateLibrary,
   courses,
+  materials,
   selectedCourseId,
   selectedScheduleSessionNumber,
   lessonTitle,
@@ -117,7 +135,10 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   isPipelineRunning,
   errorMessage,
   onSavePlo,
+  onSelectPloSet,
+  onDeletePloSet,
   onUploadTemplate,
+  onSelectTemplate,
   onDesignTemplateWithAI,
   onUpdateTemplateText,
   onDeleteTemplate,
@@ -134,6 +155,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   onLecturerIdeasChange,
   onToggleStandardKnowledgeFallback,
   onLaunchAgents,
+  onOpenSavedMaterial,
   onNotifyError,
   desktopWidthPx,
   activeTierSignal,
@@ -141,6 +163,9 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   const [openTier, setOpenTier] = useState<1 | 2 | 3>(1);
   const [ploDraft, setPloDraft] = useState(ploData?.rawText || "");
   const [ploFileDraft, setPloFileDraft] = useState<string | undefined>(ploData?.fileName);
+  const [ploLabelDraft, setPloLabelDraft] = useState(ploData?.label || "");
+  const [isCreatingNewPlo, setIsCreatingNewPlo] = useState(false);
+  const [confirmDeletePloId, setConfirmDeletePloId] = useState<string | null>(null);
   const [isSavingPlo, setIsSavingPlo] = useState(false);
   const [showTemplatePreview, setShowTemplatePreview] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
@@ -187,13 +212,41 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   }, [isTemplateModalOpen]);
 
   useEffect(() => {
-    if (ploData?.rawText && !ploDraft) {
-      setPloDraft(ploData.rawText);
-    }
-    if (ploData?.fileName && !ploFileDraft) {
-      setPloFileDraft(ploData.fileName);
-    }
-  }, [ploData, ploDraft, ploFileDraft]);
+    if (isCreatingNewPlo) return;
+    setPloDraft(ploData?.rawText || "");
+    setPloFileDraft(ploData?.fileName);
+    setPloLabelDraft(ploData ? getPloSetDisplayName(ploData) : "");
+  }, [ploData?.id, ploData?.savedAt, isCreatingNewPlo]);
+
+  const normalizeLessonName = (val: string) =>
+    val
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const savedMaterialsForSelectedCourse = selectedCourseId
+    ? materials.filter((m) => m.courseId === selectedCourseId)
+    : materials;
+
+  const hasSavedLessonByTitle = (title: string) => {
+    const norm = normalizeLessonName(title);
+    if (!norm) return false;
+    return savedMaterialsForSelectedCourse.some(
+      (m) => normalizeLessonName(m.lessonTitle) === norm
+    );
+  };
+
+  const matchingSavedMaterials = (() => {
+    const norm = normalizeLessonName(lessonTitle);
+    if (!norm) return [];
+    return savedMaterialsForSelectedCourse
+      .filter((m) => normalizeLessonName(m.lessonTitle) === norm)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  })();
 
   const isTier1Ready = Boolean(ploData && templateData);
   const isTier2Ready = courses.length > 0;
@@ -272,7 +325,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
     }
   };
 
-  const handleSavePloClick = async () => {
+  const handleSavePloClick = async (saveAsNew = false) => {
     const clean = ploDraft.trim();
     if (!clean) {
       onNotifyError("Thầy/Cô vui lòng tải tệp hoặc dán nội dung Chuẩn đầu ra PLO trước khi lưu.");
@@ -280,7 +333,11 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
     }
     setIsSavingPlo(true);
     try {
-      await onSavePlo(clean, ploFileDraft);
+      await onSavePlo(clean, ploFileDraft, {
+        label: ploLabelDraft.trim() || ploFileDraft || undefined,
+        saveAsNew: saveAsNew || isCreatingNewPlo,
+      });
+      setIsCreatingNewPlo(false);
     } finally {
       setIsSavingPlo(false);
     }
@@ -451,12 +508,96 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 <span className="text-xs font-semibold text-slate-800">
                   1. Chương trình đào tạo (PLO)
                 </span>
-                {ploData && (
+                {ploSets.length > 0 && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 bg-emerald-100 border border-emerald-200 rounded">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>[Đã lưu chuẩn PLO]</span>
+                    <Database className="w-3 h-3" />
+                    <span>{ploSets.length} bộ đã lưu</span>
                   </span>
                 )}
+              </div>
+
+              {/* Bộ chọn Thư viện PLO đã lưu trong DB */}
+              {ploSets.length > 0 && (
+                <div className="p-2 bg-slate-50 border border-blue-100 rounded-lg space-y-1.5">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <label
+                      htmlFor="tier1-plo-library-select"
+                      className="text-[11px] font-semibold text-[#1E3A8A]"
+                    >
+                      Chọn bộ PLO đã lưu (không phải nạp lại)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCreatingNewPlo(true);
+                        setPloLabelDraft("");
+                        setPloDraft("");
+                        setPloFileDraft(undefined);
+                      }}
+                      className="text-[11px] font-semibold text-[#1E3A8A] hover:underline shrink-0"
+                    >
+                      + Bộ PLO mới
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      id="tier1-plo-library-select"
+                      value={isCreatingNewPlo ? "" : ploData?.id || ""}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        if (!id) return;
+                        setIsCreatingNewPlo(false);
+                        setConfirmDeletePloId(null);
+                        onSelectPloSet(id);
+                      }}
+                      className="flex-1 min-w-0 h-8 px-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                    >
+                      {isCreatingNewPlo && (
+                        <option value="">-- Đang nhập bộ PLO mới --</option>
+                      )}
+                      {ploSets.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {getPloSetDisplayName(item)} ({item.ploItems.length} PLO)
+                        </option>
+                      ))}
+                    </select>
+                    {!isCreatingNewPlo && ploData?.id && (
+                      confirmDeletePloId === ploData.id ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeletePloSet(ploData.id!);
+                            setConfirmDeletePloId(null);
+                          }}
+                          className="h-8 px-2 text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 rounded-md shrink-0"
+                        >
+                          Xóa?
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeletePloId(ploData.id!)}
+                          title="Xóa bộ PLO đang chọn khỏi thư viện"
+                          aria-label="Xóa bộ PLO đang chọn"
+                          className="h-8 w-8 inline-flex items-center justify-center text-red-600 bg-red-50 border border-red-200 hover:bg-red-100 rounded-md shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <input
+                  type="text"
+                  value={ploLabelDraft}
+                  onChange={(e) => setPloLabelDraft(e.target.value)}
+                  placeholder="Tên gợi nhớ bộ PLO (VD: CNTT K2025, Cơ khí Ô tô...)"
+                  aria-label="Tên gợi nhớ bộ PLO"
+                  className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                />
               </div>
 
               <div className="flex items-center gap-2">
@@ -500,21 +641,40 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 placeholder="Dán Danh mục Chuẩn đầu ra PLO và Ma trận đóng góp học phần tại đây..."
               />
 
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-500 tabular-nums">
-                  {ploData
-                    ? `${ploData.ploItems.length} PLO đã trích xuất`
-                    : "Chưa lưu chuẩn PLO"}
+                  {isCreatingNewPlo
+                    ? "Đang soạn bộ PLO mới"
+                    : ploData
+                      ? `${ploData.ploItems.length} PLO đã trích xuất`
+                      : "Chưa lưu chuẩn PLO"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void handleSavePloClick()}
-                  disabled={isSavingPlo || !ploDraft.trim()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-md transition-colors"
-                >
-                  {isSavingPlo && <Loader2 className="w-3 h-3 animate-spin" />}
-                  <span>{isSavingPlo ? "Đang trích xuất..." : "Lưu chuẩn PLO"}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {isCreatingNewPlo && ploSets.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatingNewPlo(false)}
+                      className="px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+                    >
+                      Hủy
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleSavePloClick(false)}
+                    disabled={isSavingPlo || !ploDraft.trim()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-md transition-colors"
+                  >
+                    {isSavingPlo && <Loader2 className="w-3 h-3 animate-spin" />}
+                    <span>
+                      {isSavingPlo
+                        ? "Đang trích xuất..."
+                        : isCreatingNewPlo || ploSets.length === 0
+                          ? "Lưu bộ PLO mới"
+                          : "Cập nhật bộ này"}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -541,17 +701,52 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 <span className="text-xs font-semibold text-slate-800">
                   2. Mẫu bài giảng chuẩn VUTECH
                 </span>
-                {templateData && (
+                {templateLibrary.length > 0 && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 bg-emerald-100 border border-emerald-200 rounded">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>
-                      {templateData.source === "ai"
-                        ? "Mẫu AI gợi ý"
-                        : "Mẫu tải lên"}
-                    </span>
+                    <Database className="w-3 h-3" />
+                    <span>{templateLibrary.length} mẫu đã lưu</span>
                   </span>
                 )}
               </div>
+
+              {/* Bộ chọn Thư viện Mẫu bài giảng đã lưu trong DB */}
+              {templateLibrary.length > 0 && (
+                <div className="p-2 bg-slate-50 border border-blue-100 rounded-lg space-y-1.5">
+                  <label
+                    htmlFor="tier1-template-library-select"
+                    className="block text-[11px] font-semibold text-[#1E3A8A]"
+                  >
+                    Chọn mẫu đã lưu (tải thêm không ghi đè mẫu cũ)
+                  </label>
+                  <select
+                    id="tier1-template-library-select"
+                    value={templateData?.templateId || ""}
+                    disabled={isPipelineRunning || isDesigningTemplate}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setConfirmDeleteTemplate(false);
+                        onSelectTemplate(e.target.value);
+                      }
+                    }}
+                    className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  >
+                    {templateLibrary.map((tpl) => {
+                      const title =
+                        tpl.label ||
+                        tpl.fileName ||
+                        (tpl.source === "ai"
+                          ? "Mẫu thiết kế AI VUTECH"
+                          : "Mẫu bài giảng VUTECH");
+                      return (
+                        <option key={tpl.templateId} value={tpl.templateId}>
+                          {title} ({tpl.source === "ai" ? "AI" : "Tải lên"} ·{" "}
+                          {tpl.detectedHeadings?.length || 0} mục)
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <div className="p-2 bg-white border border-slate-200 rounded-md space-y-1.5">
@@ -1169,6 +1364,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                       .filter((r) => !r.isSectionHeader)
                       .map((r) => (
                         <option key={r.sessionNumber} value={r.sessionNumber}>
+                          {hasSavedLessonByTitle(r.lessonContent) ? "✓ [Đã lưu] " : ""}
                           Bài {r.sessionNumber} ({r.date}) — {r.lessonContent}
                           {r.durationHours ? ` (${r.durationHours} giờ)` : ""}
                         </option>
@@ -1208,6 +1404,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                       <option value="">-- Hoặc tự nhập tên bài bên dưới --</option>
                       {selectedCourse.chapters.map((ch, idx) => (
                         <option key={idx} value={ch}>
+                          {hasSavedLessonByTitle(ch) ? "✓ [Đã lưu] " : ""}
                           {ch}
                         </option>
                       ))}
@@ -1232,6 +1429,62 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                   className="w-full h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 />
               </div>
+
+              {/* Cảnh báo chống chạy trùng — mở ngay bản đã lưu trong DB */}
+              {matchingSavedMaterials.length > 0 && (
+                <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl space-y-2">
+                  <div className="flex items-start gap-2">
+                    <Database className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-emerald-950">
+                        Bài này đã có {matchingSavedMaterials.length} bản lưu trong CSDL
+                      </div>
+                      <p className="text-[11px] text-emerald-900/90 leading-snug mt-0.5">
+                        Thầy/Cô có thể mở lại ngay để xem, sửa hoặc xuất tệp (không cần chạy lại AI tốn thời gian &amp; API Key).
+                      </p>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    {matchingSavedMaterials.slice(0, 3).map((savedMat) => (
+                      <div
+                        key={savedMat.id}
+                        className="p-2 bg-white border border-emerald-200 rounded-lg flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 truncate">
+                            {savedMat.versionLabel || `v${savedMat.version}.0`} · Rubric{" "}
+                            <span className="tabular-nums text-emerald-800">
+                              {savedMat.rubric.totalScore}/{savedMat.rubric.maxScore}
+                            </span>
+                            {(savedMat.approvedArtifacts?.length || 0) > 0 && (
+                              <span className="ml-1.5 px-1.5 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 rounded">
+                                {savedMat.approvedArtifacts!.length} bản duyệt
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Cập nhật:{" "}
+                            {new Date(savedMat.updatedAt).toLocaleString("vi-VN", {
+                              day: "2-digit",
+                              month: "2-digit",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onOpenSavedMaterial(savedMat.id)}
+                          className="h-8 inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors shrink-0"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Mở ngay</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* TÀI LIỆU BÀI GIẢNG (3 THÀNH PHẦN) */}

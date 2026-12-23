@@ -25,6 +25,7 @@ import {
 import type {
   ApprovedArtifactItem,
   ArtifactFormatKey,
+  CourseItem,
   DigitalMaterial,
   MaterialActionMode,
 } from "../types/vutech";
@@ -37,6 +38,7 @@ import {
 
 interface RightMaterialsPanelProps {
   materials: DigitalMaterial[];
+  courses: CourseItem[];
   selectedMaterialId: string | null;
   checkedMaterialIds: string[];
   isRunningMaterialAction: boolean;
@@ -105,6 +107,7 @@ const FORMAT_META: Record<
 
 export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
   materials,
+  courses,
   selectedMaterialId,
   checkedMaterialIds,
   isRunningMaterialAction,
@@ -128,6 +131,8 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [courseFilterId, setCourseFilterId] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "approved" | "passed">("all");
   const [showBatchActions, setShowBatchActions] = useState(false);
   const [actionMode, setActionMode] = useState<MaterialActionMode>("ask");
   const [actionPrompt, setActionPrompt] = useState("");
@@ -224,14 +229,36 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
     materials.length > 0 && checkedMaterialIds.length === materials.length;
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredMaterials = normalizedQuery
-    ? materials.filter(
-        (m) =>
-          m.lessonTitle.toLowerCase().includes(normalizedQuery) ||
-          m.courseCode.toLowerCase().includes(normalizedQuery) ||
-          m.courseName.toLowerCase().includes(normalizedQuery)
-      )
-    : materials;
+  const filteredMaterials = materials.filter((m) => {
+    if (courseFilterId !== "all" && m.courseId !== courseFilterId) {
+      return false;
+    }
+    if (statusFilter === "approved" && (m.approvedArtifacts?.length || 0) === 0) {
+      return false;
+    }
+    if (statusFilter === "passed" && !m.rubric?.passed) {
+      return false;
+    }
+    if (normalizedQuery) {
+      return (
+        m.lessonTitle.toLowerCase().includes(normalizedQuery) ||
+        m.courseCode.toLowerCase().includes(normalizedQuery) ||
+        m.courseName.toLowerCase().includes(normalizedQuery)
+      );
+    }
+    return true;
+  });
+
+  const filterCourseOptions = (() => {
+    const map = new Map<string, string>();
+    courses.forEach((c) => map.set(c.id, `${c.code} — ${c.name}`));
+    materials.forEach((m) => {
+      if (!map.has(m.courseId)) {
+        map.set(m.courseId, `${m.courseCode} — ${m.courseName}`);
+      }
+    });
+    return Array.from(map.entries());
+  })();
 
   // Approved snapshots grouped by lesson (newest approved item on top)
   const approvedGroups = filteredMaterials
@@ -291,27 +318,71 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
             {totalApprovedCount} đã duyệt
           </span>
         </div>
-        {materials.length >= 2 && (
-          <div className="relative mt-2">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm nhanh theo tên bài hoặc mã môn..."
-              aria-label="Tìm kiếm học liệu"
-              className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-500/15 transition-colors"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Xóa từ khóa tìm kiếm"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded"
+        {materials.length > 0 && (
+          <div className="mt-2 space-y-1.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm nhanh theo tên bài hoặc mã môn..."
+                aria-label="Tìm kiếm học liệu"
+                className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-500/15 transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            {filterCourseOptions.length > 1 && (
+              <select
+                value={courseFilterId}
+                onChange={(e) => setCourseFilterId(e.target.value)}
+                aria-label="Lọc học liệu theo học phần"
+                className="w-full h-8 px-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#1E3A8A]"
               >
-                <X className="w-3 h-3" />
-              </button>
+                <option value="all">Tất cả học phần ({materials.length} bài)</option>
+                {filterCourseOptions.map(([cId, label]) => (
+                  <option key={cId} value={cId}>
+                    {label}
+                  </option>
+                ))}
+              </select>
             )}
+
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { key: "all" as const, label: "Tất cả" },
+                  { key: "passed" as const, label: "Đạt ≥21đ" },
+                  { key: "approved" as const, label: "Đã duyệt" },
+                ]
+              ).map((chip) => {
+                const active = statusFilter === chip.key;
+                return (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={() => setStatusFilter(chip.key)}
+                    className={`flex-1 h-7 px-2 text-[11px] font-semibold rounded-md border transition-colors ${
+                      active
+                        ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

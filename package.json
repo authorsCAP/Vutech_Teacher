@@ -10,7 +10,11 @@
     "preview": "vite preview",
     "clean": "node -e \"import('fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\"",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/vutech.test.ts"
+    "test": "tsx --test tests/vutech.test.ts",
+    "db:status": "node scripts/db-cli.mjs status",
+    "db:init": "node scripts/db-cli.mjs init",
+    "db:export": "node scripts/db-cli.mjs export",
+    "db:import": "node scripts/db-cli.mjs import"
   },
   "dependencies": {
     "docx": "^9.17.0",

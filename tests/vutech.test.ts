@@ -490,8 +490,10 @@ test("Multi-device DB merge keeps newest records and preserves local heavy media
 test("PostgreSQL DB engine falls back gracefully when DATABASE_URL is unset", async () => {
   const prevDb = process.env.DATABASE_URL;
   const prevPg = process.env.POSTGRES_URL;
+  const prevSkip = process.env.VUTECH_SKIP_ENV_FILE;
   delete process.env.DATABASE_URL;
   delete process.env.POSTGRES_URL;
+  process.env.VUTECH_SKIP_ENV_FILE = "1";
   try {
     assert.equal(normalizeUserEmail("  GV@VUTECH.EDU.VN "), "gv@vutech.edu.vn");
     const status = await getDatabaseStatus();
@@ -506,5 +508,7 @@ test("PostgreSQL DB engine falls back gracefully when DATABASE_URL is unset", as
   } finally {
     if (prevDb !== undefined) process.env.DATABASE_URL = prevDb;
     if (prevPg !== undefined) process.env.POSTGRES_URL = prevPg;
+    if (prevSkip !== undefined) process.env.VUTECH_SKIP_ENV_FILE = prevSkip;
+    else delete process.env.VUTECH_SKIP_ENV_FILE;
   }
 });

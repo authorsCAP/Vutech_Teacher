@@ -40,10 +40,23 @@ Hệ thống **VUTECH Teacher AI** dùng **01 bộ mã nguồn duy nhất** kế
    ```
 4. Trỏ Nginx/Reverse Proxy SSL của trường (`https://baigiang.vutech.edu.vn`) về cổng `3000`.
 
-### Chuyển nguyên vẹn dữ liệu từ bản thử nghiệm Free sang Server trường (0% mất dữ liệu)
+### Chuyển nguyên vẹn dữ liệu từ bản thử nghiệm Neon sang Server trường (0% mất dữ liệu)
 
+#### Cách nhanh nhất (dùng lệnh tích hợp sẵn — không cần cài `pg_dump`):
 ```bash
-# Bước 1: Xuất toàn bộ dữ liệu thử nghiệm từ Supabase / Neon Free
+# Bước 1: Xuất toàn bộ 9 bảng từ Neon Free ra 1 tệp JSON chuẩn
+npm run db:export
+
+# Bước 2: Copy tệp dump sang Server nhà trường (đã cấu hình DATABASE_URL của trường trong .env)
+npm run db:import -- vutech-postgres-dump-YYYY-MM-DD.json
+
+# Bước 3: Kiểm tra số lượng bản ghi của đủ 9 bảng trên Server trường
+npm run db:status
+```
+
+#### Hoặc dùng lệnh PostgreSQL chuẩn (`pg_dump` / `pg_restore`):
+```bash
+# Bước 1: Xuất toàn bộ dữ liệu thử nghiệm từ Neon / Supabase Free
 pg_dump "<CHUOI_DATABASE_URL_FREE>" --no-owner --no-acl -Fc -f vutech_backup.dump
 
 # Bước 2: Nhập nguyên vẹn vào PostgreSQL nội bộ trên Server trường

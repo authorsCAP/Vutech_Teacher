@@ -1,14 +1,14 @@
 import React, { useState } from "react";
 import {
   AlertTriangle,
+  BookOpen,
+  CalendarCheck2,
   CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
-  Layers,
   Loader2,
   LogIn,
-  PencilLine,
   Play,
   ShieldCheck,
   Sparkles,
@@ -533,25 +533,33 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
             </form>
           )}
 
-          {/* Feature Summary Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-4 border-t border-slate-100 text-xs text-slate-600">
-            <div className="flex items-start gap-2">
-              <Layers className="w-4 h-4 text-[#1E3A8A] shrink-0 mt-0.5" />
-              <span>
-                <strong className="text-slate-800">Lưu riêng 3 Tầng:</strong> PLO, Mẫu .docx, Học phần &amp; Lịch dạy không mất khi đổi máy.
-              </span>
+          {/* Mô tả ứng dụng bằng ngôn ngữ dễ hiểu cho Giảng viên */}
+          <div className="pt-4 border-t border-slate-100 space-y-2.5">
+            <div className="text-xs font-bold text-[#1E3A8A]">
+              Hệ thống hỗ trợ Giảng viên làm được gì?
             </div>
-            <div className="flex items-start gap-2">
-              <Sparkles className="w-4 h-4 text-[#1E3A8A] shrink-0 mt-0.5" />
-              <span>
-                <strong className="text-slate-800">6 Agents &amp; AI Check:</strong> Tự kiểm 12 luật + Rubric 28đ, chỉ 5–6 lượt API/bài.
-              </span>
-            </div>
-            <div className="flex items-start gap-2">
-              <PencilLine className="w-4 h-4 text-[#1E3A8A] shrink-0 mt-0.5" />
-              <span>
-                <strong className="text-slate-800">Bảo vệ riêng tư:</strong> API Key lưu tại máy GV; bài giảng khóa theo tài khoản.
-              </span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-600">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-2">
+                <BookOpen className="w-4 h-4 text-[#1E3A8A] shrink-0 mt-0.5" />
+                <span className="leading-relaxed">
+                  <strong className="text-slate-800 block mb-0.5">Soạn giáo án đúng mẫu</strong>
+                  Từ đề cương và giáo trình sẵn có, hệ thống tự soạn bài giảng chuẩn đầu ra theo đúng mẫu của nhà trường.
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-2">
+                <CalendarCheck2 className="w-4 h-4 text-[#1E3A8A] shrink-0 mt-0.5" />
+                <span className="leading-relaxed">
+                  <strong className="text-slate-800 block mb-0.5">Đủ bộ hồ sơ lên lớp</strong>
+                  Tự lập lịch giảng dạy tránh ngày nghỉ lễ, tạo Slide trình chiếu đẹp, ngân hàng câu hỏi và phiếu bài tập cho sinh viên.
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-2">
+                <Sparkles className="w-4 h-4 text-[#1E3A8A] shrink-0 mt-0.5" />
+                <span className="leading-relaxed">
+                  <strong className="text-slate-800 block mb-0.5">Tự soát lỗi &amp; lưu lâu dài</strong>
+                  Tự kiểm tra chất lượng bài giảng, hỗ trợ chỉnh sửa nhanh và lưu riêng theo tài khoản để mở lại dùng cho các học kỳ sau.
+                </span>
+              </div>
             </div>
           </div>
 

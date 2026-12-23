@@ -1294,7 +1294,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
 
         {openTier === 3 && (
           <div className="p-3.5 pb-6 space-y-3.5 bg-[#F7FAFF] border-l-4 border-l-[#1E3A8A]/25 animate-fade-in">
-            {/* BƯỚC 1: CHỌN HỌC PHẦN & KIỂM TRA TRẠNG THÁI LỊCH TRÌNH */}
+            {/* BƯỚC 1: CHỌN HỌC PHẦN */}
             <div className="space-y-2">
               <label
                 htmlFor="tier3-course-select"
@@ -1315,80 +1315,99 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
 
-              {selectedCourse && (
-                activeSchedule ? (
-                  <div className="p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-lg space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-bold text-emerald-900 flex flex-wrap items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                          <span>Đã có Lịch trình</span>
-                          <span
-                            className={`px-1.5 py-0.5 text-[11px] font-semibold rounded border ${
-                              activeSchedule.scheduleType === "practice"
-                                ? "bg-amber-50 text-amber-900 border-amber-300"
-                                : "bg-blue-50 text-[#1E3A8A] border-blue-200"
-                            }`}
-                          >
-                            {activeSchedule.scheduleType === "practice"
-                              ? "Thực hành · 4 tiết (4 giờ)"
-                              : "Lý thuyết"}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-emerald-900/85 mt-0.5 tabular-nums">
-                          {activeSchedule.scheduledCount}/{activeSchedule.totalCourseSessions} buổi
-                          {activeSchedule.totalPeriodsScheduled
-                            ? ` (${activeSchedule.totalPeriodsScheduled} tiết · ${activeSchedule.totalHoursScheduled} giờ)`
-                            : ""}{" "}
-                          · {activeSchedule.startDate} – {activeSchedule.endDate}
-                        </div>
-                        <div className="text-[11px] text-slate-600 mt-0.5">
-                          {activeSchedule.periods} · {activeSchedule.room} · GV: {activeSchedule.lecturer}
-                        </div>
+            {/* BƯỚC 2: LỊCH TRÌNH GIẢNG DẠY (LUÔN HIỂN THỊ ĐỦ THỨ TỰ BƯỚC 1 -> 2 -> 3) */}
+            <div className="pt-2 border-t border-slate-200 space-y-2">
+              <div className="text-xs font-bold text-[#1E3A8A]">
+                Bước 2 · Lịch trình giảng dạy
+              </div>
+
+              {!selectedCourse ? (
+                <div className="p-2.5 bg-white/80 border border-dashed border-slate-300 rounded-lg space-y-2">
+                  <div className="text-[11px] text-slate-600 leading-snug">
+                    Chọn Học phần ở <strong>Bước 1</strong> để lập hoặc xem Lịch trình giảng dạy (tự trừ ngày nghỉ lễ Việt Nam).
+                  </div>
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed"
+                  >
+                    <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+                    <span>Tạo Lịch trình giảng dạy</span>
+                  </button>
+                </div>
+              ) : activeSchedule ? (
+                <div className="p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-lg space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-emerald-900 flex flex-wrap items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>Đã có Lịch trình</span>
+                        <span
+                          className={`px-1.5 py-0.5 text-[11px] font-semibold rounded border ${
+                            activeSchedule.scheduleType === "practice"
+                              ? "bg-amber-50 text-amber-900 border-amber-300"
+                              : "bg-blue-50 text-[#1E3A8A] border-blue-200"
+                          }`}
+                        >
+                          {activeSchedule.scheduleType === "practice"
+                            ? "Thực hành · 4 tiết (4 giờ)"
+                            : "Lý thuyết"}
+                        </span>
                       </div>
-                    </div>
-                    {activeSchedule.warningMessage && (
-                      <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded p-1.5 flex items-start gap-1">
-                        <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-amber-600" />
-                        <span>Thiếu {activeSchedule.shortageCount} buổi. Cần gia hạn ngày kết thúc.</span>
+                      <div className="text-[11px] text-emerald-900/85 mt-0.5 tabular-nums">
+                        {activeSchedule.scheduledCount}/{activeSchedule.totalCourseSessions} buổi
+                        {activeSchedule.totalPeriodsScheduled
+                          ? ` (${activeSchedule.totalPeriodsScheduled} tiết · ${activeSchedule.totalHoursScheduled} giờ)`
+                          : ""}{" "}
+                        · {activeSchedule.startDate} – {activeSchedule.endDate}
                       </div>
-                    )}
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={onOpenScheduleBuilder}
-                        className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-[#1E3A8A] bg-white border border-emerald-300 hover:bg-emerald-50 rounded-md transition-colors"
-                      >
-                        <CalendarDays className="w-3 h-3" />
-                        <span>Xem / Sửa lịch trình</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onExportCourseSchedule(selectedCourse, activeSchedule)}
-                        title="Tải lịch trình theo mẫu gốc"
-                        className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>Tải .{activeSchedule.template.fileType}</span>
-                      </button>
+                      <div className="text-[11px] text-slate-600 mt-0.5">
+                        {activeSchedule.periods} · {activeSchedule.room} · GV: {activeSchedule.lecturer}
+                      </div>
                     </div>
                   </div>
-                ) : (
-                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
-                    <div className="text-[11px] text-amber-900 leading-snug">
-                      Học phần <strong>{selectedCourse.code}</strong> chưa có Lịch trình giảng dạy.
+                  {activeSchedule.warningMessage && (
+                    <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded p-1.5 flex items-start gap-1">
+                      <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-amber-600" />
+                      <span>Thiếu {activeSchedule.shortageCount} buổi. Cần gia hạn ngày kết thúc.</span>
                     </div>
+                  )}
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={onOpenScheduleBuilder}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] rounded-md transition-colors"
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-[#1E3A8A] bg-white border border-emerald-300 hover:bg-emerald-50 rounded-md transition-colors"
                     >
-                      <CalendarDays className="w-3.5 h-3.5 text-blue-200" />
-                      <span>Bước 2: Tạo Lịch trình giảng dạy</span>
+                      <CalendarDays className="w-3 h-3" />
+                      <span>Xem / Sửa lịch trình</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onExportCourseSchedule(selectedCourse, activeSchedule)}
+                      title="Tải lịch trình theo mẫu gốc"
+                      className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Tải .{activeSchedule.template.fileType}</span>
                     </button>
                   </div>
-                )
+                </div>
+              ) : (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+                  <div className="text-[11px] text-amber-900 leading-snug">
+                    Học phần <strong>{selectedCourse.code}</strong> chưa có Lịch trình giảng dạy.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenScheduleBuilder}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] rounded-md transition-colors"
+                  >
+                    <CalendarDays className="w-3.5 h-3.5 text-blue-200" />
+                    <span>Tạo Lịch trình giảng dạy</span>
+                  </button>
+                </div>
               )}
             </div>
 

@@ -195,6 +195,10 @@ function buildLessonSectionsNodes(
       })
     );
 
+    if (sec.contextHook?.trim()) {
+      nodes.push(makeBodyParagraph(sec.contextHook.trim(), "Bối cảnh dẫn nhập (Context):"));
+    }
+
     (sec.content || "").split(/\r?\n+/).forEach((line) => {
       if (line.trim()) {
         nodes.push(makeBodyParagraph(line.trim()));
@@ -208,6 +212,10 @@ function buildLessonSectionsNodes(
           nodes.push(makeBodyParagraph(exLine));
         }
       });
+    }
+
+    if (sec.callToAction?.trim()) {
+      nodes.push(makeBodyParagraph(sec.callToAction.trim(), "Vận dụng ngay (Call to Action):"));
     }
 
     if (sec.keyTakeaways && sec.keyTakeaways.length > 0) {
@@ -1356,159 +1364,13 @@ export async function exportSlidesToPptx(
   slides: SlideItem[],
   customFileName?: string
 ): Promise<void> {
-  const { default: PptxGenJS } = await import("pptxgenjs");
-  const pptx = new PptxGenJS();
-  pptx.layout = "LAYOUT_WIDE";
-  pptx.author = "VUTECH AI Agent Chuyển đổi số Học liệu";
-  pptx.subject = `${material.courseCode} - ${material.lessonTitle}`;
-  pptx.title = material.lessonTitle;
-
-  const NAVY = "1E3A8A";
-  const GOLD = "D97706";
-  const SLATE_DARK = "0F172A";
-  const SLATE_MUTED = "475569";
-  const BG_LIGHT = "F8FAFC";
-
-  // Cover slide
-  const cover = pptx.addSlide();
-  cover.background = { color: NAVY };
-  cover.addText("TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH — VUTECH", {
-    x: 0.7,
-    y: 0.7,
-    w: 11.8,
-    h: 0.45,
-    fontSize: 14,
-    bold: true,
-    color: "FCD34D",
-  });
-  cover.addText(`${material.courseCode} · ${material.courseName} · ${material.faculty}`, {
-    x: 0.7,
-    y: 1.25,
-    w: 11.8,
-    h: 0.4,
-    fontSize: 14,
-    color: "DBEAFE",
-  });
-  cover.addText(material.lessonTitle, {
-    x: 0.7,
-    y: 2.3,
-    w: 11.8,
-    h: 1.6,
-    fontSize: 34,
-    bold: true,
-    color: "FFFFFF",
-  });
-  cover.addText(
-    `Bài giảng chuẩn PLO/CLO · Phiên bản v${material.version} · vutech.edu.vn`,
-    {
-      x: 0.7,
-      y: 6.3,
-      w: 11.8,
-      h: 0.4,
-      fontSize: 12,
-      color: "BFDBFE",
-    }
+  const { exportGraphicSlidesToPptx } = await import("./slideDeckExporter");
+  await exportGraphicSlidesToPptx(
+    material,
+    slides,
+    customFileName,
+    material.slideTheme || "vutech_navy"
   );
-
-  for (const s of slides) {
-    const slide = pptx.addSlide();
-    slide.background = { color: "FFFFFF" };
-
-    // Top bar
-    slide.addShape(pptx.ShapeType.rect, {
-      x: 0,
-      y: 0,
-      w: 13.33,
-      h: 0.9,
-      fill: { color: NAVY },
-    });
-
-    slide.addText(`${s.slideNumber}. ${s.title}`, {
-      x: 0.6,
-      y: 0.16,
-      w: 10.2,
-      h: 0.58,
-      fontSize: 22,
-      bold: true,
-      color: "FFFFFF",
-    });
-
-    slide.addText(`VUTECH · ${material.courseCode}`, {
-      x: 10.9,
-      y: 0.25,
-      w: 1.9,
-      h: 0.4,
-      fontSize: 11,
-      align: "right",
-      color: "DBEAFE",
-    });
-
-    // Bullet points left column
-    const bulletTextObjects = s.bullets.map((b) => ({
-      text: b,
-      options: { bullet: true, breakLine: true, paraSpaceAfter: 12 },
-    }));
-
-    slide.addText(bulletTextObjects, {
-      x: 0.65,
-      y: 1.25,
-      w: 7.4,
-      h: 4.9,
-      fontSize: 17,
-      color: SLATE_DARK,
-      valign: "top",
-    });
-
-    // Visual suggestion right column box
-    slide.addShape(pptx.ShapeType.roundRect, {
-      x: 8.35,
-      y: 1.25,
-      w: 4.35,
-      h: 4.85,
-      fill: { color: BG_LIGHT },
-      line: { color: "CBD5E1", width: 1 },
-    });
-
-    slide.addText("GỢI Ý SƠ ĐỒ / HÌNH ẢNH MINH HỌA", {
-      x: 8.6,
-      y: 1.45,
-      w: 3.85,
-      h: 0.35,
-      fontSize: 11,
-      bold: true,
-      color: GOLD,
-    });
-
-    slide.addText(s.visualSuggestion, {
-      x: 8.6,
-      y: 1.9,
-      w: 3.85,
-      h: 3.9,
-      fontSize: 13,
-      color: SLATE_MUTED,
-      valign: "top",
-    });
-
-    // Footer
-    slide.addText(`Trang ${s.slideNumber} / ${slides.length} · ${material.lessonTitle}`, {
-      x: 0.65,
-      y: 6.9,
-      w: 12,
-      h: 0.35,
-      fontSize: 10,
-      color: "64748B",
-    });
-
-    if (s.speakerNotes) {
-      slide.addNotes(s.speakerNotes);
-    }
-  }
-
-  await pptx.writeFile({
-    fileName:
-      customFileName ||
-      `${slugifyVietnamese(material.courseCode)}-${slugifyVietnamese(material.lessonTitle)}-slides-v${material.version}.pptx`,
-  });
 }
 
 export function exportAudioScriptToText(

@@ -56,6 +56,7 @@ import {
   auditMaterialsWithAI,
   designVutechTemplateWithAI,
   extractCourseSyllabusWithAI,
+  generateCustomDossierWithAI,
   generateSlidesWithAI,
   generateVideoScenesWithAI,
   getStoredActiveModel,
@@ -72,6 +73,7 @@ import {
   runAgent4ContentBuilder,
   runAgent5AssessmentBuilder,
   runAgent6QualityGateReviewer,
+  runTargetedAgent4ContentRepair,
   setOnModelAutoSwitched,
   setStoredActiveModel,
 } from "./services/geminiService";
@@ -92,11 +94,19 @@ import type {
   OutputFormatKey,
   PendingPipelineGate,
   PreviewFormatTab,
+  QualityLoopConfig,
+  QualityLoopRunLog,
   ScheduleRow,
   SelectedOutputsConfig,
+  SlideThemeKey,
   SupplementaryMaterialItem,
   VutechWorkspaceData,
 } from "./types/vutech";
+import {
+  evaluateGate3Rules,
+  isCandidateQualityBetter,
+  routeQualityRepairTargets,
+} from "./utils/qualityGateEngine";
 import {
   exportAudioScriptToText,
   exportLessonToDocx,
@@ -147,42 +157,42 @@ const INITIAL_AGENT_STEPS: AgentStepState[] = [
     key: "orchestrator",
     stepNumber: 1,
     title: "Sync & Parser Agent",
-    subtitle: "Xác thực & khóa cấu trúc mẫu mới nhất",
+    subtitle: "Xác thực nguồn & khóa mẫu Tầng 1",
     status: "idle",
   },
   {
     key: "obe_mapper",
     stepNumber: 2,
-    title: "Content Drafting Agent",
-    subtitle: "Tổng hợp nội dung 3 tầng",
+    title: "OBE & Pacing Agent",
+    subtitle: "Ánh xạ PLO–CLO–Bloom & nhịp 15–20'",
     status: "idle",
   },
   {
     key: "knowledge_grounder",
     stepNumber: 3,
-    title: "Alignment Agent",
-    subtitle: "Đối soát CLO/PLO & thời lượng",
+    title: "Grounder & Empathize",
+    subtitle: "Rào cản SV & Khối tri thức KB",
     status: "idle",
   },
   {
     key: "content_builder",
     stepNumber: 4,
-    title: "Pedagogy & Interactive Agent",
-    subtitle: "Câu hỏi & tương tác đúng mẫu",
+    title: "Content 3C Builder",
+    subtitle: "Toàn văn 3C khóa 100% mẫu",
     status: "idle",
   },
   {
     key: "assessment_builder",
     stepNumber: 5,
-    title: "Template Mapping Agent",
-    subtitle: "Đổ nội dung đúng slot mẫu",
+    title: "Assessment & Flashcards",
+    subtitle: "Quiz Bloom, phản hồi & Flashcards",
     status: "idle",
   },
   {
     key: "quality_gate",
     stepNumber: 6,
-    title: "QA Format Audit Agent",
-    subtitle: "Kiểm tra chéo & khóa mẫu",
+    title: "Gate 3 & Rubric Loop",
+    subtitle: "12 luật + Rubric 28đ + tự lặp sửa",
     status: "idle",
   },
 ];
@@ -297,6 +307,12 @@ export default function App() {
   const [isDesigningTemplate, setIsDesigningTemplate] = useState(false);
   const [isAddingCourse, setIsAddingCourse] = useState(false);
   const [isRefining, setIsRefining] = useState(false);
+  const [isRepairingQuality, setIsRepairingQuality] = useState(false);
+  const [isGeneratingDossier, setIsGeneratingDossier] = useState(false);
+  const [qualityLoopConfig, setQualityLoopConfig] = useState<QualityLoopConfig>({
+    targetRubricScore: 21,
+    maxAutoLoops: 2,
+  });
   const [isGeneratingSlides, setIsGeneratingSlides] = useState(false);
   const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
   const [isGeneratingPdfJpg, setIsGeneratingPdfJpg] = useState(false);
@@ -1425,15 +1441,17 @@ export default function App() {
         `${obeResult.mappings.length} CLO · ${obeResult.pacing.length} nhịp`
       );
 
-      updateStepStatus("knowledge_grounder", "running", "Đang trích xuất giáo trình...");
+      updateStepStatus("knowledge_grounder", "running", "Đang phân tích rào cản & trích xuất KB...");
       const grounding = await runAgent3KnowledgeGrounder({
         lessonTitle: lessonTitle.trim(),
         sourceText: combinedSourceText,
+        courseName: course.name,
+        faculty: course.faculty,
       });
       updateStepStatus(
         "knowledge_grounder",
         "waiting_approval",
-        `${grounding.keyConcepts.length} khái niệm`
+        `${grounding.knowledgeBlocks?.length || grounding.keyConcepts.length} KB · ${grounding.cognitiveBarriers?.length || 0} rào cản`
       );
 
       setPendingGate({
@@ -1496,63 +1514,254 @@ export default function App() {
       updateStepStatus(
         "content_builder",
         "running",
-        `Đang soạn theo ${latestTemplateName}...`
+        `Đang soạn toàn văn 3C theo ${latestTemplateName}...`
       );
-      const builtContent = await runAgent4ContentBuilder({
+      let currentContent = await runAgent4ContentBuilder({
         templateData: latestTemplate,
         gateData: pendingGate,
       });
       updateStepStatus(
         "content_builder",
         "done",
-        `${builtContent.lessonSections.length} mục nội dung`
+        `${currentContent.lessonSections.length} mục 3C`
       );
 
-      updateStepStatus("assessment_builder", "running", `Đang đổ vào slot ${latestTemplateName}...`);
-      const assessments = await runAgent5AssessmentBuilder({
+      updateStepStatus(
+        "assessment_builder",
+        "running",
+        "Đang tạo Quiz Bloom & Flashcards..."
+      );
+      let currentAssessments = await runAgent5AssessmentBuilder({
         gateData: pendingGate,
-        lessonSections: builtContent.lessonSections,
+        lessonSections: currentContent.lessonSections,
       });
       updateStepStatus(
         "assessment_builder",
         "done",
-        `${assessments.mcqQuestions.length} TN · ${assessments.essayQuestions.length} TL`
+        `${currentAssessments.mcqQuestions.length} TN · ${currentAssessments.flashcards?.length || 0} thẻ`
       );
+
+      const lockBlocksIfUploaded = (
+        blocks: DigitalMaterial["templateAlignedBlocks"],
+        sections: DigitalMaterial["lessonSections"]
+      ) => {
+        if (
+          latestTemplate.source === "upload" &&
+          latestTemplate.detectedHeadings &&
+          latestTemplate.detectedHeadings.length > 0
+        ) {
+          const check = verifyTemplateStructureFidelity(
+            blocks,
+            latestTemplate.detectedHeadings
+          );
+          if (!check.passed) {
+            return enforceTemplateLockOnBlocks(
+              blocks,
+              latestTemplate.detectedHeadings,
+              sections
+            );
+          }
+        }
+        return blocks || [];
+      };
+
+      currentContent = {
+        ...currentContent,
+        templateAlignedBlocks: lockBlocksIfUploaded(
+          currentContent.templateAlignedBlocks,
+          currentContent.lessonSections
+        ),
+      };
+
+      const targetRubricScore = qualityLoopConfig.targetRubricScore;
+      const maxAutoLoops = qualityLoopConfig.maxAutoLoops;
+      const auditRuns: QualityLoopRunLog[] = [];
+
+      const evaluateCandidate = async (
+        contentArg: typeof currentContent,
+        assessArg: typeof currentAssessments
+      ) => {
+        const gate3 = evaluateGate3Rules(
+          {
+            lessonTitle: pendingGate.lessonTitle,
+            mappings: pendingGate.mappings,
+            pacing: pendingGate.pacing,
+            grounding: pendingGate.grounding,
+            lessonObjectives: contentArg.lessonObjectives,
+            lessonSections: contentArg.lessonSections,
+            templateAlignedBlocks: contentArg.templateAlignedBlocks,
+            usedUploadedTemplate: latestTemplate.source === "upload",
+            references: contentArg.references,
+            assessments: assessArg,
+            expectedDurationMinutes: pendingGate.scheduleMeta?.expectedDurationMinutes,
+          },
+          latestTemplate.detectedHeadings
+        );
+        const rubricEval = await runAgent6QualityGateReviewer({
+          lessonTitle: pendingGate.lessonTitle,
+          mappings: pendingGate.mappings,
+          pacing: pendingGate.pacing,
+          lessonObjectives: contentArg.lessonObjectives,
+          lessonSections: contentArg.lessonSections,
+          assessments: assessArg,
+          gate3Report: gate3,
+          targetScore: targetRubricScore,
+        });
+        return { gate3, rubric: rubricEval };
+      };
 
       updateStepStatus(
         "quality_gate",
         "running",
-        `Đang kiểm tra chéo với ${latestTemplateName}...`
+        "Vòng 1: Kiểm định 12 luật & Rubric 28đ..."
       );
-      let finalBlocks = builtContent.templateAlignedBlocks;
-      let qaAuditNote = `Khớp 100% ${latestTemplateName}`;
-      if (
-        latestTemplate.source === "upload" &&
-        latestTemplate.detectedHeadings &&
-        latestTemplate.detectedHeadings.length > 0
-      ) {
-        const check = verifyTemplateStructureFidelity(
-          finalBlocks,
-          latestTemplate.detectedHeadings
+      let { gate3: bestGate3, rubric: bestRubric } = await evaluateCandidate(
+        currentContent,
+        currentAssessments
+      );
+      let bestContent = currentContent;
+      let bestAssessments = currentAssessments;
+
+      const minCrit1 =
+        bestRubric.criteria.length > 0
+          ? Math.min(...bestRubric.criteria.map((c) => c.score))
+          : 0;
+      const route1 = routeQualityRepairTargets(
+        bestGate3,
+        bestRubric,
+        targetRubricScore
+      );
+      auditRuns.push({
+        runIndex: 1,
+        gate3PassedCount: bestGate3.passedCount,
+        gate3TotalRules: bestGate3.totalRules,
+        rubricScore: bestRubric.totalScore,
+        rubricMax: bestRubric.maxScore,
+        minCriterionScore: minCrit1,
+        passed: !route1.needsRepair,
+        repairedTargets: [],
+        summary: route1.needsRepair
+          ? `Vòng 1 chưa đạt (${bestGate3.passedCount}/12 luật · ${bestRubric.totalScore}/28đ) — kích hoạt sửa trúng đích.`
+          : `Đạt chuẩn ngay Vòng 1 (${bestGate3.passedCount}/12 luật · ${bestRubric.totalScore}/28đ).`,
+        createdAt: Date.now(),
+      });
+
+      // Closed-Loop Failure-Routed Surgical Repair (tối đa maxAutoLoops vòng)
+      for (let loopIdx = 1; loopIdx <= maxAutoLoops; loopIdx++) {
+        const route = routeQualityRepairTargets(
+          bestGate3,
+          bestRubric,
+          targetRubricScore
         );
-        if (!check.passed) {
-          finalBlocks = enforceTemplateLockOnBlocks(
-            finalBlocks,
-            latestTemplate.detectedHeadings,
-            builtContent.lessonSections
+        if (!route.needsRepair) break;
+
+        const repairNotes = [
+          ...route.failedRulesSummary,
+          ...route.weakCriteriaSummary,
+        ].join("\n");
+        const repairedTargets: Array<"agent4" | "agent5"> = [];
+
+        let candidateContent = bestContent;
+        let candidateAssessments = bestAssessments;
+
+        if (route.repairAgent4) {
+          repairedTargets.push("agent4");
+          updateStepStatus(
+            "content_builder",
+            "running",
+            `Tự sửa Vòng ${loopIdx + 1}: nâng cấp nội dung & 3C...`
           );
-          qaAuditNote = `Đã khóa lại ${latestTemplateName}`;
+          candidateContent = await runTargetedAgent4ContentRepair({
+            templateData: latestTemplate,
+            gateData: pendingGate,
+            currentContent: bestContent,
+            repairInstructions: repairNotes,
+          });
+          candidateContent = {
+            ...candidateContent,
+            templateAlignedBlocks: lockBlocksIfUploaded(
+              candidateContent.templateAlignedBlocks,
+              candidateContent.lessonSections
+            ),
+          };
+          updateStepStatus(
+            "content_builder",
+            "done",
+            `Đã sửa Vòng ${loopIdx + 1} (${candidateContent.lessonSections.length} mục)`
+          );
         }
+
+        if (route.repairAgent5) {
+          repairedTargets.push("agent5");
+          updateStepStatus(
+            "assessment_builder",
+            "running",
+            `Tự sửa Vòng ${loopIdx + 1}: nâng cấp Quiz Bloom & Flashcards...`
+          );
+          candidateAssessments = await runAgent5AssessmentBuilder({
+            gateData: pendingGate,
+            lessonSections: candidateContent.lessonSections,
+            repairInstructions: repairNotes,
+            existingAssessments: bestAssessments,
+          });
+          updateStepStatus(
+            "assessment_builder",
+            "done",
+            `Đã sửa Vòng ${loopIdx + 1} (${candidateAssessments.mcqQuestions.length} TN · ${candidateAssessments.flashcards?.length || 0} thẻ)`
+          );
+        }
+
+        updateStepStatus(
+          "quality_gate",
+          "running",
+          `Vòng ${loopIdx + 1}: Thẩm định lại 12 luật & Rubric...`
+        );
+        const evalNext = await evaluateCandidate(
+          candidateContent,
+          candidateAssessments
+        );
+        const improved = isCandidateQualityBetter(
+          evalNext.gate3,
+          evalNext.rubric,
+          bestGate3,
+          bestRubric
+        );
+
+        if (improved) {
+          bestContent = candidateContent;
+          bestAssessments = candidateAssessments;
+          bestGate3 = evalNext.gate3;
+          bestRubric = evalNext.rubric;
+        }
+
+        const nextMin =
+          evalNext.rubric.criteria.length > 0
+            ? Math.min(...evalNext.rubric.criteria.map((c) => c.score))
+            : 0;
+        const postRoute = routeQualityRepairTargets(
+          bestGate3,
+          bestRubric,
+          targetRubricScore
+        );
+        auditRuns.push({
+          runIndex: loopIdx + 1,
+          gate3PassedCount: evalNext.gate3.passedCount,
+          gate3TotalRules: evalNext.gate3.totalRules,
+          rubricScore: evalNext.rubric.totalScore,
+          rubricMax: evalNext.rubric.maxScore,
+          minCriterionScore: nextMin,
+          passed: !postRoute.needsRepair,
+          repairedTargets,
+          summary: improved
+            ? `Sửa (${repairedTargets.join("+")}) nâng lên ${evalNext.gate3.passedCount}/12 luật · ${evalNext.rubric.totalScore}/28đ${!postRoute.needsRepair ? " — ĐẠT CHUẨN" : ""}.`
+            : `Vòng ${loopIdx + 1} không tốt hơn bản trước — giữ nguyên bản tốt nhất (${bestGate3.passedCount}/12 · ${bestRubric.totalScore}/28đ).`,
+          createdAt: Date.now(),
+        });
       }
 
-      const rubric = await runAgent6QualityGateReviewer({
-        lessonTitle: pendingGate.lessonTitle,
-        mappings: pendingGate.mappings,
-        pacing: pendingGate.pacing,
-        lessonObjectives: builtContent.lessonObjectives,
-        lessonSections: builtContent.lessonSections,
-        assessments,
-      });
+      const finalBlocks = bestContent.templateAlignedBlocks;
+      const rubric = bestRubric;
+      const qaAuditNote = `${bestGate3.passedCount}/12 luật · ${auditRuns.length} vòng`;
 
       const now = Date.now();
       const baseMaterial: DigitalMaterial = {
@@ -1574,14 +1783,17 @@ export default function App() {
         mappings: pendingGate.mappings,
         pacing: pendingGate.pacing,
         grounding: pendingGate.grounding,
-        lessonObjectives: builtContent.lessonObjectives,
-        lessonSections: builtContent.lessonSections,
+        lessonObjectives: bestContent.lessonObjectives,
+        lessonSections: bestContent.lessonSections,
         templateAlignedBlocks: finalBlocks,
         usedUploadedTemplate: latestTemplate.source === "upload",
         templateFileName: latestTemplateName,
-        references: builtContent.references,
-        assessments,
+        references: bestContent.references,
+        assessments: bestAssessments,
         rubric,
+        gate3Report: bestGate3,
+        qualityAuditRuns: auditRuns,
+        slideTheme: "vutech_navy",
         generatedFormats: ["docx"],
         sessionNumber: pendingGate.scheduleMeta?.sessionNumber,
         scheduleDate: pendingGate.scheduleMeta?.date,
@@ -1673,6 +1885,218 @@ export default function App() {
       handleAiError(err);
     } finally {
       setIsRefining(false);
+    }
+  };
+
+  const handleRunQualityRepairLoop = async () => {
+    if (!selectedMaterial || isRepairingQuality || !workspace.templateData) return;
+    if (!ensureAuthenticated()) return;
+
+    setErrorMessage(null);
+    setIsRepairingQuality(true);
+    try {
+      const latestTemplate = workspace.templateData;
+      const currentGate3 = evaluateGate3Rules(
+        selectedMaterial,
+        latestTemplate.detectedHeadings
+      );
+      const route = routeQualityRepairTargets(
+        currentGate3,
+        selectedMaterial.rubric,
+        qualityLoopConfig.targetRubricScore
+      );
+      if (!route.needsRepair) {
+        pushToast(
+          "success",
+          `Học liệu đã đạt chuẩn (${currentGate3.passedCount}/12 luật · ${selectedMaterial.rubric.totalScore}/28đ).`
+        );
+        return;
+      }
+
+      const syntheticCourse =
+        workspace.courses.find((c) => c.id === selectedMaterial.courseId) || {
+          id: selectedMaterial.courseId,
+          code: selectedMaterial.courseCode,
+          name: selectedMaterial.courseName,
+          credits: selectedMaterial.credits,
+          faculty: selectedMaterial.faculty,
+          syllabusText: "",
+          clos: [],
+          chapters: [],
+          createdAt: selectedMaterial.createdAt,
+        };
+
+      const syntheticGate: PendingPipelineGate = {
+        course: syntheticCourse,
+        lessonTitle: selectedMaterial.lessonTitle,
+        sourceFileName: selectedMaterial.sourceFileName,
+        sourceText: selectedMaterial.sourceText,
+        orchestratorSummary: selectedMaterial.orchestratorSummary,
+        mappings: selectedMaterial.mappings,
+        pacing: selectedMaterial.pacing,
+        grounding: selectedMaterial.grounding,
+        selectedOutputs,
+      };
+
+      const repairNotes = [
+        ...route.failedRulesSummary,
+        ...route.weakCriteriaSummary,
+      ].join("\n");
+      const repairedTargets: Array<"agent4" | "agent5"> = [];
+
+      let nextObjectives = selectedMaterial.lessonObjectives;
+      let nextSections = selectedMaterial.lessonSections;
+      let nextBlocks = selectedMaterial.templateAlignedBlocks || [];
+      let nextRefs = selectedMaterial.references;
+      let nextAssessments = selectedMaterial.assessments;
+
+      if (route.repairAgent4) {
+        repairedTargets.push("agent4");
+        const rep = await runTargetedAgent4ContentRepair({
+          templateData: latestTemplate,
+          gateData: syntheticGate,
+          currentContent: {
+            lessonObjectives: nextObjectives,
+            lessonSections: nextSections,
+            templateAlignedBlocks: nextBlocks,
+            references: nextRefs,
+          },
+          repairInstructions: repairNotes,
+        });
+        nextObjectives = rep.lessonObjectives;
+        nextSections = rep.lessonSections;
+        nextBlocks = rep.templateAlignedBlocks;
+        nextRefs = rep.references;
+      }
+
+      if (route.repairAgent5) {
+        repairedTargets.push("agent5");
+        nextAssessments = await runAgent5AssessmentBuilder({
+          gateData: syntheticGate,
+          lessonSections: nextSections,
+          repairInstructions: repairNotes,
+          existingAssessments: nextAssessments,
+        });
+      }
+
+      const nextGate3 = evaluateGate3Rules(
+        {
+          ...selectedMaterial,
+          lessonObjectives: nextObjectives,
+          lessonSections: nextSections,
+          templateAlignedBlocks: nextBlocks,
+          references: nextRefs,
+          assessments: nextAssessments,
+        },
+        latestTemplate.detectedHeadings
+      );
+      const nextRubric = await runAgent6QualityGateReviewer({
+        lessonTitle: selectedMaterial.lessonTitle,
+        mappings: selectedMaterial.mappings,
+        pacing: selectedMaterial.pacing,
+        lessonObjectives: nextObjectives,
+        lessonSections: nextSections,
+        assessments: nextAssessments,
+        gate3Report: nextGate3,
+        targetScore: qualityLoopConfig.targetRubricScore,
+      });
+
+      const prevRuns = selectedMaterial.qualityAuditRuns || [];
+      const nextRunIdx = prevRuns.length + 1;
+      const improved = isCandidateQualityBetter(
+        nextGate3,
+        nextRubric,
+        currentGate3,
+        selectedMaterial.rubric
+      );
+
+      const newRunLog: QualityLoopRunLog = {
+        runIndex: nextRunIdx,
+        gate3PassedCount: nextGate3.passedCount,
+        gate3TotalRules: nextGate3.totalRules,
+        rubricScore: nextRubric.totalScore,
+        rubricMax: nextRubric.maxScore,
+        minCriterionScore:
+          nextRubric.criteria.length > 0
+            ? Math.min(...nextRubric.criteria.map((c) => c.score))
+            : 0,
+        passed: nextRubric.passed && nextGate3.passed,
+        repairedTargets,
+        summary: improved
+          ? `Vòng sửa thủ công (${repairedTargets.join("+")}): nâng lên ${nextGate3.passedCount}/12 luật · ${nextRubric.totalScore}/28đ.`
+          : `Vòng sửa không vượt trội bản hiện tại — giữ nguyên bản tốt hơn.`,
+        createdAt: Date.now(),
+      };
+
+      if (improved) {
+        updateMaterialInWorkspace({
+          ...selectedMaterial,
+          lessonObjectives: nextObjectives,
+          lessonSections: nextSections,
+          templateAlignedBlocks: nextBlocks,
+          references: nextRefs,
+          assessments: nextAssessments,
+          rubric: nextRubric,
+          gate3Report: nextGate3,
+          qualityAuditRuns: [...prevRuns, newRunLog],
+          version: selectedMaterial.version + 1,
+          updatedAt: Date.now(),
+        });
+        pushToast(
+          "success",
+          `Đã nâng chất lượng lên ${nextGate3.passedCount}/12 luật · Rubric ${nextRubric.totalScore}/28đ!`,
+          "Hoàn tất vòng lặp tự sửa"
+        );
+      } else {
+        updateMaterialInWorkspace({
+          ...selectedMaterial,
+          gate3Report: currentGate3,
+          qualityAuditRuns: [...prevRuns, newRunLog],
+        });
+        pushToast(
+          "warning",
+          "Bản sửa mới không vượt trội bản cũ — hệ thống giữ nguyên bản tốt nhất. Thầy/Cô có thể nhập ghi chú cụ thể ở ô Tinh chỉnh.",
+          "Bảo vệ chất lượng (Monotonic Guard)"
+        );
+      }
+    } catch (err) {
+      handleAiError(err);
+    } finally {
+      setIsRepairingQuality(false);
+    }
+  };
+
+  const handleChangeSlideTheme = (theme: SlideThemeKey) => {
+    if (!selectedMaterial) return;
+    updateMaterialInWorkspace({
+      ...selectedMaterial,
+      slideTheme: theme,
+      updatedAt: Date.now(),
+    });
+  };
+
+  const handleGenerateCustomDossier = async (requestPrompt: string) => {
+    if (!selectedMaterial || isGeneratingDossier) return;
+    if (!ensureAuthenticated()) return;
+
+    setErrorMessage(null);
+    setIsGeneratingDossier(true);
+    try {
+      const dossier = await generateCustomDossierWithAI({
+        material: selectedMaterial,
+        requestPrompt,
+      });
+      const { exportCustomDossierDocx } = await import("./utils/dossierExporters");
+      await exportCustomDossierDocx(selectedMaterial, dossier);
+      pushToast(
+        "success",
+        `Đã biên soạn và tải xuống hồ sơ "${dossier.documentTitle}" (.docx).`,
+        "Xuất hồ sơ theo yêu cầu"
+      );
+    } catch (err) {
+      handleAiError(err);
+    } finally {
+      setIsGeneratingDossier(false);
     }
   };
 
@@ -2197,6 +2621,7 @@ export default function App() {
           supplementaryDocs={supplementaryDocs}
           lecturerIdeas={lecturerIdeas}
           allowStandardKnowledgeFallback={allowStandardKnowledgeFallback}
+          qualityLoopConfig={qualityLoopConfig}
           isDesigningTemplate={isDesigningTemplate}
           isAddingCourse={isAddingCourse}
           isPipelineRunning={isPipelineRunning}
@@ -2295,6 +2720,7 @@ export default function App() {
             setAllowStandardKnowledgeFallback(val);
             persistCurrentLessonInput({ allowStandardKnowledgeFallback: val });
           }}
+          onQualityLoopConfigChange={setQualityLoopConfig}
           onLaunchAgents={() => void handleLaunchAgents()}
           onOpenSavedMaterial={(materialId) => {
             setSelectedMaterialId(materialId);
@@ -2350,6 +2776,8 @@ export default function App() {
           activePreviewTab={activePreviewTab}
           refinementPrompt={refinementPrompt}
           isRefining={isRefining}
+          isRepairingQuality={isRepairingQuality}
+          isGeneratingDossier={isGeneratingDossier}
           isGeneratingSlides={isGeneratingSlides}
           isGeneratingVideo={isGeneratingVideo}
           isGeneratingPdfJpg={isGeneratingPdfJpg}
@@ -2386,6 +2814,9 @@ export default function App() {
           onPreviewTabChange={setActivePreviewTab}
           onRefinementPromptChange={setRefinementPrompt}
           onRefineAndRegrade={() => void handleRefineAndRegrade()}
+          onRunQualityRepairLoop={() => void handleRunQualityRepairLoop()}
+          onChangeSlideTheme={handleChangeSlideTheme}
+          onGenerateCustomDossier={handleGenerateCustomDossier}
           onGenerateSlides={() => void handleGenerateSlides()}
           onGenerateVideo={() => void handleGenerateVideo()}
           onGeneratePdfJpg={handleGeneratePdfJpg}

@@ -195,7 +195,18 @@ export interface PacingSegment {
   microVideoBeat: string;
 }
 
+export interface KnowledgeBlockItem {
+  kbId: string;
+  term: string;
+  coreMessage: string;
+  definition: string;
+  sourceAnchor?: string;
+}
+
 export interface GrounderExtract {
+  learnerProfile?: string;
+  cognitiveBarriers?: string[];
+  knowledgeBlocks?: KnowledgeBlockItem[];
   keyConcepts: Array<{ term: string; definition: string }>;
   formulasOrRules: string[];
   practicalExamples: string[];
@@ -206,11 +217,14 @@ export interface LessonSection {
   sectionType?: "warmup" | "main" | "activity" | "summary";
   heading: string;
   durationMinutes?: string;
+  contextHook?: string;
   content: string;
+  callToAction?: string;
   examples?: string;
   keyTakeaways?: string[];
   slideContent?: string;
   speakerNotes?: string;
+  sourceReference?: string;
 }
 
 export interface TemplateAlignedBlock {
@@ -226,13 +240,24 @@ export interface McqQuestion {
   options: string[];
   correctIndex: number;
   explanation: string;
+  optionFeedback?: string[];
   cloCode: string;
+  bloomLevel?: string;
 }
 
 export interface EssayQuestion {
   prompt: string;
   gradingGuide: string;
   cloCode: string;
+  bloomLevel?: string;
+}
+
+export interface FlashcardItem {
+  id: string;
+  front: string;
+  back: string;
+  cloCode?: string;
+  hint?: string;
 }
 
 export interface LessonAssessments {
@@ -240,6 +265,60 @@ export interface LessonAssessments {
   midLessonQuestions: string[];
   mcqQuestions: McqQuestion[];
   essayQuestions: EssayQuestion[];
+  flashcards?: FlashcardItem[];
+  masteryThresholdPercent?: number;
+}
+
+export type Gate3RuleId =
+  | "hook_first"
+  | "recap_last"
+  | "segment_limit"
+  | "three_c_complete"
+  | "clo_full_coverage"
+  | "bloom_alignment"
+  | "source_traceability_clean"
+  | "deep_fulltext_examples"
+  | "flashcards_minimum"
+  | "assessment_pack_ready"
+  | "pacing_duration_sync"
+  | "template_and_slide_discipline";
+
+export interface Gate3RuleResult {
+  id: Gate3RuleId;
+  order: number;
+  title: string;
+  passed: boolean;
+  severity: "blocking" | "warning";
+  ownerAgent: "agent4" | "agent5" | "both";
+  detail: string;
+  recommendation?: string;
+}
+
+export interface Gate3ValidationReport {
+  passed: boolean;
+  passedCount: number;
+  totalRules: number;
+  blockingFailCount: number;
+  rules: Gate3RuleResult[];
+  checkedAt: number;
+}
+
+export interface QualityLoopRunLog {
+  runIndex: number;
+  gate3PassedCount: number;
+  gate3TotalRules: number;
+  rubricScore: number;
+  rubricMax: number;
+  minCriterionScore: number;
+  passed: boolean;
+  repairedTargets: Array<"agent4" | "agent5">;
+  summary: string;
+  createdAt: number;
+}
+
+export interface QualityLoopConfig {
+  targetRubricScore: 21 | 24;
+  maxAutoLoops: 0 | 1 | 2 | 3;
 }
 
 export interface RubricCriterion {
@@ -258,10 +337,50 @@ export interface RubricReport {
   actionableRecommendations: string[];
 }
 
+export type SlideLayoutType =
+  | "section_hero"
+  | "split_cards"
+  | "process_flow"
+  | "comparison_grid"
+  | "kpi_highlights"
+  | "worked_example"
+  | "quiz_interactive"
+  | "summary_takeaways";
+
+export type SlideThemeKey = "vutech_navy" | "modern_teal" | "editorial_light";
+
+export interface SlideDiagramNode {
+  step?: string;
+  title: string;
+  detail: string;
+}
+
+export interface SlideComparisonData {
+  leftTitle: string;
+  leftPoints: string[];
+  rightTitle: string;
+  rightPoints: string[];
+}
+
+export interface SlideHighlightStat {
+  value: string;
+  label: string;
+  caption?: string;
+}
+
 export interface SlideItem {
   slideNumber: number;
   title: string;
+  subtitle?: string;
+  layout?: SlideLayoutType;
+  cloTag?: string;
+  keyMessage?: string;
   bullets: string[];
+  diagramNodes?: SlideDiagramNode[];
+  comparison?: SlideComparisonData;
+  highlightStats?: SlideHighlightStat[];
+  codeOrFormula?: string;
+  quizOptions?: string[];
   visualSuggestion: string;
   speakerNotes: string;
 }
@@ -414,6 +533,9 @@ export interface DigitalMaterial {
   references: string[];
   assessments: LessonAssessments;
   rubric: RubricReport;
+  gate3Report?: Gate3ValidationReport;
+  qualityAuditRuns?: QualityLoopRunLog[];
+  slideTheme?: SlideThemeKey;
   generatedFormats: OutputFormatKey[];
   slides?: SlideItem[];
   videoScenes?: VideoSceneItem[];

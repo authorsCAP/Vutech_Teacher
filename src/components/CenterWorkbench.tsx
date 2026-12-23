@@ -6,12 +6,17 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
+  Code2,
   Download,
   Eye,
+  FileCheck2,
   FileImage,
+  FileJson,
+  FileSpreadsheet,
   FileText,
   Film,
   KeyRound,
+  Layers,
   Loader2,
   LogIn,
   MessageSquare,
@@ -20,6 +25,7 @@ import {
   Presentation,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Square,
   Volume2,
@@ -38,6 +44,7 @@ import type {
   PloCloMappingRow,
   PreviewFormatTab,
   SelectedOutputsConfig,
+  SlideThemeKey,
   VutechTemplateData,
 } from "../types/vutech";
 import { getActiveTemplateDisplayName } from "../utils/lessonVersioning";
@@ -46,7 +53,16 @@ import {
   stopVietnameseSpeech,
 } from "../utils/mediaExporters";
 import { stripTemplateMarkers } from "../utils/fileReader";
+import { evaluateGate3Rules } from "../utils/qualityGateEngine";
+import {
+  downloadContentJsonV3,
+  downloadGoogleFormsQuizScript,
+  exportPracticeWorksheetDocx,
+  exportQualityAuditReportDocx,
+  exportQuestionBankDocx,
+} from "../utils/dossierExporters";
 import { ExpandableTextarea } from "./ExpandableTextarea";
+import { SlideDeckPreview } from "./SlideDeckPreview";
 import { VutechLogo } from "./VutechLogo";
 
 interface CenterWorkbenchProps {
@@ -64,6 +80,8 @@ interface CenterWorkbenchProps {
   activePreviewTab: PreviewFormatTab;
   refinementPrompt: string;
   isRefining: boolean;
+  isRepairingQuality?: boolean;
+  isGeneratingDossier?: boolean;
   isGeneratingSlides: boolean;
   isGeneratingVideo: boolean;
   isGeneratingPdfJpg: boolean;
@@ -85,6 +103,9 @@ interface CenterWorkbenchProps {
   onPreviewTabChange: (tab: PreviewFormatTab) => void;
   onRefinementPromptChange: (val: string) => void;
   onRefineAndRegrade: () => void;
+  onRunQualityRepairLoop?: () => void;
+  onChangeSlideTheme?: (theme: SlideThemeKey) => void;
+  onGenerateCustomDossier?: (prompt: string) => Promise<void>;
   onGenerateSlides: () => void;
   onGenerateVideo: () => void;
   onGeneratePdfJpg: () => void;
@@ -131,6 +152,8 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   activePreviewTab,
   refinementPrompt,
   isRefining,
+  isRepairingQuality = false,
+  isGeneratingDossier = false,
   isGeneratingSlides,
   isGeneratingVideo,
   isGeneratingPdfJpg,
@@ -152,6 +175,9 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onPreviewTabChange,
   onRefinementPromptChange,
   onRefineAndRegrade,
+  onRunQualityRepairLoop,
+  onChangeSlideTheme,
+  onGenerateCustomDossier,
   onGenerateSlides,
   onGenerateVideo,
   onGeneratePdfJpg,
@@ -165,7 +191,15 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onDismissError,
 }) => {
   const [showRubricDetail, setShowRubricDetail] = useState(false);
+  const [showGate3Detail, setShowGate3Detail] = useState(false);
+  const [showDossierDrawer, setShowDossierDrawer] = useState(false);
+  const [customDossierPrompt, setCustomDossierPrompt] = useState("");
   const [isSpeaking, setIsSpeaking] = useState(false);
+
+  const liveGate3Report = selectedMaterial
+    ? selectedMaterial.gate3Report ||
+      evaluateGate3Rules(selectedMaterial, activeTemplate?.detectedHeadings)
+    : null;
 
   const handleMappingChange = (
     idx: number,
@@ -632,30 +666,59 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 </div>
               </div>
 
-              {/* Grounder Summary */}
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+              {/* Grounder & Empathize Summary */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
                 <div className="text-xs font-bold text-[#1E3A8A]">
-                  3. Tri thức nền tảng trích xuất từ giáo trình nguồn (Knowledge Grounder)
+                  3. Chân dung người học, Rào cản nhận thức &amp; Khối tri thức nguyên tử KB (Agent 3)
                 </div>
+                {pendingGate.grounding.learnerProfile && (
+                  <p className="text-xs text-slate-700 bg-white border border-slate-200 rounded-md p-2 leading-relaxed">
+                    <strong className="text-[#1E3A8A]">Chân dung người học (Empathize): </strong>
+                    {pendingGate.grounding.learnerProfile}
+                  </p>
+                )}
+                {pendingGate.grounding.cognitiveBarriers &&
+                  pendingGate.grounding.cognitiveBarriers.length > 0 && (
+                    <div className="p-2 bg-amber-50/70 border border-amber-200 rounded-md">
+                      <div className="text-[11px] font-bold text-amber-900 mb-1">
+                        Rào cản nhận thức / Hiểu lầm SV hay mắc ({pendingGate.grounding.cognitiveBarriers.length}):
+                      </div>
+                      <ul className="text-xs text-amber-950 space-y-0.5 list-disc pl-4">
+                        {pendingGate.grounding.cognitiveBarriers.map((cb, i) => (
+                          <li key={i}>{cb}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 <p className="text-xs text-slate-700 leading-relaxed">
                   {pendingGate.grounding.sourceHighlights}
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                   <div>
                     <div className="text-[11px] font-semibold text-slate-700 mb-1">
-                      Khái niệm cốt lõi ({pendingGate.grounding.keyConcepts.length}):
+                      Khối tri thức nguyên tử KB ({pendingGate.grounding.knowledgeBlocks?.length || pendingGate.grounding.keyConcepts.length}):
                     </div>
                     <ul className="text-xs text-slate-600 space-y-1 list-disc pl-4">
-                      {pendingGate.grounding.keyConcepts.slice(0, 5).map((kc, i) => (
-                        <li key={i}>
-                          <strong>{kc.term}:</strong> {kc.definition}
-                        </li>
-                      ))}
+                      {(pendingGate.grounding.knowledgeBlocks &&
+                      pendingGate.grounding.knowledgeBlocks.length > 0
+                        ? pendingGate.grounding.knowledgeBlocks.slice(0, 5).map((kb, i) => (
+                            <li key={i}>
+                              <strong>
+                                [{kb.kbId}] {kb.term}:
+                              </strong>{" "}
+                              {kb.coreMessage}
+                            </li>
+                          ))
+                        : pendingGate.grounding.keyConcepts.slice(0, 5).map((kc, i) => (
+                            <li key={i}>
+                              <strong>{kc.term}:</strong> {kc.definition}
+                            </li>
+                          )))}
                     </ul>
                   </div>
                   <div>
                     <div className="text-[11px] font-semibold text-slate-700 mb-1">
-                      Ví dụ & Công thức trọng tâm:
+                      Ví dụ &amp; Công thức trọng tâm:
                     </div>
                     <ul className="text-xs text-slate-600 space-y-1 list-disc pl-4">
                       {pendingGate.grounding.formulasOrRules.slice(0, 3).map((fr, i) => (
@@ -690,23 +753,248 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowRubricDetail(!showRubricDetail)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border tabular-nums ${
-                  selectedMaterial.rubric.passed
-                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                    : "bg-amber-50 text-amber-900 border-amber-300"
-                }`}
-              >
-                <Award className="w-3.5 h-3.5" />
-                <span>
-                  Rubric: {selectedMaterial.rubric.totalScore}/
-                  {selectedMaterial.rubric.maxScore} —{" "}
-                  {selectedMaterial.rubric.passed ? "Đạt chuẩn" : "Cần bổ sung"}
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {liveGate3Report && (
+                  <button
+                    type="button"
+                    onClick={() => setShowGate3Detail((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border tabular-nums ${
+                      liveGate3Report.passed
+                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                        : "bg-amber-50 text-amber-900 border-amber-300"
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>
+                      Cổng 3: {liveGate3Report.passedCount}/{liveGate3Report.totalRules} luật
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowRubricDetail(!showRubricDetail)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border tabular-nums ${
+                    selectedMaterial.rubric.passed
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : "bg-amber-50 text-amber-900 border-amber-300"
+                  }`}
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  <span>
+                    Rubric: {selectedMaterial.rubric.totalScore}/
+                    {selectedMaterial.rubric.maxScore} —{" "}
+                    {selectedMaterial.rubric.passed ? "Đạt chuẩn" : "Cần nâng cấp"}
+                  </span>
+                </button>
+
+                {onRunQualityRepairLoop &&
+                  (!selectedMaterial.rubric.passed ||
+                    (liveGate3Report && !liveGate3Report.passed)) && (
+                    <button
+                      type="button"
+                      onClick={onRunQualityRepairLoop}
+                      disabled={isRepairingQuality || isRefining}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 rounded-md transition-colors"
+                    >
+                      {isRepairingQuality ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isRepairingQuality
+                          ? "Đang tự lặp sửa..."
+                          : "Tự sửa 1 vòng đạt chuẩn"}
+                      </span>
+                    </button>
+                  )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowDossierDrawer((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors ${
+                    showDossierDrawer
+                      ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
+                      : "bg-blue-50 text-[#1E3A8A] border-blue-200 hover:bg-blue-100"
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Hồ sơ bổ trợ</span>
+                </button>
+              </div>
             </div>
+
+            {/* Hồ sơ giảng dạy bổ trợ theo yêu cầu (1 click hoặc AI tùy chọn) */}
+            {showDossierDrawer && (
+              <div className="p-3 bg-blue-50/60 border border-blue-200 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#1E3A8A]">
+                    Xuất nhanh Bộ Hồ sơ Giảng dạy &amp; Chuẩn trao đổi
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowDossierDrawer(false)}
+                    className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                    aria-label="Đóng hồ sơ bổ trợ"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void exportQuestionBankDocx(selectedMaterial)}
+                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg"
+                  >
+                    <FileCheck2 className="w-3.5 h-3.5 text-[#1E3A8A]" />
+                    <span>Ngân hàng câu hỏi (.docx)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void exportPracticeWorksheetDocx(selectedMaterial)}
+                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Phiếu bài tập SV (.docx)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadGoogleFormsQuizScript(selectedMaterial)}
+                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg"
+                  >
+                    <Code2 className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Google Forms Quiz (.js)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void exportQualityAuditReportDocx(selectedMaterial)}
+                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#1E3A8A]" />
+                    <span>Biên bản kiểm định (.docx)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadContentJsonV3(selectedMaterial)}
+                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg"
+                  >
+                    <FileJson className="w-3.5 h-3.5 text-sky-700" />
+                    <span>Content JSON v3.0</span>
+                  </button>
+                </div>
+
+                {onGenerateCustomDossier && (
+                  <div className="pt-2 border-t border-blue-200/80 space-y-1.5">
+                    <div className="text-[11px] font-semibold text-slate-700">
+                      Hoặc thiết kế thêm Hồ sơ tùy chọn bằng AI (xuất thẳng .docx chuẩn VUTECH):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        "Phiếu chấm bài thực hành thang điểm 10 kèm tiêu chí CLO",
+                        "Đề kiểm tra nhanh 15 phút (10 câu trắc nghiệm + đáp án)",
+                        "Hướng dẫn tự học & chuẩn bị bài ở nhà cho sinh viên",
+                      ].map((preset, pi) => (
+                        <button
+                          key={pi}
+                          type="button"
+                          onClick={() => setCustomDossierPrompt(preset)}
+                          className="px-2 py-0.5 text-[11px] text-[#1E3A8A] bg-white hover:bg-blue-100 border border-blue-200 rounded-md"
+                        >
+                          + {preset}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={customDossierPrompt}
+                        onChange={(e) => setCustomDossierPrompt(e.target.value)}
+                        placeholder="Nhập tên/yêu cầu hồ sơ muốn tạo thêm (VD: Rubric chấm thuyết trình nhóm, Kịch bản trò chơi khởi động...)"
+                        className="flex-1 h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                      />
+                      <button
+                        type="button"
+                        disabled={isGeneratingDossier || !customDossierPrompt.trim()}
+                        onClick={() => {
+                          const q = customDossierPrompt.trim();
+                          if (!q) return;
+                          void onGenerateCustomDossier(q).then(() =>
+                            setCustomDossierPrompt("")
+                          );
+                        }}
+                        className="h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-lg shrink-0"
+                      >
+                        {isGeneratingDossier ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {isGeneratingDossier ? "Đang biên soạn..." : "AI Tạo & Tải .docx"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Chi tiết 12 Quy tắc Cổng 3 & Nhật ký Vòng lặp tự sửa */}
+            {showGate3Detail && liveGate3Report && (
+              <div className="pt-3 border-t border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-[#1E3A8A]">
+                    Bảng Kiểm định Cổng 3 — 12 Quy tắc Cứng ({liveGate3Report.passedCount}/{liveGate3Report.totalRules} đạt)
+                  </div>
+                  {selectedMaterial.qualityAuditRuns &&
+                    selectedMaterial.qualityAuditRuns.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedMaterial.qualityAuditRuns.map((run) => (
+                          <span
+                            key={run.runIndex}
+                            className={`px-2 py-0.5 text-[11px] font-semibold rounded border tabular-nums ${
+                              run.passed
+                                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                : "bg-amber-50 text-amber-900 border-amber-200"
+                            }`}
+                          >
+                            Vòng {run.runIndex}: {run.gate3PassedCount}/{run.gate3TotalRules} luật · {run.rubricScore}/{run.rubricMax}đ
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {liveGate3Report.rules.map((r) => (
+                    <div
+                      key={r.id}
+                      className={`p-2.5 rounded-lg border text-xs ${
+                        r.passed
+                          ? "bg-emerald-50/50 border-emerald-200 text-slate-800"
+                          : "bg-amber-50/70 border-amber-300 text-amber-950"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-semibold">
+                        <span>
+                          {r.order}. {r.title}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                            r.passed
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-amber-200 text-amber-950"
+                          }`}
+                        >
+                          {r.passed ? "ĐẠT" : "CHƯA ĐẠT"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] opacity-90 mt-1">{r.detail}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {!selectedMaterial.rubric.passed && (
               <p className="text-xs text-amber-900 bg-amber-100/70 border border-amber-200 px-3 py-2 rounded-lg">
@@ -1279,6 +1567,12 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                           </span>
                         )}
                       </div>
+                      {sec.contextHook && (
+                        <div className="p-2.5 bg-sky-50/70 border border-sky-200 rounded-md text-xs text-slate-800 leading-relaxed">
+                          <strong className="text-sky-900">Bối cảnh dẫn nhập (Context): </strong>
+                          {sec.contextHook}
+                        </div>
+                      )}
                       <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
                         {sec.content}
                       </p>
@@ -1286,6 +1580,12 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                         <div className="p-3 bg-white border border-slate-200 rounded-md text-xs text-slate-700 leading-relaxed whitespace-pre-line">
                           <strong className="text-[#1E3A8A]">Ví dụ minh họa: </strong>
                           {sec.examples}
+                        </div>
+                      )}
+                      {sec.callToAction && (
+                        <div className="p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-md text-xs text-emerald-950 leading-relaxed">
+                          <strong className="text-emerald-900">Vận dụng ngay (Call to Action): </strong>
+                          {sec.callToAction}
                         </div>
                       )}
                       {sec.keyTakeaways && sec.keyTakeaways.length > 0 && (
@@ -1348,8 +1648,14 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                         key={i}
                         className="p-3 bg-white border border-slate-200 rounded-lg text-xs space-y-1.5"
                       >
-                        <div className="font-semibold text-slate-900">
-                          Câu trắc nghiệm {i + 1} ({mcq.cloCode}): {mcq.question}
+                        <div className="font-semibold text-slate-900 flex flex-wrap items-center gap-1.5">
+                          <span>
+                            Câu trắc nghiệm {i + 1}: {mcq.question}
+                          </span>
+                          <span className="px-1.5 py-0.5 text-[10px] font-bold bg-blue-50 text-[#1E3A8A] border border-blue-200 rounded">
+                            {mcq.cloCode}
+                            {mcq.bloomLevel ? ` · ${mcq.bloomLevel}` : ""}
+                          </span>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                           {mcq.options.map((opt, oi) => (
@@ -1361,7 +1667,14 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                                   : "bg-slate-50 border-slate-200 text-slate-700"
                               }`}
                             >
-                              {String.fromCharCode(65 + oi)}. {opt}
+                              <div>
+                                {String.fromCharCode(65 + oi)}. {opt}
+                              </div>
+                              {mcq.optionFeedback?.[oi] && (
+                                <div className="text-[10px] opacity-80 mt-0.5 italic">
+                                  → {mcq.optionFeedback[oi]}
+                                </div>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -1379,7 +1692,8 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                         className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-1"
                       >
                         <div className="font-semibold text-slate-900">
-                          Câu tự luận {i + 1} ({eq.cloCode}): {eq.prompt}
+                          Câu tự luận {i + 1} ({eq.cloCode}
+                          {eq.bloomLevel ? ` · ${eq.bloomLevel}` : ""}): {eq.prompt}
                         </div>
                         <div className="text-slate-600">
                           <strong>Hướng dẫn chấm:</strong> {eq.gradingGuide}
@@ -1387,6 +1701,38 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                       </div>
                     ))}
                   </div>
+
+                  {selectedMaterial.assessments.flashcards &&
+                    selectedMaterial.assessments.flashcards.length > 0 && (
+                      <div className="space-y-2 pt-2">
+                        <div className="text-xs font-bold text-[#1E3A8A]">
+                          Thẻ ghi nhớ ôn tập — Flashcards ({selectedMaterial.assessments.flashcards.length} thẻ · Chống quên Ebbinghaus)
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {selectedMaterial.assessments.flashcards.map((fc, fi) => (
+                            <div
+                              key={fc.id || fi}
+                              className="p-3 bg-blue-50/50 border border-blue-200 rounded-lg text-xs space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2 font-bold text-[#1E3A8A]">
+                                <span>Thẻ {fi + 1}: {fc.front}</span>
+                                {fc.cloCode && (
+                                  <span className="text-[10px] px-1.5 py-0.5 bg-white border border-blue-200 rounded shrink-0">
+                                    {fc.cloCode}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-slate-800 leading-relaxed">{fc.back}</p>
+                              {fc.hint && (
+                                <p className="text-[11px] text-slate-500 italic">
+                                  Mẹo nhớ: {fc.hint}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                 </div>
 
                 <div>
@@ -1406,15 +1752,15 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
 
             {/* TAB 2: SLIDES PREVIEW */}
             {activePreviewTab === "slides" && (
-              <div className="p-5">
+              <div>
                 {!selectedMaterial.slides || selectedMaterial.slides.length === 0 ? (
-                  <div className="py-12 text-center space-y-3">
+                  <div className="p-5 py-12 text-center space-y-3">
                     <Presentation className="w-10 h-10 text-[#1E3A8A] mx-auto opacity-80" />
                     <h3 className="font-display text-sm font-bold text-slate-900">
-                      Chưa chuyển hóa bộ Slide thuyết trình
+                      Chưa chuyển hóa bộ Slide thuyết trình đồ họa (.pptx)
                     </h3>
                     <p className="text-xs text-slate-600 max-w-md mx-auto">
-                      Trợ lý VUTECH sẽ tự động cô đọng bài giảng thành bộ Slide sư phạm (gồm 3–4 ý chính mỗi trang, gợi ý sơ đồ và ghi chú lời giảng).
+                      Trợ lý VUTECH sẽ thiết kế bộ Slide 16:9 chuẩn UI/UX với đa dạng bố cục đồ họa (Sơ đồ quy trình mũi tên, Thẻ chỉ số, So sánh 2 vế, Khung Code/Công thức tối, Quiz 2×2) kèm 3 giao diện màu sắc chuyên nghiệp.
                     </p>
                     <button
                       type="button"
@@ -1429,44 +1775,21 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                       )}
                       <span>
                         {isGeneratingSlides
-                          ? "Đang chuyển hóa Slide..."
-                          : "AI Tạo Bộ Slide Thuyết Trình (.pptx)"}
+                          ? "Đang thiết kế bộ Slide đồ họa..."
+                          : "AI Thiết kế Bộ Slide Đồ họa (.pptx)"}
                       </span>
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {selectedMaterial.slides.map((slide) => (
-                      <article
-                        key={slide.slideNumber}
-                        className="border border-slate-200 rounded-xl overflow-hidden bg-white flex flex-col"
-                      >
-                        <div className="px-4 py-2.5 bg-[#1E3A8A] text-white flex items-center justify-between gap-2">
-                          <h4 className="font-display text-xs font-bold truncate">
-                            Slide {slide.slideNumber}: {slide.title}
-                          </h4>
-                          <span className="text-[11px] text-blue-200 tabular-nums shrink-0">
-                            {selectedMaterial.courseCode}
-                          </span>
-                        </div>
-                        <div className="p-4 flex-1 space-y-3 text-xs">
-                          <ul className="list-disc pl-4 space-y-1.5 text-slate-800">
-                            {slide.bullets.map((b, bi) => (
-                              <li key={bi}>{b}</li>
-                            ))}
-                          </ul>
-                          <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-950">
-                            <strong>Gợi ý sơ đồ/hình ảnh: </strong>
-                            {slide.visualSuggestion}
-                          </div>
-                          <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600">
-                            <strong className="text-slate-800">Lời giảng (Speaker Notes): </strong>
-                            {slide.speakerNotes}
-                          </div>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
+                  <SlideDeckPreview
+                    material={selectedMaterial}
+                    slides={selectedMaterial.slides}
+                    themeKey={selectedMaterial.slideTheme || "vutech_navy"}
+                    isGeneratingSlides={isGeneratingSlides}
+                    onChangeTheme={(theme) => onChangeSlideTheme?.(theme)}
+                    onRegenerateSlides={onGenerateSlides}
+                    onDownloadPptx={() => onQuickDownloadArtifact?.(selectedMaterial, "pptx")}
+                  />
                 )}
               </div>
             )}
@@ -1976,8 +2299,8 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
             <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-lg flex items-center gap-3 text-xs text-slate-700">
               <ClipboardCheck className="w-4 h-4 text-[#1E3A8A] shrink-0" />
               <span>
-                Mọi dữ liệu của Thầy/Cô được lưu bền vững ngay trên trình duyệt (IndexedDB). Sử dụng nút{" "}
-                <strong>Sao lưu</strong> trên thanh tiêu đề để lưu trữ hoặc chuyển sang máy tính khác bất cứ lúc nào.
+                Mọi bộ PLO, Mẫu bài giảng, Học phần, Lịch dạy và Bài giảng của Thầy/Cô đều được tự động lưu bền vững vào{" "}
+                <strong>CSDL Server (PostgreSQL) &amp; bộ đệm trình duyệt</strong> để mở lại chọn ngay ở những lần sau mà không phải chạy lại AI.
               </span>
             </div>
           </section>

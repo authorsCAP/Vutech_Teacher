@@ -44,6 +44,14 @@ import {
   loadWorkspaceFromDb,
   normalizeUserEmail,
 } from "../lib/vutechDb.js";
+import {
+  applyEvidenceCeilingToRubric,
+  buildContentJsonV3,
+  buildGoogleFormsQuizScript,
+  evaluateGate3Rules,
+  isCandidateQualityBetter,
+  routeQualityRepairTargets,
+} from "../src/utils/qualityGateEngine.js";
 
 function makeSampleTemplate(): ScheduleTemplateData {
   return {
@@ -511,4 +519,186 @@ test("PostgreSQL DB engine falls back gracefully when DATABASE_URL is unset", as
     if (prevSkip !== undefined) process.env.VUTECH_SKIP_ENV_FILE = prevSkip;
     else delete process.env.VUTECH_SKIP_ENV_FILE;
   }
+});
+
+test("Gate 3 (12 rules), Evidence Ceiling, Failure Router & Monotonic Guard work deterministically", () => {
+  const weakMat = makeSampleMaterial();
+  const weakGate3 = evaluateGate3Rules(weakMat);
+  assert.equal(weakGate3.passed, false);
+  assert.ok(weakGate3.passedCount < 12, "Bài mẫu sơ sài phải trượt nhiều luật Cổng 3");
+
+  // AI tự chấm ảo 4/4 mọi tiêu chí -> khóa trần phải hạ tiêu chí có luật trượt xuống <= 2/4
+  const inflatedRubric = {
+    totalScore: 28,
+    maxScore: 28,
+    passed: true,
+    overallVerdict: "Xuất sắc",
+    actionableRecommendations: [],
+    criteria: [
+      { name: "1. Sự liên kết PLO – CLO – Bloom", score: 4, maxScore: 4, comment: "Tốt" },
+      { name: "2. Tính chuẩn xác và độ sâu chuyên môn", score: 4, maxScore: 4, comment: "Tốt" },
+      { name: "6. Chất lượng gói lượng giá & Flashcards gắn CLO", score: 4, maxScore: 4, comment: "Tốt" },
+    ],
+  };
+  const capped = applyEvidenceCeilingToRubric(inflatedRubric, weakGate3, 21);
+  assert.equal(capped.passed, false, "Không cho phép lọt qua khi còn lỗi cứng Cổng 3");
+  assert.ok(
+    capped.criteria.every((c) => c.score <= 2),
+    "Mọi tiêu chí gắn luật trượt đều phải bị khóa trần tối đa 2/4"
+  );
+
+  const route = routeQualityRepairTargets(weakGate3, capped, 21);
+  assert.equal(route.needsRepair, true);
+  assert.equal(route.repairAgent4, true);
+  assert.equal(route.repairAgent5, true);
+
+  // Bài giảng đạt chuẩn 12/12
+  const richContent =
+    "Giao thức HTTP hoạt động theo mô hình yêu cầu và phản hồi giữa trình duyệt khách (Client) và máy chủ Web (Server) trên nền TCP/IP. Mỗi thông điệp HTTP bao gồm dòng bắt đầu (Request Line hoặc Status Line), tập hợp các trường tiêu đề (Headers) mang siêu dữ liệu như Content-Type, Authorization, Cache-Control và phần thân thông điệp (Body). Hiểu rõ bản chất phi trạng thái (stateless) giúp kỹ sư thiết kế cơ chế Cookie, Session và JWT chính xác, tránh rò rỉ bảo mật trong ứng dụng web hiện đại.";
+  const strongMat: DigitalMaterial = {
+    ...weakMat,
+    usedUploadedTemplate: false,
+    expectedDurationMinutes: 90,
+    mappings: [
+      {
+        cloCode: "CLO1",
+        cloDescription: "Giải thích kiến trúc HTTP",
+        ploCodes: "PLO1",
+        bloomLevel: "Hiểu",
+        contributionNote: "Đóng góp trực tiếp",
+      },
+      {
+        cloCode: "CLO2",
+        cloDescription: "Vận dụng phân tích gói tin HTTP",
+        ploCodes: "PLO3",
+        bloomLevel: "Vận dụng",
+        contributionNote: "Đóng góp thực hành",
+      },
+    ],
+    pacing: [
+      { phase: "Khởi động", durationMinutes: "10 phút", topic: "Mở bài", pedagogicalActivity: "Hỏi đáp", microVideoBeat: "3' Context" },
+      { phase: "Nội dung 1", durationMinutes: "20 phút", topic: "HTTP", pedagogicalActivity: "Giảng giải", microVideoBeat: "5' Content" },
+      { phase: "Nội dung 2", durationMinutes: "20 phút", topic: "REST & Status", pedagogicalActivity: "Demo", microVideoBeat: "5' Content" },
+      { phase: "Thực hành", durationMinutes: "25 phút", topic: "Phân tích DevTools", pedagogicalActivity: "Nhóm", microVideoBeat: "4' CTA" },
+      { phase: "Tổng kết", durationMinutes: "15 phút", topic: "Củng cố", pedagogicalActivity: "Quiz", microVideoBeat: "3' Recap" },
+    ],
+    lessonObjectives: [
+      "[CLO1] Trình bày chính xác vòng đời yêu cầu HTTP.",
+      "[CLO2] Vận dụng DevTools phân tích mã trạng thái và header HTTP.",
+    ],
+    lessonSections: [
+      {
+        sectionType: "warmup",
+        heading: "Khởi động: Điều gì xảy ra khi gõ URL?",
+        durationMinutes: "10 phút",
+        contextHook: "Sinh viên mở cổng đào tạo trường và gặp lỗi 502 Bad Gateway.",
+        content: "Đặt tình huống thực tế giúp sinh viên hình dung hành trình từ trình duyệt đến máy chủ.",
+        callToAction: "Thảo luận nhanh trong 2 phút liệt kê 3 thành phần tham gia tải trang web.",
+        slideContent: "• Gõ URL\n• DNS & TCP\n• Phản hồi HTML",
+        speakerNotes: "Gợi mở bằng tình huống đăng ký tín chỉ nghẽn mạng.",
+      },
+      {
+        sectionType: "main",
+        heading: "Kiến trúc Request – Response và cấu trúc thông điệp HTTP",
+        durationMinutes: "20 phút",
+        contextHook: "Tại sao cùng một địa chỉ URL nhưng API trả JSON còn trình duyệt hiển thị HTML?",
+        content: richContent,
+        examples: "Ví dụ: GET /api/courses HTTP/1.1 kèm Header Accept: application/json trả về mã 200 OK cùng danh sách môn học định dạng JSON.",
+        callToAction: "Mở tab Network của trình duyệt, chọn 1 yêu cầu GET và ghi lại 3 trường Header quan trọng.",
+        keyTakeaways: ["[CLO1] Hiểu cấu trúc Request/Response", "[CLO1] Nắm bản chất stateless"],
+        slideContent: "• Mô hình Client-Server\n• Request Line & Headers\n• Bản chất phi trạng thái",
+        speakerNotes: "Nhấn mạnh lỗi sinh viên hay nhầm giữa Header và Body.",
+      },
+      {
+        sectionType: "main",
+        heading: "Phân loại nhóm mã trạng thái HTTP & Thiết kế phản hồi chuẩn",
+        durationMinutes: "20 phút",
+        contextHook: "Một sinh viên trả mã 200 OK ngay cả khi truy vấn sai mật khẩu — hậu quả là gì?",
+        content: richContent + " Năm nhóm mã trạng thái chuẩn từ 1xx đến 5xx giúp hệ thống phân biệt chính xác lỗi phía người dùng (4xx như 400, 401, 403, 404) với lỗi hệ thống máy chủ (5xx như 500, 502, 503), từ đó hỗ trợ giám sát log và xử lý thử lại an toàn.",
+        examples: "Ví dụ: Khi token hết hạn trả 401 Unauthorized; khi thiếu quyền quản trị trả 403 Forbidden; khi không tìm thấy học phần trả 404 Not Found.",
+        callToAction: "Phân loại 5 tình huống lỗi API thực tế vào đúng mã trạng thái 201, 400, 401, 404, 503.",
+        keyTakeaways: ["[CLO2] Phân biệt 401 và 403", "[CLO2] Chọn đúng mã trạng thái cho API"],
+        slideContent: "• 2xx Thành công\n• 4xx Lỗi phía Client\n• 5xx Lỗi phía Server",
+        speakerNotes: "Cho sinh viên so sánh 401 vs 403 bằng ví dụ thẻ sinh viên.",
+      },
+      {
+        sectionType: "activity",
+        heading: "Thực hành phân tích gói tin bằng Chrome DevTools",
+        durationMinutes: "25 phút",
+        contextHook: "Kiểm tra trực tiếp một trang web đang chạy thật.",
+        content: "Chia nhóm 2 sinh viên bắt gói tin tải trang, đo thời gian TTFB và đối chiếu mã trạng thái.",
+        examples: "Nhóm chụp ảnh tab Network và chỉ rõ Request Method, Status Code, Content-Type.",
+        callToAction: "Nộp bảng phân tích 3 yêu cầu HTTP lên hệ thống lớp học.",
+        slideContent: "• Mở DevTools -> Network\n• Lọc XHR/Fetch\n• Đọc Status & Timing",
+        speakerNotes: "Đi quanh lớp kiểm tra các nhóm xem đã bật Disable Cache chưa.",
+      },
+      {
+        sectionType: "summary",
+        heading: "Tổng kết & Nhiệm vụ tự học",
+        durationMinutes: "15 phút",
+        contextHook: "Hệ thống hóa sơ đồ tổng thể HTTP.",
+        content: "Củng cố 3 trụ cột: cấu trúc thông điệp, bản chất phi trạng thái và 5 nhóm mã trạng thái.",
+        callToAction: "Hoàn thành 6 câu trắc nghiệm đạt >= 75% và ôn 4 thẻ Flashcards trước buổi sau.",
+        slideContent: "• 3 trụ cột HTTP\n• Checkpoint Quiz >= 75%\n• Đọc trước bài REST API",
+        speakerNotes: "Nhắc sinh viên chuẩn bị môi trường Postman cho buổi kế tiếp.",
+      },
+    ],
+    assessments: {
+      masteryThresholdPercent: 75,
+      warmupQuestions: ["Khi gõ URL điều gì xảy ra đầu tiên?", "Vì sao trang web đôi lúc báo 404?"],
+      midLessonQuestions: ["So sánh GET và POST?", "Phân biệt 401 và 403?"],
+      mcqQuestions: [
+        { question: "Mã 200 OK biểu thị điều gì trong giao thức HTTP?", options: ["Thành công", "Không tìm thấy", "Lỗi server", "Chuyển hướng"], correctIndex: 0, explanation: "200 OK báo yêu cầu xử lý thành công.", cloCode: "CLO1", bloomLevel: "Hiểu" },
+        { question: "Khi người dùng đã đăng nhập nhưng không có quyền xóa học phần, API nên trả mã nào?", options: ["401", "403", "404", "500"], correctIndex: 1, explanation: "403 Forbidden biểu thị đã xác thực nhưng không đủ quyền.", cloCode: "CLO2", bloomLevel: "Vận dụng" },
+        { question: "Trường Header nào cho biết định dạng dữ liệu trả về là JSON?", options: ["Host", "Content-Type", "User-Agent", "Origin"], correctIndex: 1, explanation: "Content-Type: application/json xác định kiểu nội dung.", cloCode: "CLO1", bloomLevel: "Hiểu" },
+        { question: "Nếu máy chủ phụ thuộc bị quá tải tạm thời, mã lỗi nào phản ánh đúng bản chất nhất?", options: ["201", "400", "503", "301"], correctIndex: 2, explanation: "503 Service Unavailable biểu thị quá tải tạm thời.", cloCode: "CLO2", bloomLevel: "Phân tích" },
+        { question: "Vì sao HTTP được gọi là giao thức phi trạng thái (stateless)?", options: ["Không dùng TCP", "Mỗi request độc lập không tự nhớ request trước", "Không mã hóa được", "Chỉ gửi văn bản"], correctIndex: 1, explanation: "Máy chủ không tự giữ ngữ cảnh phiên giữa các request trừ khi dùng Cookie/Token.", cloCode: "CLO1", bloomLevel: "Hiểu" },
+      ],
+      essayQuestions: [
+        { prompt: "Phân tích sự khác biệt giữa 401 Unauthorized và 403 Forbidden trong hệ thống trường học.", gradingGuide: "Nêu rõ khái niệm xác thực vs phân quyền và ví dụ đúng.", cloCode: "CLO2", bloomLevel: "Phân tích" },
+        { prompt: "Thiết kế luồng Request/Response cho chức năng tra cứu điểm sinh viên.", gradingGuide: "Đủ endpoint, method, header Authorization và mã trạng thái 200/401/404.", cloCode: "CLO2", bloomLevel: "Vận dụng" },
+      ],
+      flashcards: [
+        { id: "f1", front: "HTTP Stateless là gì?", back: "Mỗi request độc lập, server không tự lưu phiên giữa 2 request.", cloCode: "CLO1" },
+        { id: "f2", front: "401 vs 403 khác nhau thế nào?", back: "401 là chưa xác thực danh tính; 403 là đã xác thực nhưng không đủ quyền.", cloCode: "CLO2" },
+        { id: "f3", front: "5 nhóm mã trạng thái HTTP?", back: "1xx Thông tin, 2xx Thành công, 3xx Chuyển hướng, 4xx Lỗi Client, 5xx Lỗi Server.", cloCode: "CLO1" },
+      ],
+    },
+    references: ["MDN Web Docs — HTTP Overview (2026)", "Giáo trình Lập trình Web — VUTECH"],
+  };
+
+  const strongGate3 = evaluateGate3Rules(strongMat);
+  assert.equal(strongGate3.passedCount, 12, `Phải đạt 12/12 luật, chi tiết trượt: ${strongGate3.rules.filter(r => !r.passed).map(r => r.id).join(", ")}`);
+  assert.equal(strongGate3.passed, true);
+
+  const strongRubric = applyEvidenceCeilingToRubric(
+    {
+      ...inflatedRubric,
+      criteria: [
+        { name: "1. Sự liên kết PLO – CLO – Bloom", score: 4, maxScore: 4, comment: "Đạt" },
+        { name: "2. Tính chuẩn xác và độ sâu chuyên môn", score: 4, maxScore: 4, comment: "Đạt" },
+        { name: "3. Bám sát giáo trình & ví dụ thực tiễn", score: 3, maxScore: 4, comment: "Đạt" },
+        { name: "4. Phân nhịp nhận thức sư phạm", score: 4, maxScore: 4, comment: "Đạt" },
+        { name: "5. Cấu trúc chuẩn Mẫu bài giảng VUTECH", score: 4, maxScore: 4, comment: "Đạt" },
+        { name: "6. Chất lượng gói lượng giá & Flashcards", score: 4, maxScore: 4, comment: "Đạt" },
+        { name: "7. Ngôn ngữ sư phạm", score: 3, maxScore: 4, comment: "Đạt" },
+      ],
+    },
+    strongGate3,
+    24
+  );
+  assert.equal(strongRubric.totalScore, 26);
+  assert.equal(strongRubric.passed, true);
+  assert.equal(
+    isCandidateQualityBetter(strongGate3, strongRubric, weakGate3, capped),
+    true
+  );
+
+  // Content JSON v3.0 & Google Forms Apps Script
+  const jsonV3 = buildContentJsonV3({ ...strongMat, gate3Report: strongGate3, rubric: strongRubric });
+  assert.equal(jsonV3.schema_version, "3.0");
+  const script = buildGoogleFormsQuizScript(strongMat);
+  assert.ok(script.includes("FormApp.create("));
+  assert.ok(script.includes("form.setIsQuiz(true);"));
+  assert.ok(script.includes("setFeedbackForCorrect"));
 });

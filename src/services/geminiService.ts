@@ -2,6 +2,7 @@ import type {
   CourseClo,
   CourseItem,
   DigitalMaterial,
+  Gate3ValidationReport,
   GrounderExtract,
   LessonAssessments,
   LessonAuditReport,
@@ -15,11 +16,13 @@ import type {
   PloMatrixData,
   RubricReport,
   SlideItem,
+  SlideLayoutType,
   SyllabusLessonItem,
   TemplateAlignedBlock,
   VideoSceneItem,
   VutechTemplateData,
 } from "../types/vutech";
+import { applyEvidenceCeilingToRubric } from "../utils/qualityGateEngine";
 import { isInternalTemplateMarker, stripTemplateMarkers } from "../utils/fileReader";
 import {
   computeMaterialDiffs,
@@ -722,7 +725,7 @@ async function runGeminiJsonPrompt<T>({
 }
 
 const VUTECH_SYSTEM_PROMPT =
-  "Bạn là Hệ thống Trợ lý Sư phạm AI của Trường Đại học Công nghệ Kỹ thuật Vinh (VUTECH - vutech.edu.vn). Giao tiếp 100% bằng Tiếng Việt chuẩn mực học thuật đại học, xưng hô 'Trợ lý VUTECH' và 'Thầy/Cô'. Không sử dụng thuật ngữ lập trình phức tạp.";
+  "Bạn là Hệ thống Trợ lý Sư phạm Đa Tác Tử AI của Trường Đại học Công nghệ Kỹ thuật Vinh (VUTECH - vutech.edu.vn) vận hành theo chuẩn Nhà máy Tri thức (Knowledge Factory). BẮT BUỘC tuân thủ 4 nguyên tắc vàng: (1) Trung thực nguồn tuyệt đối, không bịa công thức/số liệu; (2) Bao phủ 100% chuẩn đầu ra PLO–CLO–Bloom; (3) Thiết kế nhận thức chuẩn Cowan 4±1, phân nhịp 15–20 phút, cấu trúc 3C (Bối cảnh → Nội dung → Vận dụng) & chống quên Ebbinghaus; (4) Đo lường được qua Assessment Pack & Rubric 28 điểm. Giao tiếp 100% bằng Tiếng Việt chuẩn mực học thuật đại học, xưng hô 'Trợ lý VUTECH' và 'Thầy/Cô'.";
 
 export async function parsePloItemsWithAI(rawText: string): Promise<PloItem[]> {
   const parsed = await runGeminiJsonPrompt<PloItem[]>({
@@ -952,36 +955,85 @@ Tạo tối thiểu 3 dòng mappings (hoặc theo CLO liên quan) và 4–6 nh�
 export async function runAgent3KnowledgeGrounder({
   lessonTitle,
   sourceText,
+  courseName,
+  faculty,
 }: {
   lessonTitle: string;
   sourceText: string;
+  courseName?: string;
+  faculty?: string;
 }): Promise<GrounderExtract> {
   const parsed = await runGeminiJsonPrompt<Partial<GrounderExtract>>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Vai trò: Agent 3 - Knowledge Grounder (Trích xuất chính xác khái niệm, công thức, ví dụ thực tiễn từ Chương trình đào tạo, Đề cương môn học và Giáo trình đã cung cấp).
+    prompt: `Vai trò: Agent 3 - Knowledge Grounder & Empathize Analyst (Phân tích chân dung người học, rào cản nhận thức & Trích xuất Khối tri thức nguyên tử KB chuẩn xác từ nguồn).
+Học phần: ${courseName || "Đang soạn"}${faculty ? ` (${faculty})` : ""}
 Tên bài giảng: ${lessonTitle}
-QUY TẮC GROUNDING & LÀM SẠCH VĂN BẢN:
-- Giữ chính xác định nghĩa/khái niệm/công thức từ tài liệu nguồn, không suy diễn sai lệch.
-- TUYỆT ĐỐI KHÔNG gắn các nhãn thẻ nguồn dư thừa như [Tài liệu chính], [Tài liệu tham khảo], [Nguồn: ...], [Ý tưởng GV] vào nội dung trả về. Viết văn bản học thuật sạch, liền mạch.
+
+QUY TẮC BẮT BUỘC:
+1. Pha Empathize: Xác định rõ chân dung sinh viên (learnerProfile) và 3–5 rào cản nhận thức / hiểu lầm phổ biến (cognitiveBarriers) sinh viên hay mắc phải ở bài này để Agent 4 chủ động tháo gỡ.
+2. Khối tri thức nguyên tử (knowledgeBlocks — KB): Tách 4–6 đơn vị tri thức nguyên tử (Cowan 4±1). Mỗi KB gồm đúng 1 thuật ngữ/khái niệm, 1 thông điệp cốt lõi (coreMessage ≤ 20 từ — dùng cho 1 slide = 1 thông điệp), định nghĩa chuẩn xác bám sát nguồn và sourceAnchor (tên mục/chương gốc nếu thấy).
+3. TUYỆT ĐỐI KHÔNG gắn các nhãn thẻ nguồn dư thừa như [Tài liệu chính], [Tài liệu tham khảo], [Nguồn: ...], [Ý tưởng GV] vào nội dung trả về. Viết văn bản học thuật sạch, liền mạch.
+
 Tài liệu nguồn:
-${sourceText.slice(0, 20000)}
+${sourceText.slice(0, 22000)}
 
 Trả về JSON hợp lệ (không bọc markdown):
 {
-  "keyConcepts": [{"term": "...", "definition": "Định nghĩa sạch, chính xác, không gắn thẻ nguồn"}],
+  "learnerProfile": "Chân dung đối tượng sinh viên, nền tảng tiên quyết & bối cảnh học tập...",
+  "cognitiveBarriers": [
+    "Rào cản nhận thức / hiểu lầm thường gặp 1 của sinh viên...",
+    "Rào cản nhận thức 2...",
+    "Rào cản nhận thức 3..."
+  ],
+  "knowledgeBlocks": [
+    {
+      "kbId": "KB.1",
+      "term": "Tên khái niệm cốt lõi",
+      "coreMessage": "Thông điệp cốt lõi ngắn gọn <= 20 từ (1 slide = 1 thông điệp)",
+      "definition": "Định nghĩa học thuật sạch, chính xác từ giáo trình nguồn",
+      "sourceAnchor": "Tên chương/mục tham chiếu trong giáo trình (nếu có)"
+    }
+  ],
+  "keyConcepts": [{"term": "...", "definition": "Định nghĩa sạch, chính xác"}],
   "formulasOrRules": ["Công thức hoặc nguyên lý 1", "..."],
   "practicalExamples": ["Ví dụ thực tiễn 1", "..."],
   "sourceHighlights": "Tóm tắt mạch kiến thức cốt lõi trích từ tài liệu nguồn"
 }`,
   });
 
-  return {
-    keyConcepts: Array.isArray(parsed.keyConcepts)
+  const knowledgeBlocks = Array.isArray(parsed.knowledgeBlocks)
+    ? parsed.knowledgeBlocks
+        .filter((kb) => kb && (kb.term || kb.definition))
+        .map((kb, idx) => ({
+          kbId: stripTemplateMarkers(kb.kbId || `KB.${idx + 1}`),
+          term: stripTemplateMarkers(kb.term || ""),
+          coreMessage: stripTemplateMarkers(kb.coreMessage || kb.term || ""),
+          definition: stripTemplateMarkers(kb.definition || ""),
+          sourceAnchor: kb.sourceAnchor
+            ? stripTemplateMarkers(kb.sourceAnchor)
+            : undefined,
+        }))
+    : [];
+
+  const keyConcepts =
+    Array.isArray(parsed.keyConcepts) && parsed.keyConcepts.length > 0
       ? parsed.keyConcepts.map((kc) => ({
           term: stripTemplateMarkers(kc.term || ""),
           definition: stripTemplateMarkers(kc.definition || ""),
         }))
+      : knowledgeBlocks.map((kb) => ({ term: kb.term, definition: kb.definition }));
+
+  return {
+    learnerProfile: parsed.learnerProfile
+      ? stripTemplateMarkers(parsed.learnerProfile)
+      : undefined,
+    cognitiveBarriers: Array.isArray(parsed.cognitiveBarriers)
+      ? parsed.cognitiveBarriers
+          .map((b) => stripTemplateMarkers(String(b || "")))
+          .filter(Boolean)
       : [],
+    knowledgeBlocks,
+    keyConcepts,
     formulasOrRules: Array.isArray(parsed.formulasOrRules)
       ? parsed.formulasOrRules.map((f) => stripTemplateMarkers(String(f || "")))
       : [],
@@ -999,11 +1051,17 @@ function formatSectionsAsParagraphs(sections: LessonSection[]): string[] {
       sec.durationMinutes ? ` (${sec.durationMinutes})` : ""
     }`;
     lines.push(title);
+    if (sec.contextHook?.trim()) {
+      lines.push(`Bối cảnh dẫn nhập (Context): ${sec.contextHook.trim()}`);
+    }
     if (sec.content?.trim()) {
       lines.push(sec.content.trim());
     }
     if (sec.examples?.trim()) {
       lines.push(`Ví dụ minh họa:\n${sec.examples.trim()}`);
+    }
+    if (sec.callToAction?.trim()) {
+      lines.push(`Vận dụng ngay (Call to Action): ${sec.callToAction.trim()}`);
     }
     if (sec.keyTakeaways && sec.keyTakeaways.length > 0) {
       lines.push(
@@ -1178,31 +1236,38 @@ THỨ TỰ ƯU TIÊN & RÀNG BUỘC CỨNG (FILE MẪU LÀ CẤU TRÚC ĐẦU RA
 4. CẤM TỰ THÊM MỤC NGOÀI FILE MẪU: File mẫu hiện hành là cấu trúc đầu ra cuối cùng duy nhất. Trong "templateAlignedBlocks", giữ nguyên 100% tên đề mục, thứ tự và bảng biểu của file mẫu — KHÔNG tự thêm mục, KHÔNG đổi tên mục, KHÔNG bỏ sót mục, KHÔNG đưa nội dung ngoài yêu cầu của file mẫu.
 5. Phân bổ thời lượng các mục trong "lessonSections" khớp với tổng số tiết/phút của buổi học${gateData.scheduleMeta ? ` (${gateData.scheduleMeta.expectedDurationMinutes} phút)` : ""}.
 6. TUYỆT ĐỐI CẤM viết câu tóm tắt đại ý kiểu "Trợ lý VUTECH đã biên soạn toàn bộ nội dung..." hoặc "Phần này trình bày về...". Phải viết TOÀN VĂN BÀI GIẢNG CHI TIẾT để giảng viên giảng dạy trực tiếp trên lớp và sinh viên tự học được ngay.
-7. Trong "lessonSections", xây dựng đủ 4 nhóm theo tiến trình thời gian (tối thiểu 4–6 mục):
-   - "sectionType": "warmup" (Khởi động / Dẫn nhập)
-   - "sectionType": "main" (Nội dung chính — tối thiểu 2–4 mục lý thuyết chuyên sâu, mỗi mục 200–400 chữ, đầy đủ định nghĩa, cú pháp/công thức, lưu đồ/nguyên lý, kỹ năng thực hành, thái độ nghề nghiệp)
-   - "sectionType": "activity" (Hoạt động tương tác / Câu hỏi thảo luận / Bài tập)
-   - "sectionType": "summary" (Tổng kết & Dặn dò)
-   MỖI MỤC BẮT BUỘC có đủ:
-   - "examples": Ví dụ minh họa ĐẦY ĐỦ (với lập trình: mã nguồn hoàn chỉnh + giải thích + kết quả chạy; với kỹ thuật/kinh tế: bài toán/tình huống trọn vẹn).
-   - "keyTakeaways": 2–4 điểm Kiến thức – Kỹ năng – Thái độ gắn CLO.
-   - "slideContent": 3–4 gạch đầu dòng súc tích hiển thị trên slide trình chiếu (tách bạch khỏi lời dẫn).
-   - "speakerNotes": Lời dẫn/chú thích gợi ý nói trên lớp dành cho giảng viên.
+7. Trong "lessonSections", xây dựng đủ 4 nhóm theo tiến trình thời gian (CHÍNH XÁC từ 4 đến 7 mục theo giới hạn tải nhận thức Cowan 4±1):
+   - Mục 1 BẮT BUỘC là "sectionType": "warmup" (Khởi động / Dẫn nhập — đặt tình huống thực tế mở bài)
+   - Các mục giữa là "sectionType": "main" (tối thiểu 2–4 mục lý thuyết chuyên sâu, mỗi mục 350–650 chữ toàn văn, giải thích bản chất/cơ chế, công thức/quy trình từng bước, chủ động tháo gỡ các rào cản nhận thức sinh viên hay sai từ grounding.cognitiveBarriers)
+   - Mục tiếp theo là "sectionType": "activity" (Hoạt động tương tác / Bài tập thực hành / Thảo luận nhóm)
+   - Mục CUỐI CÙNG BẮT BUỘC là "sectionType": "summary" (Tổng kết, hệ thống hóa & Dặn dò sau buổi học)
+   MỖI MỤC BẮT BUỘC ĐẦY ĐỦ CẤU TRÚC 3C (Context – Content – Call to Action):
+   - "contextHook": Bối cảnh / tình huống thực tế ngắn gọn đặt vấn đề trước khi vào lý thuyết (BẮT BUỘC có ở mọi mục "main" và "warmup").
+   - "content": Nội dung toàn văn sâu sắc, sạch sẽ, không gắn thẻ nguồn.
+   - "examples": Ví dụ minh họa ĐẦY ĐỦ (với lập trình: mã nguồn hoàn chỉnh + giải thích + kết quả chạy; với kỹ thuật/kinh tế: bài toán/tình huống có lời giải từng bước).
+   - "callToAction": Nhiệm vụ / câu hỏi vận dụng nhanh yêu cầu sinh viên thực hiện ngay cuối mục (BẮT BUỘC có ở mọi mục "main" và "summary").
+   - "keyTakeaways": 2–4 điểm Kiến thức – Kỹ năng – Thái độ gắn rõ mã CLO.
+   - "slideContent": 3–4 gạch đầu dòng súc tích ≤ 15 từ/ý theo nguyên tắc 1 slide = 1 thông điệp (tách bạch khỏi lời dẫn).
+   - "speakerNotes": Lời dẫn giảng trên lớp + lưu ý tránh các hiểu lầm thường gặp của sinh viên.
+   - "sourceReference": Tên chương/mục tham chiếu ngắn gọn từ giáo trình (nếu có).
 8. TUYỆT ĐỐI KHÔNG đưa các nhãn kỹ thuật đánh dấu mẫu như "[BẢNG BIỂU TRONG MẪU]", "[BẢNG TRONG MẪU]", "[ĐIỀN NỘI DUNG]" vào bất kỳ tiêu đề, đoạn văn hay ô bảng nào.
 
 Trả về JSON hợp lệ (không bọc markdown):
 {
-  "lessonObjectives": ["Mục tiêu Kiến thức / Kỹ năng / Thái độ theo Bloom gắn CLO..."],
+  "lessonObjectives": ["Mục tiêu Kiến thức / Kỹ năng / Thái độ theo Bloom gắn mã CLO..."],
   "lessonSections": [
     {
       "sectionType": "warmup | main | activity | summary",
       "heading": "Tên mục",
       "durationMinutes": "15 phút",
-      "content": "Nội dung giảng dạy toàn văn đầy đủ, sạch sẽ, KHÔNG gắn thẻ nguồn...",
-      "examples": "Ví dụ minh họa hoàn chỉnh...",
-      "keyTakeaways": ["Kiến thức...", "Kỹ năng...", "Thái độ..."],
-      "slideContent": "• Ý chính 1 hiển thị trên slide\\n• Ý chính 2\\n• Ý chính 3",
-      "speakerNotes": "Lời dẫn, câu hỏi gợi mở và lưu ý giảng dạy cho giảng viên..."
+      "contextHook": "Tình huống thực tế mở vấn đề (Context)...",
+      "content": "Nội dung giảng dạy toàn văn đầy đủ 350–650 chữ, sạch sẽ...",
+      "examples": "Ví dụ minh họa / Bài toán / Mã nguồn hoàn chỉnh kèm phân tích...",
+      "callToAction": "Yêu cầu sinh viên vận dụng / tự kiểm tra ngay (Call to Action)...",
+      "keyTakeaways": ["[CLO1] Kiến thức...", "[CLO2] Kỹ năng...", "Thái độ..."],
+      "slideContent": "• Ý chính 1 gọn <= 15 từ\\n• Ý chính 2\\n• Ý chính 3",
+      "speakerNotes": "Lời dẫn, câu hỏi gợi mở và lưu ý tháo gỡ hiểu lầm của sinh viên...",
+      "sourceReference": "Chương / Mục tham chiếu nguồn"
     }
   ],
   "templateAlignedBlocks": [
@@ -1222,13 +1287,18 @@ Trả về JSON hợp lệ (không bọc markdown):
     ? parsed.lessonSections.map((s) => ({
         ...s,
         heading: stripTemplateMarkers(s.heading || ""),
+        contextHook: s.contextHook ? stripTemplateMarkers(s.contextHook) : undefined,
         content: stripTemplateMarkers(s.content || ""),
         examples: s.examples ? stripTemplateMarkers(s.examples) : undefined,
+        callToAction: s.callToAction ? stripTemplateMarkers(s.callToAction) : undefined,
         keyTakeaways: Array.isArray(s.keyTakeaways)
           ? s.keyTakeaways.map((k) => stripTemplateMarkers(String(k || ""))).filter(Boolean)
           : undefined,
         slideContent: s.slideContent ? stripTemplateMarkers(s.slideContent) : undefined,
         speakerNotes: s.speakerNotes ? stripTemplateMarkers(s.speakerNotes) : undefined,
+        sourceReference: s.sourceReference
+          ? stripTemplateMarkers(s.sourceReference)
+          : undefined,
       }))
     : [];
   const rawBlocks = Array.isArray(parsed.templateAlignedBlocks)
@@ -1272,53 +1342,301 @@ Trả về JSON hợp lệ (không bọc markdown):
 export async function runAgent5AssessmentBuilder({
   gateData,
   lessonSections,
+  repairInstructions,
+  existingAssessments,
 }: {
   gateData: PendingPipelineGate;
   lessonSections: LessonSection[];
+  repairInstructions?: string;
+  existingAssessments?: LessonAssessments;
 }): Promise<LessonAssessments> {
+  const repairNote = repairInstructions
+    ? `\nCHẾ ĐỘ SỬA TRÚNG ĐÍCH (VÒNG LẶP CHẤT LƯỢNG):\nKhắc phục triệt để các lỗi sau đây và giữ nguyên/nâng cấp những câu đã tốt:\n${repairInstructions}\nGói lượng giá vòng trước: ${JSON.stringify(existingAssessments || {}).slice(0, 6000)}`
+    : "";
+
   const parsed = await runGeminiJsonPrompt<Partial<LessonAssessments>>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Vai trò: Agent 5 - Assessment Builder (Thiết kế hệ thống câu hỏi lượng giá gắn với CLO).
+    maxOutputTokens: 12000,
+    prompt: `Vai trò: Agent 5 - Assessment Pack & Flashcard Builder (Thiết kế hệ thống câu hỏi lượng giá chuẩn Bloom, phản hồi từng phương án nhiễu & Thẻ ghi nhớ chống quên Ebbinghaus).
 Học phần: ${gateData.course.code} - ${gateData.course.name}
 Bài học: ${gateData.lessonTitle}
-Ánh xạ CLO: ${JSON.stringify(gateData.mappings)}
+Ánh xạ CLO & Bloom BẮT BUỘC PHẢI PHỦ 100%: ${JSON.stringify(gateData.mappings)}
+Rào cản nhận thức sinh viên hay mắc: ${JSON.stringify(gateData.grounding.cognitiveBarriers || [])}
+Khối tri thức KB: ${JSON.stringify(gateData.grounding.knowledgeBlocks || gateData.grounding.keyConcepts)}
 Tóm tắt các phần bài giảng: ${JSON.stringify(
-      lessonSections.map((s) => ({ heading: s.heading, keyTakeaways: s.keyTakeaways }))
-    )}
+      lessonSections.map((s) => ({
+        heading: s.heading,
+        keyTakeaways: s.keyTakeaways,
+        callToAction: s.callToAction,
+      }))
+    )}${repairNote}
+
+YÊU CẦU CHẤT LƯỢNG CỨNG (ĐỂ VƯỢT QUA CỔNG 3 — 12 LUẬT):
+1. PHỦ ĐỦ 100% MÃ CLO trong bảng ánh xạ (mỗi mã CLO phải xuất hiện ở ít nhất 1 câu trắc nghiệm hoặc tự luận).
+2. MỌI câu trắc nghiệm và tự luận BẮT BUỘC gắn rõ "cloCode" VÀ "bloomLevel" (Nhớ / Hiểu / Vận dụng / Phân tích / Đánh giá / Sáng tạo) — PHẢI có tối thiểu 2–3 câu ở bậc Vận dụng hoặc Phân tích tình huống thực tế (tuyệt đối không chỉ hỏi định nghĩa thuộc lòng).
+3. Tạo ĐỦ:
+   - 2 câu hỏi khởi động đầu giờ (warmupQuestions)
+   - 2–3 câu hỏi kiểm tra nhanh giữa giờ (midLessonQuestions)
+   - 6 câu trắc nghiệm 4 phương án A/B/C/D sắc sảo (mcqQuestions), mỗi câu có "explanation" chi tiết VÀ mảng 4 phần tử "optionFeedback" giải thích rõ vì sao từng phương án đúng/sai (đặc biệt chỉ ra bẫy hiểu lầm).
+   - 2–3 câu tự luận / tình huống kỹ thuật cuối bài (essayQuestions) có "bloomLevel" & "gradingGuide" tiêu chí chấm rõ ràng.
+   - 4–6 Thẻ ghi nhớ ôn tập (flashcards) mặt trước là câu hỏi ngắn/thuật ngữ, mặt sau là bản chất cốt lõi ngắn gọn dễ nhớ kèm "hint" và "cloCode".
 
 Trả về JSON hợp lệ (không bọc markdown):
 {
+  "masteryThresholdPercent": 75,
   "warmupQuestions": ["Câu hỏi gợi mở đầu giờ 1", "Câu hỏi 2"],
   "midLessonQuestions": ["Câu hỏi kiểm tra nhanh giữa giờ 1", "Câu hỏi 2"],
   "mcqQuestions": [
     {
-      "question": "Nội dung câu hỏi trắc nghiệm?",
+      "question": "Nội dung câu hỏi trắc nghiệm / tình huống...",
       "options": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
       "correctIndex": 0,
-      "explanation": "Giải thích ngắn gọn vì sao đúng",
-      "cloCode": "CLO1"
+      "explanation": "Giải thích chi tiết cơ sở khoa học của đáp án đúng",
+      "optionFeedback": [
+        "Đúng vì ...",
+        "Sai vì đây là nhầm lẫn phổ biến ...",
+        "Sai vì ...",
+        "Sai vì ..."
+      ],
+      "cloCode": "CLO1",
+      "bloomLevel": "Vận dụng"
     }
   ],
   "essayQuestions": [
     {
       "prompt": "Câu hỏi tự luận / tình huống kỹ thuật cuối bài",
-      "gradingGuide": "Gợi ý đáp án & tiêu chí chấm điểm",
-      "cloCode": "CLO2"
+      "gradingGuide": "Tiêu chí chấm điểm cụ thể theo thang điểm...",
+      "cloCode": "CLO2",
+      "bloomLevel": "Phân tích"
+    }
+  ],
+  "flashcards": [
+    {
+      "id": "fc_1",
+      "front": "Khái niệm / Câu hỏi cốt lõi?",
+      "back": "Giải thích bản chất ngắn gọn, chính xác",
+      "cloCode": "CLO1",
+      "hint": "Mẹo ghi nhớ nhanh"
     }
   ]
-}
-Tạo 2 câu đầu giờ, 2 câu giữa giờ, 4 câu trắc nghiệm và 2 câu tự luận.`,
+}`,
   });
 
   return {
+    masteryThresholdPercent: Number(parsed.masteryThresholdPercent) || 75,
     warmupQuestions: Array.isArray(parsed.warmupQuestions)
-      ? parsed.warmupQuestions
+      ? parsed.warmupQuestions.map((q) => stripTemplateMarkers(String(q || ""))).filter(Boolean)
       : [],
     midLessonQuestions: Array.isArray(parsed.midLessonQuestions)
-      ? parsed.midLessonQuestions
+      ? parsed.midLessonQuestions.map((q) => stripTemplateMarkers(String(q || ""))).filter(Boolean)
       : [],
-    mcqQuestions: Array.isArray(parsed.mcqQuestions) ? parsed.mcqQuestions : [],
-    essayQuestions: Array.isArray(parsed.essayQuestions) ? parsed.essayQuestions : [],
+    mcqQuestions: Array.isArray(parsed.mcqQuestions)
+      ? parsed.mcqQuestions.map((q) => ({
+          question: stripTemplateMarkers(q.question || ""),
+          options: Array.isArray(q.options)
+            ? q.options.map((o) => stripTemplateMarkers(String(o || "")))
+            : [],
+          correctIndex: Math.max(
+            0,
+            Math.min(
+              Math.max(0, (q.options?.length || 4) - 1),
+              Number(q.correctIndex) || 0
+            )
+          ),
+          explanation: stripTemplateMarkers(q.explanation || ""),
+          optionFeedback: Array.isArray(q.optionFeedback)
+            ? q.optionFeedback.map((fb) => stripTemplateMarkers(String(fb || "")))
+            : undefined,
+          cloCode: stripTemplateMarkers(q.cloCode || "CLO1"),
+          bloomLevel: stripTemplateMarkers(q.bloomLevel || "Hiểu"),
+        }))
+      : [],
+    essayQuestions: Array.isArray(parsed.essayQuestions)
+      ? parsed.essayQuestions.map((eq) => ({
+          prompt: stripTemplateMarkers(eq.prompt || ""),
+          gradingGuide: stripTemplateMarkers(eq.gradingGuide || ""),
+          cloCode: stripTemplateMarkers(eq.cloCode || "CLO1"),
+          bloomLevel: stripTemplateMarkers(eq.bloomLevel || "Vận dụng"),
+        }))
+      : [],
+    flashcards: Array.isArray(parsed.flashcards)
+      ? parsed.flashcards
+          .filter((fc) => fc && (fc.front || fc.back))
+          .map((fc, idx) => ({
+            id: fc.id || `fc_${idx + 1}`,
+            front: stripTemplateMarkers(fc.front || ""),
+            back: stripTemplateMarkers(fc.back || ""),
+            cloCode: fc.cloCode ? stripTemplateMarkers(fc.cloCode) : undefined,
+            hint: fc.hint ? stripTemplateMarkers(fc.hint) : undefined,
+          }))
+      : [],
+  };
+}
+
+/**
+ * Targeted Agent 4 Surgical Repair (Vòng lặp tự sửa chất lượng bài giảng):
+ * Chỉ nâng cấp đúng các mục/tiêu chí bị trượt Cổng 3 hoặc điểm Rubric thấp,
+ * giữ nguyên những mục đã tốt và khóa 100% cấu trúc mẫu tải lên.
+ */
+export async function runTargetedAgent4ContentRepair({
+  templateData,
+  gateData,
+  currentContent,
+  repairInstructions,
+}: {
+  templateData: VutechTemplateData;
+  gateData: PendingPipelineGate;
+  currentContent: {
+    lessonObjectives: string[];
+    lessonSections: LessonSection[];
+    templateAlignedBlocks: TemplateAlignedBlock[];
+    references: string[];
+  };
+  repairInstructions: string;
+}): Promise<{
+  lessonObjectives: string[];
+  lessonSections: LessonSection[];
+  templateAlignedBlocks: TemplateAlignedBlock[];
+  references: string[];
+}> {
+  const isUploadedTemplate = templateData.source === "upload";
+  const cleanedHeadings = (templateData.detectedHeadings || []).filter(
+    (h) => !isInternalTemplateMarker(h)
+  );
+
+  const parsed = await runGeminiJsonPrompt<{
+    lessonObjectives?: string[];
+    lessonSections?: LessonSection[];
+    templateAlignedBlocks?: TemplateAlignedBlock[];
+    references?: string[];
+  }>({
+    systemInstruction: VUTECH_SYSTEM_PROMPT,
+    maxOutputTokens: 16384,
+    prompt: `Vai trò: Agent 4 (Chế độ Tự Khắc Phục Trúng Đích — Surgical Repair).
+Bài giảng "${gateData.lessonTitle}" (${gateData.course.code} - ${gateData.course.name}) vừa qua kiểm định Cổng 3 (12 luật) & Rubric 28 điểm và CẦN KHẮC PHỤC CHÍNH XÁC các điểm yếu sau:
+
+DANH SÁCH LỖI BẮT BUỘC PHẢI SỬA TRIỆT ĐỂ:
+${repairInstructions}
+
+RÀNG BUỘC:
+- GIỮ NGUYÊN những phần/mục đã viết tốt và sâu sắc; CHỈ mở rộng, bổ sung hoặc chuẩn hóa lại đúng các mục/trường còn thiếu lỗi nêu trên.
+- Đảm bảo tổng số mục trong lessonSections từ 4 đến 7 mục: Mục 1 là "warmup", các mục giữa là "main" (mỗi mục >= 380 ký tự toàn văn kèm contextHook, examples đầy đủ, callToAction, slideContent, speakerNotes), có "activity", và mục cuối là "summary".
+- Không còn bất kỳ dấu giữ chỗ [...], {{...}} hay thẻ nguồn rác nào.
+${
+  isUploadedTemplate && cleanedHeadings.length > 0
+    ? `- BẮT BUỘC giữ đúng 100% thứ tự và tên đề mục mẫu tải lên: ${JSON.stringify(cleanedHeadings)}`
+    : ""
+}
+
+BẢN HIỆN TẠI CẦN NÂNG CẤP:
+- Mục tiêu: ${JSON.stringify(currentContent.lessonObjectives)}
+- Các mục nội dung: ${JSON.stringify(currentContent.lessonSections).slice(0, 14000)}
+- Tài liệu tham khảo: ${JSON.stringify(currentContent.references)}
+- Các khối mẫu hiện tại: ${JSON.stringify(
+      currentContent.templateAlignedBlocks.map((b) => ({
+        heading: b.heading,
+        blockType: b.blockType,
+        paragraphsCount: b.paragraphs?.length || 0,
+      }))
+    )}
+
+Trả về JSON hợp lệ hoàn chỉnh (không bọc markdown) gồm:
+{
+  "lessonObjectives": ["..."],
+  "lessonSections": [
+    {
+      "sectionType": "warmup | main | activity | summary",
+      "heading": "...",
+      "durationMinutes": "...",
+      "contextHook": "...",
+      "content": "...",
+      "examples": "...",
+      "callToAction": "...",
+      "keyTakeaways": ["..."],
+      "slideContent": "...",
+      "speakerNotes": "...",
+      "sourceReference": "..."
+    }
+  ],
+  "templateAlignedBlocks": [
+    {
+      "heading": "...",
+      "blockType": "header | info | table | section | assessment | references",
+      "paragraphs": ["..."],
+      "tableHeaders": ["..."],
+      "tableRows": [["..."]]
+    }
+  ],
+  "references": ["..."]
+}`,
+  });
+
+  const nextObjectives =
+    Array.isArray(parsed.lessonObjectives) && parsed.lessonObjectives.length > 0
+      ? parsed.lessonObjectives
+          .map((o) => stripTemplateMarkers(String(o || "")))
+          .filter(Boolean)
+      : currentContent.lessonObjectives;
+
+  const nextSections: LessonSection[] =
+    Array.isArray(parsed.lessonSections) && parsed.lessonSections.length > 0
+      ? parsed.lessonSections.map((s) => ({
+          ...s,
+          heading: stripTemplateMarkers(s.heading || ""),
+          contextHook: s.contextHook ? stripTemplateMarkers(s.contextHook) : undefined,
+          content: stripTemplateMarkers(s.content || ""),
+          examples: s.examples ? stripTemplateMarkers(s.examples) : undefined,
+          callToAction: s.callToAction ? stripTemplateMarkers(s.callToAction) : undefined,
+          keyTakeaways: Array.isArray(s.keyTakeaways)
+            ? s.keyTakeaways.map((k) => stripTemplateMarkers(String(k || ""))).filter(Boolean)
+            : undefined,
+          slideContent: s.slideContent ? stripTemplateMarkers(s.slideContent) : undefined,
+          speakerNotes: s.speakerNotes ? stripTemplateMarkers(s.speakerNotes) : undefined,
+          sourceReference: s.sourceReference
+            ? stripTemplateMarkers(s.sourceReference)
+            : undefined,
+        }))
+      : currentContent.lessonSections;
+
+  const nextReferences =
+    Array.isArray(parsed.references) && parsed.references.length > 0
+      ? parsed.references
+          .map((r) => stripTemplateMarkers(String(r || "")))
+          .filter(Boolean)
+      : currentContent.references;
+
+  const candidateBlocks: TemplateAlignedBlock[] =
+    Array.isArray(parsed.templateAlignedBlocks) && parsed.templateAlignedBlocks.length > 0
+      ? parsed.templateAlignedBlocks.map((b) => ({
+          heading: stripTemplateMarkers(b.heading || ""),
+          blockType: b.blockType || "section",
+          paragraphs: Array.isArray(b.paragraphs)
+            ? b.paragraphs.map((p) => stripTemplateMarkers(String(p || ""))).filter(Boolean)
+            : [],
+          tableHeaders: Array.isArray(b.tableHeaders)
+            ? b.tableHeaders.map((h) => stripTemplateMarkers(String(h || "")))
+            : undefined,
+          tableRows: Array.isArray(b.tableRows)
+            ? b.tableRows.map((row) =>
+                Array.isArray(row)
+                  ? row.map((c) => stripTemplateMarkers(String(c || "")))
+                  : []
+              )
+            : undefined,
+        }))
+      : currentContent.templateAlignedBlocks;
+
+  const syncedBlocks = isUploadedTemplate
+    ? cleanedHeadings.length > 0
+      ? enforceTemplateLockOnBlocks(candidateBlocks, cleanedHeadings, nextSections)
+      : candidateBlocks
+    : ensureDetailedContentInBlocks(candidateBlocks, nextSections);
+
+  return {
+    lessonObjectives: nextObjectives,
+    lessonSections: nextSections,
+    templateAlignedBlocks: syncedBlocks,
+    references: nextReferences,
   };
 }
 
@@ -1329,6 +1647,8 @@ export async function runAgent6QualityGateReviewer({
   lessonObjectives,
   lessonSections,
   assessments,
+  gate3Report,
+  targetScore = 21,
 }: {
   lessonTitle: string;
   mappings: PloCloMappingRow[];
@@ -1336,7 +1656,18 @@ export async function runAgent6QualityGateReviewer({
   lessonObjectives: string[];
   lessonSections: LessonSection[];
   assessments: LessonAssessments;
+  gate3Report?: Gate3ValidationReport;
+  targetScore?: number;
 }): Promise<RubricReport> {
+  const gate3Evidence = gate3Report
+    ? `\nBẰNG CHỨNG KIỂM ĐỊNH CỨNG CỔNG 3 (${gate3Report.passedCount}/${gate3Report.totalRules} luật đạt — KHÔNG ĐƯỢC CHẤM ĐIỂM CAO TRÁI VỚI BẰNG CHỨNG NÀY):\n${gate3Report.rules
+        .map(
+          (r) =>
+            `  ${r.order}. [${r.passed ? "ĐẠT" : "TRƯỢT"}] ${r.title}: ${r.detail}`
+        )
+        .join("\n")}`
+    : "";
+
   const parsed = await runGeminiJsonPrompt<{
     criteria?: Array<{
       name: string;
@@ -1348,27 +1679,36 @@ export async function runAgent6QualityGateReviewer({
     actionableRecommendations?: string[];
   }>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Vai trò: Agent 6 - Quality Gate Reviewer (Thẩm định học liệu chuẩn VUTECH theo Rubric 7 tiêu chí, mỗi tiêu chí tối đa 4 điểm -> Tổng thang 28 điểm, ngưỡng đạt >= 21/28).
+    prompt: `Vai trò: Agent 6 - Quality Gate Reviewer (Thẩm định nghiêm khắc chuẩn Nhà máy Tri thức theo Rubric 7 tiêu chí × 4 điểm = 28 điểm, ngưỡng đạt >= ${targetScore}/28 và KHÔNG có tiêu chí <= 2/4).
 
 7 tiêu chí bắt buộc đánh giá:
 1. Sự liên kết PLO – CLO – Bloom
 2. Tính chuẩn xác và độ sâu chuyên môn
 3. Bám sát giáo trình & ví dụ thực tiễn
-4. Phân nhịp nhận thức sư phạm (15–20' / 3–7')
-5. Cấu trúc chuẩn Mẫu bài giảng VUTECH
-6. Chất lượng câu hỏi lượng giá gắn CLO
+4. Phân nhịp nhận thức sư phạm (15–20' & cấu trúc 3C)
+5. Cấu trúc chuẩn Mẫu bài giảng VUTECH & Slide/Notes
+6. Chất lượng gói lượng giá & Flashcards gắn CLO
 7. Tính rõ ràng, chuẩn mực ngôn ngữ sư phạm
+${gate3Evidence}
 
 DỮ LIỆU BÀI GIẢNG "${lessonTitle}":
 - Mục tiêu: ${JSON.stringify(lessonObjectives)}
 - Ánh xạ: ${JSON.stringify(mappings)}
 - Phân nhịp: ${JSON.stringify(pacing)}
-- Số mục nội dung: ${lessonSections.length}, độ dài nội dung: ${JSON.stringify(
-      lessonSections.map((s) => ({ heading: s.heading, len: s.content.length, hasEx: Boolean(s.examples) }))
+- Các mục nội dung: ${JSON.stringify(
+      lessonSections.map((s) => ({
+        type: s.sectionType,
+        heading: s.heading,
+        duration: s.durationMinutes,
+        len: s.content.length,
+        has3C: Boolean(s.contextHook && s.callToAction),
+        hasEx: Boolean(s.examples && s.examples.length >= 50),
+        hasSlideNotes: Boolean(s.slideContent && s.speakerNotes),
+      }))
     )}
-- Lượng giá: ${assessments.warmupQuestions.length} đầu giờ, ${assessments.midLessonQuestions.length} giữa giờ, ${assessments.mcqQuestions.length} trắc nghiệm, ${assessments.essayQuestions.length} tự luận.
+- Lượng giá: ${assessments.warmupQuestions.length} khởi động, ${assessments.midLessonQuestions.length} giữa giờ, ${assessments.mcqQuestions.length} trắc nghiệm, ${assessments.essayQuestions.length} tự luận, ${assessments.flashcards?.length || 0} flashcards.
 
-Hãy chấm điểm khách quan, công tâm. Trả về JSON hợp lệ (không bọc markdown):
+Hãy chấm điểm khách quan, nghiêm khắc (không chấm nương tay). Trả về JSON hợp lệ (không bọc markdown):
 {
   "criteria": [
     {"name": "1. Sự liên kết PLO – CLO – Bloom", "score": 4, "maxScore": 4, "comment": "..."}
@@ -1387,17 +1727,20 @@ Hãy chấm điểm khách quan, công tâm. Trả về JSON hợp lệ (không 
 
   const totalScore = criteria.reduce((sum, c) => sum + c.score, 0);
   const maxScore = criteria.length > 0 ? criteria.length * 4 : 28;
-
-  return {
+  const rawRubric: RubricReport = {
     totalScore,
     maxScore,
-    passed: totalScore >= 21,
+    passed: totalScore >= targetScore,
     overallVerdict: parsed.overallVerdict || "",
     criteria,
     actionableRecommendations: Array.isArray(parsed.actionableRecommendations)
       ? parsed.actionableRecommendations
       : [],
   };
+
+  return gate3Report
+    ? applyEvidenceCeilingToRubric(rawRubric, gate3Report, targetScore)
+    : rawRubric;
 }
 
 export async function refineMaterialAndRegradeWithAI({
@@ -1533,44 +1876,234 @@ Trả về JSON hợp lệ (không bọc markdown) chứa bản học liệu đ�
   };
 }
 
+const VALID_SLIDE_LAYOUTS: SlideLayoutType[] = [
+  "section_hero",
+  "split_cards",
+  "process_flow",
+  "comparison_grid",
+  "kpi_highlights",
+  "worked_example",
+  "quiz_interactive",
+  "summary_takeaways",
+];
+
 export async function generateSlidesWithAI(
   material: DigitalMaterial
 ): Promise<SlideItem[]> {
   const parsed = await runGeminiJsonPrompt<SlideItem[]>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
-    prompt: `Hãy chuyển hóa bài giảng "${material.lessonTitle}" (${material.courseCode} - ${material.courseName}) thành bộ Slide thuyết trình sư phạm (6–10 slide) bằng Tiếng Việt.
-Mỗi slide gồm:
-- Tiêu đề rõ ràng
-- 3–4 gạch đầu dòng súc tích (không viết thành đoạn văn dài trên slide)
-- Gợi ý sơ đồ / hình ảnh minh họa (chỉ mô tả bằng văn bản, tuyệt đối không tạo URL ảnh)
-- Ghi chú lời giảng (Speaker Notes) chi tiết để giảng viên trình bày trên lớp.
+    maxOutputTokens: 12000,
+    prompt: `Vai trò: Chuyên gia Thiết kế Đồ họa Slide Học thuật (Presentation UI/UX Designer) của VUTECH.
+Hãy chuyển hóa bài giảng "${material.lessonTitle}" (${material.courseCode} - ${material.courseName}) thành bộ Slide thuyết trình chuẩn Graphic Design / UI-UX (8–11 slide) bằng Tiếng Việt.
+
+NGUYÊN TẮC ĐỒ HỌA & UI/UX BẮT BUỘC:
+1. Kỷ luật 1 Slide = 1 Thông điệp cốt lõi (keyMessage ≤ 18 từ). KHÔNG bao giờ nhồi đoạn văn dài lên slide — mỗi bullet tối đa 12–16 từ!
+2. ĐA DẠNG BỐ CỤC ĐỒ HỌA (tuyệt đối KHÔNG dùng lặp cùng 1 layout cho 2 slide liền kề!), chọn đúng loại layout phù hợp nội dung từng trang:
+   - "section_hero": Slide mở bài / đặt vấn đề hấp dẫn (Context Hook + Mục tiêu).
+   - "kpi_highlights": 3–4 thẻ trụ cột nổi bật có giá trị/ký hiệu/công thức lớn (highlightStats: [{value, label, caption}]).
+   - "process_flow": Sơ đồ quy trình / kiến trúc 3–5 bước nối mũi tên đồ họa (diagramNodes: [{step, title, detail}]).
+   - "comparison_grid": Bảng thẻ so sánh 2 vế song song (comparison: {leftTitle, leftPoints, rightTitle, rightPoints}).
+   - "worked_example": Minh họa bài toán / mã nguồn / tình huống thực tế (bullets = đề bài/ngữ cảnh; codeOrFormula = mã nguồn/công thức/lời giải hiển thị trong khung tối nổi bật).
+   - "split_cards": Bố cục 2 cột thẻ có đánh số + khối điểm nhấn cốt lõi (keyMessage).
+   - "quiz_interactive": 1 slide kiểm tra nhanh giữa/cuối giờ gồm câu hỏi (subtitle) + 4 ô lựa chọn A/B/C/D (quizOptions: 4 phương án ngắn; KHÔNG lộ đáp án trên mặt slide, để đáp án trong speakerNotes!).
+   - "summary_takeaways": Slide tổng kết 3 thông điệp lớn + nhiệm vụ vận dụng (Call to Action).
+3. Mọi lời giảng chi tiết đặt trong "speakerNotes". "visualSuggestion" chỉ là ghi chú phụ cho giảng viên (không hiển thị thô trên mặt slide).
 
 DỮ LIỆU BÀI GIẢNG:
 - Mục tiêu: ${JSON.stringify(material.lessonObjectives)}
 - Ánh xạ: ${JSON.stringify(material.mappings)}
-- Nội dung: ${JSON.stringify(material.lessonSections)}
+- Khối tri thức KB: ${JSON.stringify(material.grounding?.knowledgeBlocks || material.grounding?.keyConcepts || [])}
+- Nội dung: ${JSON.stringify(
+      material.lessonSections.map((s) => ({
+        type: s.sectionType,
+        heading: s.heading,
+        contextHook: s.contextHook,
+        slideContent: s.slideContent,
+        examples: s.examples?.slice(0, 600),
+        callToAction: s.callToAction,
+        keyTakeaways: s.keyTakeaways,
+      }))
+    )}
+- Câu hỏi mẫu: ${JSON.stringify(material.assessments.mcqQuestions.slice(0, 2))}
 
 Trả về JSON hợp lệ dạng mảng (không bọc markdown):
 [
   {
     "slideNumber": 1,
-    "title": "...",
-    "bullets": ["Ý chính 1", "Ý chính 2", "Ý chính 3"],
-    "visualSuggestion": "Mô tả sơ đồ khối / biểu đồ / hình minh họa đề xuất",
-    "speakerNotes": "Lời giảng chi tiết của giảng viên cho slide này..."
+    "layout": "section_hero | kpi_highlights | process_flow | comparison_grid | worked_example | split_cards | quiz_interactive | summary_takeaways",
+    "title": "Tiêu đề ngắn gọn sắc nét <= 10 từ",
+    "subtitle": "Câu dẫn / ngữ cảnh ngắn gọn",
+    "cloTag": "CLO1",
+    "keyMessage": "Thông điệp cốt lõi 1 câu <= 18 từ",
+    "bullets": ["Ý gọn 1 (<=15 từ)", "Ý gọn 2", "Ý gọn 3"],
+    "diagramNodes": [{"step": "01", "title": "Bước 1", "detail": "Mô tả gọn <= 14 từ"}],
+    "comparison": {"leftTitle": "Vế A", "leftPoints": ["..."], "rightTitle": "Vế B", "rightPoints": ["..."]},
+    "highlightStats": [{"value": "3C", "label": "Cấu trúc chuẩn", "caption": "Context - Content - CTA"}],
+    "codeOrFormula": "Công thức hoặc đoạn mã minh họa (chỉ dùng cho worked_example)",
+    "quizOptions": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
+    "visualSuggestion": "Ghi chú thêm cho giảng viên nếu muốn chèn ảnh/sơ đồ thực tế",
+    "speakerNotes": "Lời giảng chi tiết tự nhiên để trình bày trên lớp..."
   }
 ]`,
   });
 
+  const fallbackOrder: SlideLayoutType[] = [
+    "section_hero",
+    "kpi_highlights",
+    "process_flow",
+    "split_cards",
+    "comparison_grid",
+    "worked_example",
+    "quiz_interactive",
+    "summary_takeaways",
+  ];
+
   return Array.isArray(parsed)
-    ? parsed.map((s, idx) => ({
-        slideNumber: Number(s.slideNumber) || idx + 1,
-        title: s.title || `Slide ${idx + 1}`,
-        bullets: Array.isArray(s.bullets) ? s.bullets : [],
-        visualSuggestion: s.visualSuggestion || "",
-        speakerNotes: s.speakerNotes || "",
-      }))
+    ? parsed.map((s, idx) => {
+        const rawLayout = s.layout as SlideLayoutType;
+        const layout = VALID_SLIDE_LAYOUTS.includes(rawLayout)
+          ? rawLayout
+          : fallbackOrder[idx % fallbackOrder.length];
+        return {
+          slideNumber: Number(s.slideNumber) || idx + 1,
+          layout,
+          title: stripTemplateMarkers(s.title || `Slide ${idx + 1}`),
+          subtitle: s.subtitle ? stripTemplateMarkers(s.subtitle) : undefined,
+          cloTag: s.cloTag ? stripTemplateMarkers(s.cloTag) : undefined,
+          keyMessage: s.keyMessage ? stripTemplateMarkers(s.keyMessage) : undefined,
+          bullets: Array.isArray(s.bullets)
+            ? s.bullets.map((b) => stripTemplateMarkers(String(b || ""))).filter(Boolean)
+            : [],
+          diagramNodes: Array.isArray(s.diagramNodes)
+            ? s.diagramNodes
+                .filter((n) => n && (n.title || n.detail))
+                .slice(0, 5)
+                .map((n, ni) => ({
+                  step: n.step || `0${ni + 1}`,
+                  title: stripTemplateMarkers(n.title || ""),
+                  detail: stripTemplateMarkers(n.detail || ""),
+                }))
+            : undefined,
+          comparison:
+            s.comparison && (s.comparison.leftTitle || s.comparison.rightTitle)
+              ? {
+                  leftTitle: stripTemplateMarkers(s.comparison.leftTitle || "Khía cạnh A"),
+                  leftPoints: Array.isArray(s.comparison.leftPoints)
+                    ? s.comparison.leftPoints.map((p) => stripTemplateMarkers(String(p || "")))
+                    : [],
+                  rightTitle: stripTemplateMarkers(s.comparison.rightTitle || "Khía cạnh B"),
+                  rightPoints: Array.isArray(s.comparison.rightPoints)
+                    ? s.comparison.rightPoints.map((p) => stripTemplateMarkers(String(p || "")))
+                    : [],
+                }
+              : undefined,
+          highlightStats: Array.isArray(s.highlightStats)
+            ? s.highlightStats
+                .filter((h) => h && (h.value || h.label))
+                .slice(0, 4)
+                .map((h) => ({
+                  value: stripTemplateMarkers(h.value || ""),
+                  label: stripTemplateMarkers(h.label || ""),
+                  caption: h.caption ? stripTemplateMarkers(h.caption) : undefined,
+                }))
+            : undefined,
+          codeOrFormula: s.codeOrFormula
+            ? stripTemplateMarkers(s.codeOrFormula)
+            : undefined,
+          quizOptions: Array.isArray(s.quizOptions)
+            ? s.quizOptions.map((o) => stripTemplateMarkers(String(o || ""))).slice(0, 4)
+            : undefined,
+          visualSuggestion: stripTemplateMarkers(s.visualSuggestion || ""),
+          speakerNotes: stripTemplateMarkers(s.speakerNotes || ""),
+        };
+      })
     : [];
+}
+
+export interface GeneratedCustomDossier {
+  documentTitle: string;
+  subtitle: string;
+  sections: Array<{
+    heading: string;
+    paragraphs: string[];
+    tableHeaders?: string[];
+    tableRows?: string[][];
+  }>;
+}
+
+/**
+ * Tạo hồ sơ giảng dạy bổ trợ theo yêu cầu tùy chọn của Giảng viên
+ * (VD: Phiếu chấm thực hành 10 điểm, Đề kiểm tra 15 phút, Hướng dẫn tự học, Kịch bản hoạt động nhóm...)
+ */
+export async function generateCustomDossierWithAI({
+  material,
+  requestPrompt,
+}: {
+  material: DigitalMaterial;
+  requestPrompt: string;
+}): Promise<GeneratedCustomDossier> {
+  const parsed = await runGeminiJsonPrompt<Partial<GeneratedCustomDossier>>({
+    systemInstruction: VUTECH_SYSTEM_PROMPT,
+    maxOutputTokens: 12000,
+    prompt: `Vai trò: Chuyên gia xây dựng Hồ sơ Giảng dạy Đại học VUTECH.
+Giảng viên yêu cầu thiết kế thêm một hồ sơ giảng dạy gắn trực tiếp với bài giảng sau:
+- Học phần: ${material.courseCode} — ${material.courseName} (${material.credits} TC, ${material.faculty})
+- Bài học: ${material.lessonTitle}
+- Ánh xạ CLO/PLO: ${JSON.stringify(material.mappings)}
+- Mục tiêu: ${JSON.stringify(material.lessonObjectives)}
+- Nội dung cốt lõi: ${JSON.stringify(
+      material.lessonSections.map((s) => ({
+        heading: s.heading,
+        content: s.content.slice(0, 600),
+        examples: s.examples?.slice(0, 400),
+        callToAction: s.callToAction,
+      }))
+    )}
+
+YÊU CẦU CỤ THỂ CỦA GIẢNG VIÊN:
+${requestPrompt}
+
+Hãy biên soạn toàn văn hồ sơ hoàn chỉnh, trang trọng, sẵn sàng in phát cho sinh viên hoặc nộp bộ môn, trình bày có bảng biểu hợp lý nếu cần. Trả về JSON hợp lệ (không bọc markdown):
+{
+  "documentTitle": "TÊN HỒ SƠ VIẾT HOA CHUẨN HÀNH CHÍNH VUTECH",
+  "subtitle": "Dòng mô tả ngắn (VD: Học phần · Thời gian làm bài / Hướng dẫn sử dụng)",
+  "sections": [
+    {
+      "heading": "I. Tên mục...",
+      "paragraphs": ["Đoạn văn / câu hỏi / hướng dẫn chi tiết..."],
+      "tableHeaders": ["Cột 1 (nếu có bảng)"],
+      "tableRows": [["Ô 1", "Ô 2"]]
+    }
+  ]
+}`,
+  });
+
+  return {
+    documentTitle: stripTemplateMarkers(
+      parsed.documentTitle || `HỒ SƠ GIẢNG DẠY: ${material.lessonTitle.toUpperCase()}`
+    ),
+    subtitle: stripTemplateMarkers(
+      parsed.subtitle || `${material.courseCode} — ${material.courseName}`
+    ),
+    sections: Array.isArray(parsed.sections)
+      ? parsed.sections.map((s) => ({
+          heading: stripTemplateMarkers(s.heading || ""),
+          paragraphs: Array.isArray(s.paragraphs)
+            ? s.paragraphs.map((p) => stripTemplateMarkers(String(p || ""))).filter(Boolean)
+            : [],
+          tableHeaders: Array.isArray(s.tableHeaders)
+            ? s.tableHeaders.map((h) => stripTemplateMarkers(String(h || "")))
+            : undefined,
+          tableRows: Array.isArray(s.tableRows)
+            ? s.tableRows.map((row) =>
+                Array.isArray(row)
+                  ? row.map((c) => stripTemplateMarkers(String(c || "")))
+                  : []
+              )
+            : undefined,
+        }))
+      : [],
+  };
 }
 
 export async function generateVideoScenesWithAI(

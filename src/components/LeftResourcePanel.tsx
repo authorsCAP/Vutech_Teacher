@@ -28,6 +28,7 @@ import type {
   CourseSchedule,
   DigitalMaterial,
   PloMatrixData,
+  QualityLoopConfig,
   ScheduleRow,
   SupplementaryMaterialItem,
   VutechTemplateData,
@@ -68,6 +69,7 @@ interface LeftResourcePanelProps {
   supplementaryDocs: SupplementaryMaterialItem[];
   lecturerIdeas: string;
   allowStandardKnowledgeFallback: boolean;
+  qualityLoopConfig: QualityLoopConfig;
   isDesigningTemplate: boolean;
   isAddingCourse: boolean;
   isPipelineRunning: boolean;
@@ -108,6 +110,7 @@ interface LeftResourcePanelProps {
   onRemoveSupplementaryDoc: (id: string) => void;
   onLecturerIdeasChange: (val: string) => void;
   onToggleStandardKnowledgeFallback: (val: boolean) => void;
+  onQualityLoopConfigChange: (next: QualityLoopConfig) => void;
   onLaunchAgents: () => void;
   onOpenSavedMaterial: (materialId: string) => void;
   onNotifyError: (message: string) => void;
@@ -130,6 +133,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   supplementaryDocs,
   lecturerIdeas,
   allowStandardKnowledgeFallback,
+  qualityLoopConfig,
   isDesigningTemplate,
   isAddingCourse,
   isPipelineRunning,
@@ -154,6 +158,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
   onRemoveSupplementaryDoc,
   onLecturerIdeasChange,
   onToggleStandardKnowledgeFallback,
+  onQualityLoopConfigChange,
   onLaunchAgents,
   onOpenSavedMaterial,
   onNotifyError,
@@ -290,6 +295,16 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
       } else if (target === "syllabus") {
         setSyllabusText(text);
         setSyllabusFileName(file.name);
+        if (!courseName.trim()) {
+          const guessedName = file.name
+            .replace(/\.[^.]+$/, "")
+            .replace(/[_-]+/g, " ")
+            .replace(/^(de cuong|dcct|syllabus)\s*/i, "")
+            .trim();
+          if (guessedName.length >= 3) {
+            setCourseName(guessedName);
+          }
+        }
       } else if (target === "main_textbook") {
         onSaveMainTextbook(text, file.name);
       }
@@ -640,6 +655,25 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                 modalSubtitle="Dán hoặc chỉnh sửa danh mục chuẩn đầu ra PLO và ma trận đóng góp học phần"
                 placeholder="Dán Danh mục Chuẩn đầu ra PLO và Ma trận đóng góp học phần tại đây..."
               />
+
+              {!isCreatingNewPlo && ploData && ploData.ploItems.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {ploData.ploItems.slice(0, 8).map((item, idx) => (
+                    <span
+                      key={idx}
+                      title={item.description}
+                      className="px-1.5 py-0.5 text-[10px] font-semibold bg-blue-50 text-[#1E3A8A] border border-blue-200 rounded"
+                    >
+                      {item.code}
+                    </span>
+                  ))}
+                  {ploData.ploItems.length > 8 && (
+                    <span className="text-[10px] text-slate-500 self-center">
+                      +{ploData.ploItems.length - 8} PLO
+                    </span>
+                  )}
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-500 tabular-nums">
@@ -1173,6 +1207,29 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
+                      </div>
+                      <div className="mt-2 pt-2 border-t border-slate-100 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectCourseId(c.id);
+                            onOpenScheduleBuilder();
+                          }}
+                          className="flex-1 h-7 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors"
+                        >
+                          <CalendarDays className="w-3 h-3 shrink-0" />
+                          <span>{c.schedule ? `Sửa lịch (${c.schedule.scheduledCount} buổi)` : "Tạo lịch trình"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectCourseId(c.id);
+                            setOpenTier(3);
+                          }}
+                          className="h-7 px-2.5 text-[11px] font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] rounded-md transition-colors shrink-0"
+                        >
+                          Soạn bài →
+                        </button>
                       </div>
                     </div>
                   );
@@ -1879,6 +1936,62 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
                     ? "✓ Đã đủ Tên bài & Tài liệu/Ý tưởng bài giảng"
                     : "• Cần nhập Tên bài & Tài liệu chính / Bổ sung / Ý tưởng"}
                 </span>
+              </div>
+            </div>
+
+            {/* Cấu hình Kiểm định Cổng 3 & Vòng lặp Tự sửa AI */}
+            <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded-lg space-y-2 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[#1E3A8A] flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>Kiểm định &amp; Vòng lặp Đạt chuẩn</span>
+                </span>
+                <span className="text-[10px] font-semibold text-blue-800 bg-white px-1.5 py-0.5 rounded border border-blue-200">
+                  12 luật + Rubric 28đ
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Ngưỡng Rubric đạt
+                  </label>
+                  <select
+                    value={qualityLoopConfig.targetRubricScore}
+                    onChange={(e) =>
+                      onQualityLoopConfigChange({
+                        ...qualityLoopConfig,
+                        targetRubricScore: Number(e.target.value) === 24 ? 24 : 21,
+                      })
+                    }
+                    className="w-full h-7 px-2 text-[11px] font-semibold bg-white border border-blue-200 rounded text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1E3A8A]"
+                  >
+                    <option value={21}>Chuẩn bài báo (≥ 21/28)</option>
+                    <option value={24}>Nâng cao (≥ 24/28)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Vòng tự lặp sửa AI
+                  </label>
+                  <select
+                    value={qualityLoopConfig.maxAutoLoops}
+                    onChange={(e) =>
+                      onQualityLoopConfigChange({
+                        ...qualityLoopConfig,
+                        maxAutoLoops: Math.max(
+                          0,
+                          Math.min(3, Number(e.target.value) || 0)
+                        ) as 0 | 1 | 2 | 3,
+                      })
+                    }
+                    className="w-full h-7 px-2 text-[11px] font-semibold bg-white border border-blue-200 rounded text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1E3A8A]"
+                  >
+                    <option value={0}>Tắt (chạy 1 lượt)</option>
+                    <option value={1}>Tối đa 1 vòng sửa</option>
+                    <option value={2}>Tối đa 2 vòng (Khuyên dùng)</option>
+                    <option value={3}>Tối đa 3 vòng (Chặt)</option>
+                  </select>
+                </div>
               </div>
             </div>
 

@@ -2,21 +2,15 @@ import React, { useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
-  Award,
   Check,
   CheckCircle2,
   ClipboardCheck,
-  Code2,
   Download,
   Eye,
-  FileCheck2,
   FileImage,
-  FileJson,
-  FileSpreadsheet,
   FileText,
   Film,
   KeyRound,
-  Layers,
   Loader2,
   LogIn,
   MessageSquare,
@@ -25,7 +19,6 @@ import {
   Presentation,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   Square,
   Volume2,
@@ -41,6 +34,7 @@ import type {
   OutputFormatKey,
   PacingSegment,
   PendingPipelineGate,
+  PipelineLogEntry,
   PloCloMappingRow,
   PreviewFormatTab,
   SelectedOutputsConfig,
@@ -54,16 +48,10 @@ import {
 } from "../utils/mediaExporters";
 import { stripTemplateMarkers } from "../utils/fileReader";
 import { evaluateGate3Rules } from "../utils/qualityGateEngine";
-import {
-  downloadContentJsonV3,
-  downloadGoogleFormsQuizScript,
-  exportPracticeWorksheetDocx,
-  exportQualityAuditReportDocx,
-  exportQuestionBankDocx,
-} from "../utils/dossierExporters";
-import { ExpandableTextarea } from "./ExpandableTextarea";
+import { QualityCheckReportCard } from "./QualityCheckReportCard";
 import { SlideDeckPreview } from "./SlideDeckPreview";
 import { VutechLogo } from "./VutechLogo";
+import { WorkflowProgressTracker } from "./WorkflowProgressTracker";
 
 interface CenterWorkbenchProps {
   isGeminiConnected: boolean;
@@ -80,8 +68,15 @@ interface CenterWorkbenchProps {
   activePreviewTab: PreviewFormatTab;
   refinementPrompt: string;
   isRefining: boolean;
+  isCheckingQuality?: boolean;
   isRepairingQuality?: boolean;
   isGeneratingDossier?: boolean;
+  pipelineLogs?: PipelineLogEntry[];
+  pipelineStartedAt?: number | null;
+  pipelineFinishedDurationSec?: number | null;
+  activeActivityLabel?: string | null;
+  sessionApiCalls?: number;
+  aiCheckAutoExpandSeq?: number;
   isGeneratingSlides: boolean;
   isGeneratingVideo: boolean;
   isGeneratingPdfJpg: boolean;
@@ -91,6 +86,7 @@ interface CenterWorkbenchProps {
   isRunningMaterialAction: boolean;
   errorMessage: string | null;
   onToggleOutputFormat: (key: OutputFormatKey) => void;
+  onClearPipelineLogs?: () => void;
   onOpenAuthModal: () => void;
   onFocusTier?: (tier: 1 | 2 | 3) => void;
   onQuickOpenReadView?: (mat: DigitalMaterial, format: ArtifactFormatKey) => void;
@@ -103,6 +99,7 @@ interface CenterWorkbenchProps {
   onPreviewTabChange: (tab: PreviewFormatTab) => void;
   onRefinementPromptChange: (val: string) => void;
   onRefineAndRegrade: () => void;
+  onRunAiQualityCheck?: () => void;
   onRunQualityRepairLoop?: () => void;
   onChangeSlideTheme?: (theme: SlideThemeKey) => void;
   onGenerateCustomDossier?: (prompt: string) => Promise<void>;
@@ -153,8 +150,15 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   activePreviewTab,
   refinementPrompt,
   isRefining,
+  isCheckingQuality = false,
   isRepairingQuality = false,
   isGeneratingDossier = false,
+  pipelineLogs = [],
+  pipelineStartedAt = null,
+  pipelineFinishedDurationSec = null,
+  activeActivityLabel = null,
+  sessionApiCalls = 0,
+  aiCheckAutoExpandSeq = 0,
   isGeneratingSlides,
   isGeneratingVideo,
   isGeneratingPdfJpg,
@@ -164,6 +168,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   isRunningMaterialAction,
   errorMessage,
   onToggleOutputFormat,
+  onClearPipelineLogs,
   onOpenAuthModal,
   onFocusTier,
   onQuickOpenReadView,
@@ -176,6 +181,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onPreviewTabChange,
   onRefinementPromptChange,
   onRefineAndRegrade,
+  onRunAiQualityCheck,
   onRunQualityRepairLoop,
   onChangeSlideTheme,
   onGenerateCustomDossier,
@@ -192,11 +198,16 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onDismissActionResult,
   onDismissError,
 }) => {
-  const [showRubricDetail, setShowRubricDetail] = useState(false);
-  const [showGate3Detail, setShowGate3Detail] = useState(false);
-  const [showDossierDrawer, setShowDossierDrawer] = useState(false);
-  const [customDossierPrompt, setCustomDossierPrompt] = useState("");
   const [isSpeaking, setIsSpeaking] = useState(false);
+
+  const isExportBusy =
+    isGeneratingSlides ||
+    isGeneratingVideo ||
+    isGeneratingPdfJpg ||
+    isGeneratingAudio ||
+    isRenderingMp4 ||
+    isGeneratingDossier ||
+    isRunningMaterialAction;
 
   const liveGate3Report = selectedMaterial
     ? selectedMaterial.gate3Report ||
@@ -293,6 +304,27 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
             />
           </div>
         )}
+
+        {/* Thanh theo dõi 5 giai đoạn + Trạng thái trực tiếp & Nhật ký từng bước */}
+        <WorkflowProgressTracker
+          hasPlo={hasPlo}
+          hasTemplate={hasTemplate}
+          courseCount={courseCount}
+          agentSteps={agentSteps}
+          pendingGate={pendingGate}
+          selectedMaterial={selectedMaterial}
+          isPipelineRunning={isPipelineRunning}
+          isRepairingQuality={isRepairingQuality}
+          isCheckingQuality={isCheckingQuality}
+          isRefining={isRefining}
+          isExportBusy={isExportBusy}
+          activeActivityLabel={activeActivityLabel}
+          pipelineStartedAt={pipelineStartedAt}
+          pipelineFinishedDurationSec={pipelineFinishedDurationSec}
+          sessionApiCalls={sessionApiCalls}
+          pipelineLogs={pipelineLogs}
+          onClearLogs={onClearPipelineLogs}
+        />
 
         {/* Single Source of Truth: Live Active Template Status */}
         {(() => {
@@ -737,329 +769,23 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
           </section>
         )}
 
-        {/* KHUNG TINH CHỈNH & BỔ SUNG HỌC LIỆU */}
-        {selectedMaterial && (
-          <section
-            className={`bg-white rounded-xl border p-4 space-y-3 ${
-              selectedMaterial.rubric.totalScore < 21
-                ? "border-amber-400 bg-amber-50/30"
-                : "border-slate-200"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#1E3A8A]" />
-                <h2 className="font-display text-xs sm:text-sm font-bold text-slate-900">
-                  Khung Tinh chỉnh & Bổ sung Học liệu: {selectedMaterial.lessonTitle} (v
-                  {selectedMaterial.version})
-                </h2>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {liveGate3Report && (
-                  <button
-                    type="button"
-                    onClick={() => setShowGate3Detail((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border tabular-nums ${
-                      liveGate3Report.passed
-                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                        : "bg-amber-50 text-amber-900 border-amber-300"
-                    }`}
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>
-                      Cổng 3: {liveGate3Report.passedCount}/{liveGate3Report.totalRules} luật
-                    </span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowRubricDetail(!showRubricDetail)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border tabular-nums ${
-                    selectedMaterial.rubric.passed
-                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                      : "bg-amber-50 text-amber-900 border-amber-300"
-                  }`}
-                >
-                  <Award className="w-3.5 h-3.5" />
-                  <span>
-                    Rubric: {selectedMaterial.rubric.totalScore}/
-                    {selectedMaterial.rubric.maxScore} —{" "}
-                    {selectedMaterial.rubric.passed ? "Đạt chuẩn" : "Cần nâng cấp"}
-                  </span>
-                </button>
-
-                {onRunQualityRepairLoop &&
-                  (!selectedMaterial.rubric.passed ||
-                    (liveGate3Report && !liveGate3Report.passed)) && (
-                    <button
-                      type="button"
-                      onClick={onRunQualityRepairLoop}
-                      disabled={isRepairingQuality || isRefining}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 rounded-md transition-colors"
-                    >
-                      {isRepairingQuality ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <RefreshCw className="w-3.5 h-3.5" />
-                      )}
-                      <span>
-                        {isRepairingQuality
-                          ? "Đang tự lặp sửa..."
-                          : "Tự sửa 1 vòng đạt chuẩn"}
-                      </span>
-                    </button>
-                  )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowDossierDrawer((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors ${
-                    showDossierDrawer
-                      ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
-                      : "bg-blue-50 text-[#1E3A8A] border-blue-200 hover:bg-blue-100"
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Hồ sơ bổ trợ</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Hồ sơ giảng dạy bổ trợ theo yêu cầu (1 click hoặc AI tùy chọn) */}
-            {showDossierDrawer && (
-              <div className="p-3 bg-blue-50/60 border border-blue-200 rounded-xl space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#1E3A8A]">
-                    Xuất nhanh Bộ Hồ sơ Giảng dạy &amp; Chuẩn trao đổi
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowDossierDrawer(false)}
-                    className="p-1 text-slate-400 hover:text-slate-700 rounded"
-                    aria-label="Đóng hồ sơ bổ trợ"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void exportQuestionBankDocx(selectedMaterial)}
-                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg"
-                  >
-                    <FileCheck2 className="w-3.5 h-3.5 text-[#1E3A8A]" />
-                    <span>Ngân hàng câu hỏi (.docx)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void exportPracticeWorksheetDocx(selectedMaterial)}
-                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Phiếu bài tập SV (.docx)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadGoogleFormsQuizScript(selectedMaterial)}
-                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg"
-                  >
-                    <Code2 className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Google Forms Quiz (.js)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void exportQualityAuditReportDocx(selectedMaterial)}
-                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#1E3A8A]" />
-                    <span>Biên bản kiểm định (.docx)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadContentJsonV3(selectedMaterial)}
-                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg"
-                  >
-                    <FileJson className="w-3.5 h-3.5 text-sky-700" />
-                    <span>Content JSON v3.0</span>
-                  </button>
-                </div>
-
-                {onGenerateCustomDossier && (
-                  <div className="pt-2 border-t border-blue-200/80 space-y-1.5">
-                    <div className="text-[11px] font-semibold text-slate-700">
-                      Hoặc thiết kế thêm Hồ sơ tùy chọn bằng AI (xuất thẳng .docx chuẩn VUTECH):
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {[
-                        "Phiếu chấm bài thực hành thang điểm 10 kèm tiêu chí CLO",
-                        "Đề kiểm tra nhanh 15 phút (10 câu trắc nghiệm + đáp án)",
-                        "Hướng dẫn tự học & chuẩn bị bài ở nhà cho sinh viên",
-                      ].map((preset, pi) => (
-                        <button
-                          key={pi}
-                          type="button"
-                          onClick={() => setCustomDossierPrompt(preset)}
-                          className="px-2 py-0.5 text-[11px] text-[#1E3A8A] bg-white hover:bg-blue-100 border border-blue-200 rounded-md"
-                        >
-                          + {preset}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text"
-                        value={customDossierPrompt}
-                        onChange={(e) => setCustomDossierPrompt(e.target.value)}
-                        placeholder="Nhập tên/yêu cầu hồ sơ muốn tạo thêm (VD: Rubric chấm thuyết trình nhóm, Kịch bản trò chơi khởi động...)"
-                        className="flex-1 h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-                      />
-                      <button
-                        type="button"
-                        disabled={isGeneratingDossier || !customDossierPrompt.trim()}
-                        onClick={() => {
-                          const q = customDossierPrompt.trim();
-                          if (!q) return;
-                          void onGenerateCustomDossier(q).then(() =>
-                            setCustomDossierPrompt("")
-                          );
-                        }}
-                        className="h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-lg shrink-0"
-                      >
-                        {isGeneratingDossier ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Sparkles className="w-3.5 h-3.5" />
-                        )}
-                        <span>
-                          {isGeneratingDossier ? "Đang biên soạn..." : "AI Tạo & Tải .docx"}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Chi tiết 12 Quy tắc Cổng 3 & Nhật ký Vòng lặp tự sửa */}
-            {showGate3Detail && liveGate3Report && (
-              <div className="pt-3 border-t border-slate-200 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-[#1E3A8A]">
-                    Bảng Kiểm định Cổng 3 — 12 Quy tắc Cứng ({liveGate3Report.passedCount}/{liveGate3Report.totalRules} đạt)
-                  </div>
-                  {selectedMaterial.qualityAuditRuns &&
-                    selectedMaterial.qualityAuditRuns.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {selectedMaterial.qualityAuditRuns.map((run) => (
-                          <span
-                            key={run.runIndex}
-                            className={`px-2 py-0.5 text-[11px] font-semibold rounded border tabular-nums ${
-                              run.passed
-                                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                : "bg-amber-50 text-amber-900 border-amber-200"
-                            }`}
-                          >
-                            Vòng {run.runIndex}: {run.gate3PassedCount}/{run.gate3TotalRules} luật · {run.rubricScore}/{run.rubricMax}đ
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {liveGate3Report.rules.map((r) => (
-                    <div
-                      key={r.id}
-                      className={`p-2.5 rounded-lg border text-xs ${
-                        r.passed
-                          ? "bg-emerald-50/50 border-emerald-200 text-slate-800"
-                          : "bg-amber-50/70 border-amber-300 text-amber-950"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 font-semibold">
-                        <span>
-                          {r.order}. {r.title}
-                        </span>
-                        <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                            r.passed
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-amber-200 text-amber-950"
-                          }`}
-                        >
-                          {r.passed ? "ĐẠT" : "CHƯA ĐẠT"}
-                        </span>
-                      </div>
-                      <p className="text-[11px] opacity-90 mt-1">{r.detail}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {!selectedMaterial.rubric.passed && (
-              <p className="text-xs text-amber-900 bg-amber-100/70 border border-amber-200 px-3 py-2 rounded-lg">
-                Học liệu hiện đạt {selectedMaterial.rubric.totalScore}/28 điểm (dưới ngưỡng 21/28). Thầy/Cô vui lòng nhập yêu cầu khắc phục các tiêu chí còn yếu bên dưới để nâng cấp phiên bản mới.
-              </p>
-            )}
-
-            <div className="flex flex-col sm:flex-row sm:items-stretch gap-2.5">
-              <div className="flex-1 min-w-0">
-                <ExpandableTextarea
-                  rows={2}
-                  value={refinementPrompt}
-                  onChange={onRefinementPromptChange}
-                  disabled={isRefining}
-                  modalTitle={`Yêu cầu tinh chỉnh & bổ sung: ${selectedMaterial.lessonTitle}`}
-                  modalSubtitle="Mô tả chi tiết nội dung cần sửa, ví dụ muốn bổ sung hoặc tiêu chí Rubric cần cải thiện"
-                  placeholder="Nhập yêu cầu chỉnh sửa, bổ sung ví dụ, hoặc khắc phục tiêu chí chưa đạt cho học liệu đang chọn..."
-                />
-              </div>
-              <button
-                type="button"
-                onClick={onRefineAndRegrade}
-                disabled={isRefining || !refinementPrompt.trim()}
-                className="h-10 sm:h-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                {isRefining ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="w-4 h-4" />
-                )}
-                <span>
-                  {isRefining ? "Đang cập nhật..." : "Cập nhật & Thẩm định lại"}
-                </span>
-              </button>
-            </div>
-
-            {showRubricDetail && (
-              <div className="pt-3 border-t border-slate-200 space-y-2">
-                <div className="text-xs font-bold text-[#1E3A8A]">
-                  Chi tiết Thẩm định 7 Tiêu chí Rubric VUTECH (Thang 28 điểm)
-                </div>
-                <p className="text-xs text-slate-600">
-                  {selectedMaterial.rubric.overallVerdict}
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {selectedMaterial.rubric.criteria.map((c, idx) => (
-                    <div
-                      key={idx}
-                      className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2 font-semibold text-slate-900">
-                        <span>{c.name}</span>
-                        <span className="tabular-nums text-[#1E3A8A]">
-                          {c.score}/{c.maxScore}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-600 mt-1">{c.comment}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
+        {/* BÁO CÁO AI CHECK CHẤT LƯỢNG & KHUNG TINH CHỈNH HỌC LIỆU */}
+        {selectedMaterial && liveGate3Report && (
+          <QualityCheckReportCard
+            material={selectedMaterial}
+            liveGate3Report={liveGate3Report}
+            aiCheckAutoExpandSeq={aiCheckAutoExpandSeq}
+            refinementPrompt={refinementPrompt}
+            isRefining={isRefining}
+            isCheckingQuality={isCheckingQuality}
+            isRepairingQuality={isRepairingQuality}
+            isGeneratingDossier={isGeneratingDossier}
+            onRefinementPromptChange={onRefinementPromptChange}
+            onRefineAndRegrade={onRefineAndRegrade}
+            onRunAiQualityCheck={onRunAiQualityCheck}
+            onRunQualityRepairLoop={onRunQualityRepairLoop}
+            onGenerateCustomDossier={onGenerateCustomDossier}
+          />
         )}
 
         {/* VÙNG XEM TRƯỚC HỌC LIỆU ĐA ĐỊNH DẠNG (5 TAB) */}
@@ -2144,6 +1870,54 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 )}
               </div>
             )}
+          </section>
+        ) : !pendingGate && isPipelineRunning ? (
+          /* LIVE EXECUTION FOCUS CARD ON FIRST RUN */
+          <section className="bg-white border border-blue-200 rounded-2xl p-6 space-y-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center shrink-0">
+                <Loader2 className="w-5 h-5 text-[#1E3A8A] animate-spin" />
+              </div>
+              <div>
+                <h3 className="font-display text-base font-bold text-[#1E3A8A]">
+                  Hệ thống 6 AI Agents đang làm việc...
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  {activeActivityLabel || "Đang phân tích chuẩn đầu ra, khóa cấu trúc mẫu và xây dựng học liệu."}
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {agentSteps.map((step) => (
+                <div
+                  key={step.key}
+                  className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                    step.status === "running"
+                      ? "bg-blue-50 border-[#1E3A8A] text-[#1E3A8A]"
+                      : step.status === "done"
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                        : step.status === "waiting_approval"
+                          ? "bg-amber-50 border-amber-200 text-amber-900"
+                          : "bg-slate-50 border-slate-200 text-slate-500"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold truncate">
+                      {step.stepNumber}. {step.title}
+                    </div>
+                    <div className="text-[11px] opacity-85 truncate mt-0.5">
+                      {step.summary || step.subtitle}
+                    </div>
+                  </div>
+                  {step.status === "running" && (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  )}
+                  {step.status === "done" && (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  )}
+                </div>
+              ))}
+            </div>
           </section>
         ) : !pendingGate ? (
           /* WELCOME / OVERVIEW STATE */

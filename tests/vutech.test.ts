@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
+  AgentStepState,
   CourseItem,
   DigitalMaterial,
   ScheduleTemplateData,
 } from "../src/types/vutech.js";
+import { computeMacroWorkflowStages } from "../src/utils/workflowProgress.js";
 import {
   buildHolidayMapForRange,
   countPeriodsFromString,
@@ -781,4 +783,196 @@ test("Zero-API Auto-Patcher, Instant Slide Deck Builder & Slide Graphic QA work 
   );
   assert.ok(polished[0].speakerNotes.includes("[Chi tiết mở rộng từ slide]"));
   assert.ok(report.diversityCount >= 2);
+});
+
+test("Workflow progress macro tracker accurately identifies every active stage", () => {
+  const makeSteps = (
+    overrides: Partial<Record<AgentStepState["key"], AgentStepState["status"]>> = {}
+  ): AgentStepState[] => {
+    const keys: Array<{ key: AgentStepState["key"]; stepNumber: number }> = [
+      { key: "orchestrator", stepNumber: 1 },
+      { key: "obe_mapper", stepNumber: 2 },
+      { key: "knowledge_grounder", stepNumber: 3 },
+      { key: "content_builder", stepNumber: 4 },
+      { key: "assessment_builder", stepNumber: 5 },
+      { key: "quality_gate", stepNumber: 6 },
+    ];
+    return keys.map(({ key, stepNumber }) => ({
+      key,
+      stepNumber,
+      title: key,
+      subtitle: key,
+      status: overrides[key] || "idle",
+    }));
+  };
+
+  const samplePassed: DigitalMaterial = {
+    ...makeSampleMaterial(),
+    rubric: {
+      ...makeSampleMaterial().rubric,
+      totalScore: 26,
+      passed: true,
+    },
+    gate3Report: {
+      passed: true,
+      passedCount: 12,
+      totalRules: 12,
+      blockingFailCount: 0,
+      rules: [],
+      checkedAt: Date.now(),
+    },
+  };
+
+  const sampleWarn: DigitalMaterial = {
+    ...samplePassed,
+    rubric: { ...samplePassed.rubric, totalScore: 18, passed: false },
+    gate3Report: {
+      passed: false,
+      passedCount: 10,
+      totalRules: 12,
+      blockingFailCount: 2,
+      rules: [],
+      checkedAt: Date.now(),
+    },
+  };
+
+  // 1. Thiếu dữ liệu Tầng 1/2 -> Bước 1 đang active
+  const prep = computeMacroWorkflowStages({
+    hasPlo: false,
+    hasTemplate: true,
+    courseCount: 0,
+    agentSteps: makeSteps(),
+    pendingGate: null,
+    selectedMaterial: null,
+    isPipelineRunning: false,
+    isRepairingQuality: false,
+    isCheckingQuality: false,
+    isRefining: false,
+    isExportBusy: false,
+    activeActivityLabel: null,
+  });
+  assert.equal(prep[0].status, "active");
+  assert.equal(prep[1].status, "pending");
+
+  // 2. Đang chạy Agent 1–3 dù đang mở bài cũ -> Bước 2 active, Bước 3–5 pending
+  const runningPhase1 = computeMacroWorkflowStages({
+    hasPlo: true,
+    hasTemplate: true,
+    courseCount: 1,
+    agentSteps: makeSteps({ orchestrator: "done", obe_mapper: "running" }),
+    pendingGate: null,
+    selectedMaterial: samplePassed,
+    isPipelineRunning: true,
+    isRepairingQuality: false,
+    isCheckingQuality: false,
+    isRefining: false,
+    isExportBusy: false,
+    activeActivityLabel: "Agent 2: Đang ánh xạ PLO–CLO...",
+  });
+  assert.deepEqual(
+    runningPhase1.map((s) => s.status),
+    ["done", "active", "pending", "pending", "pending"]
+  );
+
+  // 3. Đang chạy Cổng 3 vs Agent 6 AI Check -> tách rõ Bước 4 và Bước 5
+  const gate3Step = computeMacroWorkflowStages({
+    hasPlo: true,
+    hasTemplate: true,
+    courseCount: 1,
+    agentSteps: makeSteps({
+      orchestrator: "done",
+      obe_mapper: "done",
+      knowledge_grounder: "done",
+      content_builder: "done",
+      assessment_builder: "done",
+      quality_gate: "running",
+    }),
+    pendingGate: null,
+    selectedMaterial: null,
+    isPipelineRunning: true,
+    isRepairingQuality: false,
+    isCheckingQuality: false,
+    isRefining: false,
+    isExportBusy: false,
+    activeActivityLabel: "Cổng 3: Đang kiểm định cứng 12 luật...",
+  });
+  assert.equal(gate3Step[3].status, "active");
+  assert.equal(gate3Step[4].status, "pending");
+
+  const aiCheckStep = computeMacroWorkflowStages({
+    hasPlo: true,
+    hasTemplate: true,
+    courseCount: 1,
+    agentSteps: makeSteps({
+      orchestrator: "done",
+      obe_mapper: "done",
+      knowledge_grounder: "done",
+      content_builder: "done",
+      assessment_builder: "done",
+      quality_gate: "running",
+    }),
+    pendingGate: null,
+    selectedMaterial: null,
+    isPipelineRunning: true,
+    isRepairingQuality: false,
+    isCheckingQuality: false,
+    isRefining: false,
+    isExportBusy: false,
+    activeActivityLabel: "Agent 6 · AI Check: Đang thẩm định Rubric 28đ...",
+  });
+  assert.equal(aiCheckStep[3].status, "done");
+  assert.equal(aiCheckStep[4].status, "active");
+
+  // 4. Mở bài đã lưu: Đạt chuẩn vs Cảnh báo vs Bấm AI Check lại
+  const savedPass = computeMacroWorkflowStages({
+    hasPlo: true,
+    hasTemplate: true,
+    courseCount: 1,
+    agentSteps: makeSteps(),
+    pendingGate: null,
+    selectedMaterial: samplePassed,
+    isPipelineRunning: false,
+    isRepairingQuality: false,
+    isCheckingQuality: false,
+    isRefining: false,
+    isExportBusy: false,
+    activeActivityLabel: null,
+  });
+  assert.deepEqual(
+    savedPass.map((s) => s.status),
+    ["done", "done", "done", "done", "done"]
+  );
+
+  const savedWarn = computeMacroWorkflowStages({
+    hasPlo: true,
+    hasTemplate: true,
+    courseCount: 1,
+    agentSteps: makeSteps(),
+    pendingGate: null,
+    selectedMaterial: sampleWarn,
+    isPipelineRunning: false,
+    isRepairingQuality: false,
+    isCheckingQuality: false,
+    isRefining: false,
+    isExportBusy: false,
+    activeActivityLabel: null,
+  });
+  assert.equal(savedWarn[3].status, "warning");
+  assert.equal(savedWarn[4].status, "warning");
+
+  const standaloneCheck = computeMacroWorkflowStages({
+    hasPlo: true,
+    hasTemplate: true,
+    courseCount: 1,
+    agentSteps: makeSteps(),
+    pendingGate: null,
+    selectedMaterial: sampleWarn,
+    isPipelineRunning: false,
+    isRepairingQuality: false,
+    isCheckingQuality: true,
+    isRefining: false,
+    isExportBusy: false,
+    activeActivityLabel: "Agent 6 · AI Check: Đang thẩm định lại...",
+  });
+  assert.equal(standaloneCheck[4].status, "active");
 });

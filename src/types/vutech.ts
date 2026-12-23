@@ -595,6 +595,17 @@ export interface PendingPipelineGate {
 
 export type PreviewFormatTab = "docx" | "slides" | "pdf" | "audio" | "video";
 
+export type PipelineLogStatus = "running" | "done" | "warning" | "error" | "info";
+
+export interface PipelineLogEntry {
+  id: string;
+  timestamp: number;
+  stepTag: string;
+  message: string;
+  status: PipelineLogStatus;
+  apiTag?: string;
+}
+
 export type MaterialActionMode = "ask" | "read" | "check" | "edit";
 
 export interface MaterialActionResult {

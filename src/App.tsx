@@ -93,6 +93,8 @@ import type {
   MaterialActionResult,
   OutputFormatKey,
   PendingPipelineGate,
+  PipelineLogEntry,
+  PipelineLogStatus,
   PreviewFormatTab,
   QualityLoopConfig,
   QualityLoopRunLog,
@@ -309,8 +311,18 @@ export default function App() {
   const [isDesigningTemplate, setIsDesigningTemplate] = useState(false);
   const [isAddingCourse, setIsAddingCourse] = useState(false);
   const [isRefining, setIsRefining] = useState(false);
+  const [isCheckingQuality, setIsCheckingQuality] = useState(false);
   const [isRepairingQuality, setIsRepairingQuality] = useState(false);
   const [isGeneratingDossier, setIsGeneratingDossier] = useState(false);
+  const [pipelineLogs, setPipelineLogs] = useState<PipelineLogEntry[]>([]);
+  const [pipelineStartedAt, setPipelineStartedAt] = useState<number | null>(null);
+  const pipelineStartedAtRef = useRef<number | null>(null);
+  const [pipelineFinishedDurationSec, setPipelineFinishedDurationSec] = useState<
+    number | null
+  >(null);
+  const [activeActivityLabel, setActiveActivityLabel] = useState<string | null>(null);
+  const [sessionApiCalls, setSessionApiCalls] = useState<number>(0);
+  const [aiCheckAutoExpandSeq, setAiCheckAutoExpandSeq] = useState<number>(0);
   const [qualityLoopConfig, setQualityLoopConfig] = useState<QualityLoopConfig>({
     targetRubricScore: 21,
     maxAutoLoops: 1,
@@ -821,6 +833,72 @@ export default function App() {
     }
     setErrorMessage(err instanceof Error ? err.message : String(err));
   };
+
+  const startActivityTracking = useCallback(
+    (initialLabel: string, resetLogs = false) => {
+      const now = Date.now();
+      pipelineStartedAtRef.current = now;
+      setPipelineStartedAt(now);
+      setPipelineFinishedDurationSec(null);
+      setActiveActivityLabel(initialLabel);
+      if (resetLogs) {
+        setPipelineLogs([]);
+        setSessionApiCalls(0);
+      }
+    },
+    []
+  );
+
+  const appendPipelineLog = useCallback(
+    (
+      stepTag: string,
+      message: string,
+      status: PipelineLogStatus = "info",
+      apiCallsDelta = 0
+    ) => {
+      const apiTag =
+        apiCallsDelta > 0
+          ? `+${apiCallsDelta} API`
+          : apiCallsDelta === 0 && (stepTag.includes("0 API") || stepTag.includes("Cổng 3"))
+            ? "0 API"
+            : undefined;
+      const entry: PipelineLogEntry = {
+        id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: Date.now(),
+        stepTag: stepTag.replace(/\s*·\s*0 API$/i, ""),
+        message,
+        status,
+        apiTag,
+      };
+      setPipelineLogs((prev) => [...prev.slice(-39), entry]);
+      if (status === "running") {
+        setActiveActivityLabel(`${entry.stepTag}: ${message}`);
+      }
+      if (apiCallsDelta > 0) {
+        setSessionApiCalls((prev) => prev + apiCallsDelta);
+      }
+    },
+    []
+  );
+
+  const finishActivityTracking = useCallback(() => {
+    if (pipelineStartedAtRef.current) {
+      const sec = Math.max(
+        1,
+        Math.round((Date.now() - pipelineStartedAtRef.current) / 1000)
+      );
+      setPipelineFinishedDurationSec(sec);
+    }
+    pipelineStartedAtRef.current = null;
+    setPipelineStartedAt(null);
+    setActiveActivityLabel(null);
+  }, []);
+
+  const clearPipelineLogs = useCallback(() => {
+    setPipelineLogs([]);
+    setPipelineFinishedDurationSec(null);
+    setSessionApiCalls(0);
+  }, []);
 
   const updateStepStatus = (
     key: AgentStepKey,
@@ -1405,6 +1483,10 @@ export default function App() {
         : `Pre-flight Check đạt: ${activeTemplateName} · ${course.code} · "${lessonTitle.trim()}".`
     );
     setIsPipelineRunning(true);
+    startActivityTracking(
+      `Agent 1 (Sync & Parser): Đang xác thực nguồn & khóa ${activeTemplateName}...`,
+      true
+    );
     setMobilePanelTab("workbench");
     setTimeout(() => {
       centerWorkbenchRef.current?.scrollIntoView({
@@ -1418,6 +1500,11 @@ export default function App() {
         "orchestrator",
         "running",
         `Đang đồng bộ & khóa ${activeTemplateName}...`
+      );
+      appendPipelineLog(
+        "Agent 1 · 0 API",
+        `Đang xác thực PLO, đề cương ${course.code} và khóa cấu trúc mẫu "${activeTemplateName}"...`,
+        "running"
       );
       const orchestratorSummary = await runAgent1Orchestrator({
         ploData: workspace.ploData,
@@ -1433,8 +1520,18 @@ export default function App() {
         "done",
         `Đã khóa ${activeTemplateName}`
       );
+      appendPipelineLog(
+        "Agent 1 · 0 API",
+        `Đã đồng bộ & khóa mẫu "${activeTemplateName}" (${latestTemplate.detectedHeadings?.length || 0} đề mục).`,
+        "done"
+      );
 
       updateStepStatus("obe_mapper", "running", "Đang ánh xạ PLO–CLO...");
+      appendPipelineLog(
+        "Agent 2",
+        `Đang ánh xạ chuẩn đầu ra PLO–CLO–Bloom & chia nhịp giảng cho bài "${lessonTitle.trim()}"...`,
+        "running"
+      );
       const obeResult = await runAgent2ObeMapper({
         ploData: workspace.ploData,
         course,
@@ -1447,8 +1544,19 @@ export default function App() {
         "waiting_approval",
         `${obeResult.mappings.length} CLO · ${obeResult.pacing.length} nhịp`
       );
+      appendPipelineLog(
+        "Agent 2",
+        `Hoàn tất ánh xạ ${obeResult.mappings.length} CLO và lập ${obeResult.pacing.length} phân đoạn thời lượng.`,
+        "done",
+        1
+      );
 
       updateStepStatus("knowledge_grounder", "running", "Đang phân tích rào cản & trích xuất KB...");
+      appendPipelineLog(
+        "Agent 3",
+        "Đang phân tích chân dung người học, rào cản nhận thức và trích xuất khối tri thức nguyên tử KB...",
+        "running"
+      );
       const grounding = await runAgent3KnowledgeGrounder({
         lessonTitle: lessonTitle.trim(),
         sourceText: combinedSourceText,
@@ -1459,6 +1567,17 @@ export default function App() {
         "knowledge_grounder",
         "waiting_approval",
         `${grounding.knowledgeBlocks?.length || grounding.keyConcepts.length} KB · ${grounding.cognitiveBarriers?.length || 0} rào cản`
+      );
+      appendPipelineLog(
+        "Agent 3",
+        `Trích xuất được ${grounding.knowledgeBlocks?.length || grounding.keyConcepts.length} khối tri thức KB và ${grounding.cognitiveBarriers?.length || 0} rào cản SV.`,
+        "done",
+        1
+      );
+      appendPipelineLog(
+        "Cổng 1",
+        "Sẵn sàng khung ánh xạ — Đang chờ Thầy/Cô rà soát và bấm 'Duyệt khung & Xuất học liệu'.",
+        "warning"
       );
 
       setPendingGate({
@@ -1486,12 +1605,18 @@ export default function App() {
         });
       }, 80);
     } catch (err) {
+      appendPipelineLog(
+        "Lỗi tiến trình",
+        err instanceof Error ? err.message : String(err),
+        "error"
+      );
       handleAiError(err);
       setAgentSteps((prev) =>
         prev.map((s) => (s.status === "running" ? { ...s, status: "error" } : s))
       );
     } finally {
       setIsPipelineRunning(false);
+      finishActivityTracking();
     }
   };
 
@@ -1506,6 +1631,15 @@ export default function App() {
 
     const latestTemplate = workspace.templateData;
     const latestTemplateName = getActiveTemplateDisplayName(latestTemplate);
+    startActivityTracking(
+      `Agent 4 (Content 3C Builder): Đang soạn toàn văn theo ${latestTemplateName}...`,
+      false
+    );
+    appendPipelineLog(
+      "Cổng 1",
+      `Giảng viên đã duyệt khung — Bắt đầu giai đoạn soạn toàn văn & kiểm định chất lượng.`,
+      "done"
+    );
     if (
       pendingGate.templateSnapshot &&
       (pendingGate.templateSnapshot.templateId !== latestTemplate.templateId ||
@@ -1523,6 +1657,11 @@ export default function App() {
         "running",
         `Đang soạn toàn văn 3C theo ${latestTemplateName}...`
       );
+      appendPipelineLog(
+        "Agent 4",
+        `Đang soạn bài giảng chi tiết 3C (Context–Content–Call to Action) khóa 100% mẫu "${latestTemplateName}"...`,
+        "running"
+      );
       let currentContent = await runAgent4ContentBuilder({
         templateData: latestTemplate,
         gateData: pendingGate,
@@ -1532,11 +1671,22 @@ export default function App() {
         "done",
         `${currentContent.lessonSections.length} mục 3C`
       );
+      appendPipelineLog(
+        "Agent 4",
+        `Đã soạn xong ${currentContent.lessonSections.length} mục 3C và ${currentContent.lessonObjectives.length} mục tiêu bài học.`,
+        "done",
+        1
+      );
 
       updateStepStatus(
         "assessment_builder",
         "running",
         "Đang tạo Quiz Bloom & Flashcards..."
+      );
+      appendPipelineLog(
+        "Agent 5",
+        "Đang biên soạn câu hỏi trắc nghiệm Bloom kèm phản hồi từng đáp án, tự luận & Flashcards...",
+        "running"
       );
       let currentAssessments = await runAgent5AssessmentBuilder({
         gateData: pendingGate,
@@ -1546,6 +1696,12 @@ export default function App() {
         "assessment_builder",
         "done",
         `${currentAssessments.mcqQuestions.length} TN · ${currentAssessments.flashcards?.length || 0} thẻ`
+      );
+      appendPipelineLog(
+        "Agent 5",
+        `Hoàn tất ${currentAssessments.mcqQuestions.length} câu trắc nghiệm, ${currentAssessments.essayQuestions.length} tự luận và ${currentAssessments.flashcards?.length || 0} Flashcards.`,
+        "done",
+        1
       );
 
       const lockBlocksIfUploaded = (
@@ -1633,10 +1789,22 @@ export default function App() {
         "running",
         "Đang kiểm định cứng 12 luật Cổng 3 (0 API)..."
       );
+      appendPipelineLog(
+        "Cổng 3 · 0 API",
+        "Đang tự vá lỗi hình thức và kiểm định cứng 12 quy tắc Cổng 3 (không tốn lượt API)...",
+        "running"
+      );
       const initialEval = patchAndEvaluateGate3(currentContent, currentAssessments);
       let bestContent = initialEval.content;
       let bestAssessments = initialEval.assessments;
       let bestGate3 = initialEval.gate3;
+      appendPipelineLog(
+        "Cổng 3 · 0 API",
+        bestGate3.blockingFailCount === 0
+          ? `Đạt ${bestGate3.passedCount}/${bestGate3.totalRules} luật cứng (0 lỗi chặn).`
+          : `Phát hiện ${bestGate3.blockingFailCount} lỗi chặn (${bestGate3.passedCount}/${bestGate3.totalRules} luật) — ${maxAutoLoops > 0 ? "chuyển sang tự sửa trúng đích." : "ghi nhận vào báo cáo."}`,
+        bestGate3.blockingFailCount === 0 ? "done" : "warning"
+      );
 
       let remainingLoops = maxAutoLoops;
       let runCounter = 1;
@@ -1685,6 +1853,11 @@ export default function App() {
             "running",
             `Tự sửa Vòng ${runCounter}: vá lỗi Cổng 3 phần nội dung...`
           );
+          appendPipelineLog(
+            "Tự sửa · Agent 4",
+            `Vòng ${runCounter}: đang sửa trúng đích các mục nội dung chưa đạt Cổng 3...`,
+            "running"
+          );
           candidateContent = await runTargetedAgent4ContentRepair({
             templateData: latestTemplate,
             gateData: pendingGate,
@@ -1696,6 +1869,12 @@ export default function App() {
             "done",
             `Đã sửa Vòng ${runCounter} (${candidateContent.lessonSections.length} mục)`
           );
+          appendPipelineLog(
+            "Tự sửa · Agent 4",
+            `Đã hoàn tất bản sửa nội dung Vòng ${runCounter}.`,
+            "done",
+            1
+          );
         }
 
         if (repairAgent5) {
@@ -1704,6 +1883,11 @@ export default function App() {
             "assessment_builder",
             "running",
             `Tự sửa Vòng ${runCounter}: vá lỗi Cổng 3 Quiz & Flashcards...`
+          );
+          appendPipelineLog(
+            "Tự sửa · Agent 5",
+            `Vòng ${runCounter}: đang nâng cấp bộ Quiz Bloom & Flashcards cho đạt Cổng 3...`,
+            "running"
           );
           candidateAssessments = await runAgent5AssessmentBuilder({
             gateData: pendingGate,
@@ -1715,6 +1899,12 @@ export default function App() {
             "assessment_builder",
             "done",
             `Đã sửa Vòng ${runCounter} (${candidateAssessments.mcqQuestions.length} TN · ${candidateAssessments.flashcards?.length || 0} thẻ)`
+          );
+          appendPipelineLog(
+            "Tự sửa · Agent 5",
+            `Đã hoàn tất bản sửa Quiz & Flashcards Vòng ${runCounter}.`,
+            "done",
+            1
           );
         }
 
@@ -1729,6 +1919,13 @@ export default function App() {
           bestAssessments = nextEval.assessments;
           bestGate3 = nextEval.gate3;
         }
+        appendPipelineLog(
+          "Cổng 3 · 0 API",
+          improvedGate3
+            ? `Sau Vòng ${runCounter}: Cổng 3 nâng lên ${nextEval.gate3.passedCount}/12 luật (${nextEval.gate3.blockingFailCount} lỗi chặn).`
+            : `Vòng ${runCounter} không vượt trội — Monotonic Guard giữ nguyên bản tốt hơn (${bestGate3.passedCount}/12 luật).`,
+          nextEval.gate3.blockingFailCount === 0 ? "done" : "warning"
+        );
 
         auditRuns.push({
           runIndex: runCounter,
@@ -1750,7 +1947,12 @@ export default function App() {
       updateStepStatus(
         "quality_gate",
         "running",
-        `Chấm Rubric 28đ (Cổng 3: ${bestGate3.passedCount}/12)...`
+        `AI Check Rubric 28đ (Cổng 3: ${bestGate3.passedCount}/12)...`
+      );
+      appendPipelineLog(
+        "Agent 6 · AI Check",
+        `Đang thẩm định 7 tiêu chí Rubric (thang 28 điểm) và lập Báo cáo Check chất lượng...`,
+        "running"
       );
       let bestRubric = await runAgent6QualityGateReviewer({
         lessonTitle: pendingGate.lessonTitle,
@@ -1762,6 +1964,12 @@ export default function App() {
         gate3Report: bestGate3,
         targetScore: targetRubricScore,
       });
+      appendPipelineLog(
+        "Agent 6 · AI Check",
+        `Kết quả AI Check: Rubric ${bestRubric.totalScore}/${bestRubric.maxScore}đ · Cổng 3 ${bestGate3.passedCount}/12 luật — ${bestRubric.passed && bestGate3.blockingFailCount === 0 ? "Đạt chuẩn xuất bản!" : "Cần rà soát theo đề xuất."}`,
+        bestRubric.passed && bestGate3.blockingFailCount === 0 ? "done" : "warning",
+        1
+      );
 
       const finalMinCrit =
         bestRubric.criteria.length > 0
@@ -1786,24 +1994,51 @@ export default function App() {
 
         if (finalRoute.repairAgent4) {
           repairedTargets.push("agent4");
+          appendPipelineLog(
+            "Tự sửa · Agent 4",
+            `Đang tinh chỉnh sâu nội dung theo đề xuất AI Rubric (Vòng ${runCounter})...`,
+            "running"
+          );
           candidateContent = await runTargetedAgent4ContentRepair({
             templateData: latestTemplate,
             gateData: pendingGate,
             currentContent: bestContent,
             repairInstructions: repairNotes,
           });
+          appendPipelineLog(
+            "Tự sửa · Agent 4",
+            `Đã hoàn tất bản nâng cấp nội dung Vòng ${runCounter}.`,
+            "done",
+            1
+          );
         }
         if (finalRoute.repairAgent5) {
           repairedTargets.push("agent5");
+          appendPipelineLog(
+            "Tự sửa · Agent 5",
+            `Đang nâng cấp câu hỏi lượng giá theo đề xuất AI Rubric (Vòng ${runCounter})...`,
+            "running"
+          );
           candidateAssessments = await runAgent5AssessmentBuilder({
             gateData: pendingGate,
             lessonSections: candidateContent.lessonSections,
             repairInstructions: repairNotes,
             existingAssessments: bestAssessments,
           });
+          appendPipelineLog(
+            "Tự sửa · Agent 5",
+            `Đã hoàn tất bản nâng cấp lượng giá Vòng ${runCounter}.`,
+            "done",
+            1
+          );
         }
 
         const reEval = patchAndEvaluateGate3(candidateContent, candidateAssessments);
+        appendPipelineLog(
+          "Agent 6 · AI Check",
+          `Đang chấm lại Rubric chốt sau Vòng sửa ${runCounter}...`,
+          "running"
+        );
         const reRubric = await runAgent6QualityGateReviewer({
           lessonTitle: pendingGate.lessonTitle,
           mappings: pendingGate.mappings,
@@ -1827,6 +2062,12 @@ export default function App() {
           bestGate3 = reEval.gate3;
           bestRubric = reRubric;
         }
+        appendPipelineLog(
+          "Agent 6 · AI Check",
+          `Chốt thẩm định Vòng ${runCounter}: ${bestGate3.passedCount}/12 luật · Rubric ${bestRubric.totalScore}/${bestRubric.maxScore}đ.`,
+          bestRubric.passed && bestGate3.blockingFailCount === 0 ? "done" : "warning",
+          1
+        );
         const reMin =
           bestRubric.criteria.length > 0
             ? Math.min(...bestRubric.criteria.map((c) => c.score))
@@ -1910,12 +2151,32 @@ export default function App() {
         allowStandardKnowledgeFallback: pendingGate.allowStandardKnowledgeFallback,
       };
 
+      if (selectedOutputs.pptx || selectedOutputs.mp3 || selectedOutputs.mp4) {
+        const extraFmts = [
+          selectedOutputs.pptx ? ".pptx" : null,
+          selectedOutputs.mp3 ? ".mp3" : null,
+          selectedOutputs.mp4 ? ".mp4" : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        appendPipelineLog(
+          "Xuất đa định dạng",
+          `Đang đóng gói các định dạng bổ sung (${extraFmts})...`,
+          "running"
+        );
+      }
+
       const finalMaterial = await buildMaterialOutputs(baseMaterial, selectedOutputs);
 
       updateStepStatus(
         "quality_gate",
         "done",
-        `${qaAuditNote} · ${rubric.totalScore}/${rubric.maxScore}`
+        `${qaAuditNote}`
+      );
+      appendPipelineLog(
+        "Hoàn tất",
+        `Đã hoàn tất bài "${finalMaterial.lessonTitle}" (${bestGate3.passedCount}/12 luật · AI Rubric ${rubric.totalScore}/${rubric.maxScore}đ) & tự động lưu CSDL.`,
+        rubric.passed && bestGate3.blockingFailCount === 0 ? "done" : "warning"
       );
 
       setWorkspace((prev) => ({
@@ -1926,13 +2187,20 @@ export default function App() {
       setCheckedMaterialIds([finalMaterial.id]);
       setActivePreviewTab("docx");
       setPendingGate(null);
+      setAiCheckAutoExpandSeq((s) => s + 1);
     } catch (err) {
+      appendPipelineLog(
+        "Lỗi tiến trình",
+        err instanceof Error ? err.message : String(err),
+        "error"
+      );
       handleAiError(err);
       setAgentSteps((prev) =>
         prev.map((s) => (s.status === "running" ? { ...s, status: "error" } : s))
       );
     } finally {
       setIsPipelineRunning(false);
+      finishActivityTracking();
     }
   };
 
@@ -1961,13 +2229,22 @@ export default function App() {
 
     setErrorMessage(null);
     setIsRefining(true);
+    startActivityTracking(
+      `Tinh chỉnh & AI Check lại: Đang cập nhật "${selectedMaterial.lessonTitle}"...`,
+      false
+    );
+    appendPipelineLog(
+      "Tinh chỉnh AI",
+      `Đang cập nhật nội dung theo yêu cầu giảng viên & chấm lại Rubric cho "${selectedMaterial.lessonTitle}"...`,
+      "running"
+    );
     try {
       const updated = await refineMaterialAndRegradeWithAI({
         material: selectedMaterial,
         refinementPrompt: refinementPrompt.trim(),
       });
 
-      const upgraded: DigitalMaterial = {
+      const candidateMat: DigitalMaterial = {
         ...selectedMaterial,
         lessonObjectives: updated.lessonObjectives,
         lessonSections: updated.lessonSections,
@@ -1978,14 +2255,149 @@ export default function App() {
         version: selectedMaterial.version + 1,
         updatedAt: Date.now(),
       };
+      const nextGate3 = evaluateGate3Rules(
+        candidateMat,
+        workspace.templateData?.detectedHeadings
+      );
+      const prevRuns = selectedMaterial.qualityAuditRuns || [];
+      const minCrit =
+        updated.rubric.criteria.length > 0
+          ? Math.min(...updated.rubric.criteria.map((c) => c.score))
+          : 0;
+      const newRun: QualityLoopRunLog = {
+        runIndex: prevRuns.length + 1,
+        gate3PassedCount: nextGate3.passedCount,
+        gate3TotalRules: nextGate3.totalRules,
+        rubricScore: updated.rubric.totalScore,
+        rubricMax: updated.rubric.maxScore,
+        minCriterionScore: minCrit,
+        passed: updated.rubric.passed && nextGate3.blockingFailCount === 0,
+        repairedTargets: ["agent4"],
+        summary: `Tinh chỉnh theo yêu cầu GV (v${candidateMat.version}): ${nextGate3.passedCount}/12 luật · Rubric ${updated.rubric.totalScore}/${updated.rubric.maxScore}đ.`,
+        createdAt: Date.now(),
+      };
+      const upgraded: DigitalMaterial = {
+        ...candidateMat,
+        gate3Report: nextGate3,
+        qualityAuditRuns: [...prevRuns, newRun],
+      };
 
       const refreshed = await buildMaterialOutputs(upgraded, selectedOutputs);
       updateMaterialInWorkspace(refreshed);
       setRefinementPrompt("");
+      setAiCheckAutoExpandSeq((s) => s + 1);
+      appendPipelineLog(
+        "Tinh chỉnh AI",
+        `Đã nâng lên v${refreshed.version}: Cổng 3 ${nextGate3.passedCount}/12 luật · Rubric ${updated.rubric.totalScore}/${updated.rubric.maxScore}đ.`,
+        newRun.passed ? "done" : "warning",
+        1
+      );
     } catch (err) {
+      appendPipelineLog(
+        "Lỗi tinh chỉnh",
+        err instanceof Error ? err.message : String(err),
+        "error"
+      );
       handleAiError(err);
     } finally {
       setIsRefining(false);
+      finishActivityTracking();
+    }
+  };
+
+  const handleRunAiQualityCheck = async () => {
+    if (!selectedMaterial || isCheckingQuality || isRepairingQuality || isRefining) return;
+    if (!ensureAuthenticated()) return;
+
+    setErrorMessage(null);
+    setIsCheckingQuality(true);
+    startActivityTracking(
+      `Agent 6 (AI Check): Đang kiểm định toàn diện "${selectedMaterial.lessonTitle}"...`,
+      false
+    );
+    appendPipelineLog(
+      "Cổng 3 · 0 API",
+      `Đang đối soát 12 quy tắc cứng cho "${selectedMaterial.lessonTitle}"...`,
+      "running"
+    );
+
+    try {
+      const freshGate3 = evaluateGate3Rules(
+        selectedMaterial,
+        workspace.templateData?.detectedHeadings
+      );
+      appendPipelineLog(
+        "Cổng 3 · 0 API",
+        `Kết quả đối soát cứng: ${freshGate3.passedCount}/${freshGate3.totalRules} luật đạt (${freshGate3.blockingFailCount} lỗi chặn).`,
+        freshGate3.blockingFailCount === 0 ? "done" : "warning"
+      );
+
+      appendPipelineLog(
+        "Agent 6 · AI Check",
+        "Đang gọi AI Reviewer thẩm định 7 tiêu chí Rubric (28 điểm) và lập Báo cáo Check...",
+        "running"
+      );
+      const freshRubric = await runAgent6QualityGateReviewer({
+        lessonTitle: selectedMaterial.lessonTitle,
+        mappings: selectedMaterial.mappings,
+        pacing: selectedMaterial.pacing,
+        lessonObjectives: selectedMaterial.lessonObjectives,
+        lessonSections: selectedMaterial.lessonSections,
+        assessments: selectedMaterial.assessments,
+        gate3Report: freshGate3,
+        targetScore: qualityLoopConfig.targetRubricScore,
+      });
+
+      const prevRuns = selectedMaterial.qualityAuditRuns || [];
+      const minCrit =
+        freshRubric.criteria.length > 0
+          ? Math.min(...freshRubric.criteria.map((c) => c.score))
+          : 0;
+      const isPass = freshRubric.passed && freshGate3.blockingFailCount === 0;
+      const checkLog: QualityLoopRunLog = {
+        runIndex: prevRuns.length + 1,
+        gate3PassedCount: freshGate3.passedCount,
+        gate3TotalRules: freshGate3.totalRules,
+        rubricScore: freshRubric.totalScore,
+        rubricMax: freshRubric.maxScore,
+        minCriterionScore: minCrit,
+        passed: isPass,
+        repairedTargets: [],
+        summary: isPass
+          ? `AI Check độc lập (Agent 6): Đạt chuẩn (${freshGate3.passedCount}/12 luật · Rubric ${freshRubric.totalScore}/${freshRubric.maxScore}đ).`
+          : `AI Check độc lập (Agent 6): Chưa đạt chuẩn (${freshGate3.passedCount}/12 luật · Rubric ${freshRubric.totalScore}/${freshRubric.maxScore}đ — xem đề xuất khắc phục).`,
+        createdAt: Date.now(),
+      };
+
+      updateMaterialInWorkspace({
+        ...selectedMaterial,
+        gate3Report: freshGate3,
+        rubric: freshRubric,
+        qualityAuditRuns: [...prevRuns, checkLog],
+        updatedAt: Date.now(),
+      });
+      setAiCheckAutoExpandSeq((s) => s + 1);
+      appendPipelineLog(
+        "Agent 6 · AI Check",
+        `Hoàn tất Báo cáo Check: ${freshGate3.passedCount}/12 luật · Rubric ${freshRubric.totalScore}/${freshRubric.maxScore}đ — ${isPass ? "Kết quả ổn, đạt chuẩn!" : "Cần khắc phục theo đề xuất."}`,
+        isPass ? "done" : "warning",
+        1
+      );
+      pushToast(
+        isPass ? "success" : "warning",
+        `${freshGate3.passedCount}/12 luật Cổng 3 · AI Rubric ${freshRubric.totalScore}/${freshRubric.maxScore}đ. ${freshRubric.overallVerdict}`,
+        isPass ? "AI Check: Kết quả đạt chuẩn" : "AI Check: Cần khắc phục thêm"
+      );
+    } catch (err) {
+      appendPipelineLog(
+        "Lỗi AI Check",
+        err instanceof Error ? err.message : String(err),
+        "error"
+      );
+      handleAiError(err);
+    } finally {
+      setIsCheckingQuality(false);
+      finishActivityTracking();
     }
   };
 
@@ -1995,6 +2407,15 @@ export default function App() {
 
     setErrorMessage(null);
     setIsRepairingQuality(true);
+    startActivityTracking(
+      `Vòng lặp tự sửa chất lượng: Đang phân tích lỗi cho "${selectedMaterial.lessonTitle}"...`,
+      false
+    );
+    appendPipelineLog(
+      "Cổng 3 · 0 API",
+      `Đang định tuyến lỗi cần sửa cho "${selectedMaterial.lessonTitle}"...`,
+      "running"
+    );
     try {
       const latestTemplate = workspace.templateData;
       const currentGate3 = evaluateGate3Rules(
@@ -2007,6 +2428,11 @@ export default function App() {
         qualityLoopConfig.targetRubricScore
       );
       if (!route.needsRepair) {
+        appendPipelineLog(
+          "Cổng 3 · 0 API",
+          `Bài giảng đã đạt chuẩn (${currentGate3.passedCount}/12 luật · ${selectedMaterial.rubric.totalScore}/28đ) — không cần chạy sửa thêm.`,
+          "done"
+        );
         pushToast(
           "success",
           `Học liệu đã đạt chuẩn (${currentGate3.passedCount}/12 luật · ${selectedMaterial.rubric.totalScore}/28đ).`
@@ -2053,6 +2479,11 @@ export default function App() {
 
       if (route.repairAgent4) {
         repairedTargets.push("agent4");
+        appendPipelineLog(
+          "Tự sửa · Agent 4",
+          "Đang nâng cấp các khối nội dung bài giảng chưa đạt chuẩn...",
+          "running"
+        );
         const rep = await runTargetedAgent4ContentRepair({
           templateData: latestTemplate,
           gateData: syntheticGate,
@@ -2068,16 +2499,33 @@ export default function App() {
         nextSections = rep.lessonSections;
         nextBlocks = rep.templateAlignedBlocks;
         nextRefs = rep.references;
+        appendPipelineLog(
+          "Tự sửa · Agent 4",
+          "Hoàn tất nâng cấp nội dung 3C.",
+          "done",
+          1
+        );
       }
 
       if (route.repairAgent5) {
         repairedTargets.push("agent5");
+        appendPipelineLog(
+          "Tự sửa · Agent 5",
+          "Đang bổ sung câu hỏi Bloom, phản hồi đáp án & Flashcards...",
+          "running"
+        );
         nextAssessments = await runAgent5AssessmentBuilder({
           gateData: syntheticGate,
           lessonSections: nextSections,
           repairInstructions: repairNotes,
           existingAssessments: nextAssessments,
         });
+        appendPipelineLog(
+          "Tự sửa · Agent 5",
+          `Hoàn tất nâng cấp ${nextAssessments.mcqQuestions.length} TN & ${nextAssessments.flashcards?.length || 0} Flashcards.`,
+          "done",
+          1
+        );
       }
 
       const nextGate3 = evaluateGate3Rules(
@@ -2090,6 +2538,11 @@ export default function App() {
           assessments: nextAssessments,
         },
         latestTemplate.detectedHeadings
+      );
+      appendPipelineLog(
+        "Agent 6 · AI Check",
+        `Đang thẩm định lại Rubric 28 điểm (Cổng 3 hiện đạt ${nextGate3.passedCount}/12 luật)...`,
+        "running"
       );
       const nextRubric = await runAgent6QualityGateReviewer({
         lessonTitle: selectedMaterial.lessonTitle,
@@ -2143,6 +2596,13 @@ export default function App() {
           version: selectedMaterial.version + 1,
           updatedAt: Date.now(),
         });
+        setAiCheckAutoExpandSeq((s) => s + 1);
+        appendPipelineLog(
+          "Agent 6 · AI Check",
+          `Vòng sửa thành công: ${nextGate3.passedCount}/12 luật · Rubric ${nextRubric.totalScore}/28đ!`,
+          "done",
+          1
+        );
         pushToast(
           "success",
           `Đã nâng chất lượng lên ${nextGate3.passedCount}/12 luật · Rubric ${nextRubric.totalScore}/28đ!`,
@@ -2154,6 +2614,13 @@ export default function App() {
           gate3Report: currentGate3,
           qualityAuditRuns: [...prevRuns, newRunLog],
         });
+        setAiCheckAutoExpandSeq((s) => s + 1);
+        appendPipelineLog(
+          "Agent 6 · AI Check",
+          "Bản mới không cao hơn bản hiện tại — Monotonic Guard giữ nguyên bản tốt nhất.",
+          "warning",
+          1
+        );
         pushToast(
           "warning",
           "Bản sửa mới không vượt trội bản cũ — hệ thống giữ nguyên bản tốt nhất. Thầy/Cô có thể nhập ghi chú cụ thể ở ô Tinh chỉnh.",
@@ -2161,9 +2628,15 @@ export default function App() {
         );
       }
     } catch (err) {
+      appendPipelineLog(
+        "Lỗi tự sửa",
+        err instanceof Error ? err.message : String(err),
+        "error"
+      );
       handleAiError(err);
     } finally {
       setIsRepairingQuality(false);
+      finishActivityTracking();
     }
   };
 
@@ -2186,6 +2659,11 @@ export default function App() {
       updatedAt: Date.now(),
     });
     setActivePreviewTab("slides");
+    appendPipelineLog(
+      "Slide tức thì · 0 API",
+      `Đã dựng nhanh ${instantSlides.length} Slide đồ họa 16:9 cho "${selectedMaterial.lessonTitle}" (0 tốn lượt API).`,
+      "done"
+    );
     pushToast(
       "success",
       `Đã dựng ngay ${instantSlides.length} trang Slide đồ họa 16:9 (0 tốn lượt API).`,
@@ -2199,6 +2677,8 @@ export default function App() {
 
     setErrorMessage(null);
     setIsGeneratingDossier(true);
+    startActivityTracking(`Hồ sơ tùy chọn: Đang biên soạn "${requestPrompt.slice(0, 50)}"...`, false);
+    appendPipelineLog("Hồ sơ AI", `Đang biên soạn hồ sơ "${requestPrompt}" (.docx)...`, "running");
     try {
       const dossier = await generateCustomDossierWithAI({
         material: selectedMaterial,
@@ -2206,15 +2686,18 @@ export default function App() {
       });
       const { exportCustomDossierDocx } = await import("./utils/dossierExporters");
       await exportCustomDossierDocx(selectedMaterial, dossier);
+      appendPipelineLog("Hồ sơ AI", `Đã xuất & tải xong "${dossier.documentTitle}" (.docx).`, "done", 1);
       pushToast(
         "success",
         `Đã biên soạn và tải xuống hồ sơ "${dossier.documentTitle}" (.docx).`,
         "Xuất hồ sơ theo yêu cầu"
       );
     } catch (err) {
+      appendPipelineLog("Lỗi hồ sơ", err instanceof Error ? err.message : String(err), "error");
       handleAiError(err);
     } finally {
       setIsGeneratingDossier(false);
+      finishActivityTracking();
     }
   };
 
@@ -2224,6 +2707,8 @@ export default function App() {
 
     setErrorMessage(null);
     setIsGeneratingSlides(true);
+    startActivityTracking(`Slide AI: Đang thiết kế bộ Slide đồ họa 16:9 cho "${target.lessonTitle}"...`, false);
+    appendPipelineLog("Slide AI", `Đang thiết kế bộ Slide đồ họa 16:9 cho "${target.lessonTitle}"...`, "running");
     try {
       const slides = await generateSlidesWithAI(target);
       updateMaterialInWorkspace({
@@ -2234,10 +2719,13 @@ export default function App() {
       });
       setSelectedMaterialId(target.id);
       setActivePreviewTab("slides");
+      appendPipelineLog("Slide AI", `Hoàn tất bộ ${slides.length} Slide đồ họa 16:9 & kiểm định Slide QA.`, "done", 1);
     } catch (err) {
+      appendPipelineLog("Lỗi Slide AI", err instanceof Error ? err.message : String(err), "error");
       handleAiError(err);
     } finally {
       setIsGeneratingSlides(false);
+      finishActivityTracking();
     }
   };
 
@@ -2288,6 +2776,8 @@ export default function App() {
     if (isGeneratingAudio) return;
     setErrorMessage(null);
     setIsGeneratingAudio(true);
+    startActivityTracking(`Audio (.mp3): Đang tổng hợp lời giảng cho "${target.lessonTitle}"...`, false);
+    appendPipelineLog("Audio .mp3", `Đang tổng hợp kịch bản & âm thanh lời giảng "${target.lessonTitle}"...`, "running");
     try {
       const audio = await synthesizeLessonAudio(target, getStoredPersonalApiKey());
       updateMaterialInWorkspace({
@@ -2300,10 +2790,13 @@ export default function App() {
       });
       setSelectedMaterialId(target.id);
       setActivePreviewTab("audio");
+      appendPipelineLog("Audio .mp3", `Đã tạo xong Audio lời giảng cho "${target.lessonTitle}".`, "done");
     } catch (err) {
+      appendPipelineLog("Lỗi Audio", err instanceof Error ? err.message : String(err), "error");
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
       setIsGeneratingAudio(false);
+      finishActivityTracking();
     }
   };
 
@@ -2318,6 +2811,8 @@ export default function App() {
 
     setErrorMessage(null);
     setIsGeneratingVideo(true);
+    startActivityTracking(`Video 3C: Đang dựng kịch bản phân cảnh cho "${target.lessonTitle}"...`, false);
+    appendPipelineLog("Video 3C", `Đang soạn kịch bản phân cảnh 3C cho "${target.lessonTitle}"...`, "running");
     try {
       const videoScenes = await generateVideoScenesWithAI(target);
       updateMaterialInWorkspace({
@@ -2328,10 +2823,13 @@ export default function App() {
       });
       setSelectedMaterialId(target.id);
       setActivePreviewTab("video");
+      appendPipelineLog("Video 3C", `Đã tạo ${videoScenes.length} phân cảnh Video 3C.`, "done", 1);
     } catch (err) {
+      appendPipelineLog("Lỗi Video 3C", err instanceof Error ? err.message : String(err), "error");
       handleAiError(err);
     } finally {
       setIsGeneratingVideo(false);
+      finishActivityTracking();
     }
   };
 
@@ -2344,6 +2842,8 @@ export default function App() {
     if (!selectedMaterial || isRenderingMp4) return;
     setErrorMessage(null);
     setIsRenderingMp4(true);
+    startActivityTracking(`Video (.mp4): Đang kết xuất video cho "${selectedMaterial.lessonTitle}"...`, false);
+    appendPipelineLog("Kết xuất .mp4", `Đang dựng tệp video cho "${selectedMaterial.lessonTitle}"...`, "running");
     try {
       let target = selectedMaterial;
       if (!target.videoScenes?.length && isGeminiConnected) {
@@ -2359,10 +2859,13 @@ export default function App() {
         updatedAt: Date.now(),
       });
       setActivePreviewTab("video");
+      appendPipelineLog("Kết xuất .mp4", `Đã kết xuất xong tệp video cho "${target.lessonTitle}".`, "done");
     } catch (err) {
+      appendPipelineLog("Lỗi kết xuất .mp4", err instanceof Error ? err.message : String(err), "error");
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
       setIsRenderingMp4(false);
+      finishActivityTracking();
     }
   };
 
@@ -2894,8 +3397,15 @@ export default function App() {
           activePreviewTab={activePreviewTab}
           refinementPrompt={refinementPrompt}
           isRefining={isRefining}
+          isCheckingQuality={isCheckingQuality}
           isRepairingQuality={isRepairingQuality}
           isGeneratingDossier={isGeneratingDossier}
+          pipelineLogs={pipelineLogs}
+          pipelineStartedAt={pipelineStartedAt}
+          pipelineFinishedDurationSec={pipelineFinishedDurationSec}
+          activeActivityLabel={activeActivityLabel}
+          sessionApiCalls={sessionApiCalls}
+          aiCheckAutoExpandSeq={aiCheckAutoExpandSeq}
           isGeneratingSlides={isGeneratingSlides}
           isGeneratingVideo={isGeneratingVideo}
           isGeneratingPdfJpg={isGeneratingPdfJpg}
@@ -2905,6 +3415,7 @@ export default function App() {
           isRunningMaterialAction={isRunningMaterialAction}
           errorMessage={null}
           onToggleOutputFormat={handleToggleOutputFormat}
+          onClearPipelineLogs={clearPipelineLogs}
           onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
           onFocusTier={handleFocusTier}
           onQuickOpenReadView={(mat, fmt) =>
@@ -2932,6 +3443,7 @@ export default function App() {
           onPreviewTabChange={setActivePreviewTab}
           onRefinementPromptChange={setRefinementPrompt}
           onRefineAndRegrade={() => void handleRefineAndRegrade()}
+          onRunAiQualityCheck={() => void handleRunAiQualityCheck()}
           onRunQualityRepairLoop={() => void handleRunQualityRepairLoop()}
           onChangeSlideTheme={handleChangeSlideTheme}
           onGenerateCustomDossier={handleGenerateCustomDossier}

@@ -7,6 +7,7 @@ import {
   buildGoogleFormsQuizScript,
   evaluateGate3Rules,
 } from "./qualityGateEngine";
+import { auditAndPolishSlideDeck } from "./slideDeckQuality";
 
 type DocxLib = typeof import("docx");
 
@@ -401,6 +402,11 @@ export async function exportQualityAuditReportDocx(
     makeDocxBuilders(docx);
 
   const gate3 = material.gate3Report || evaluateGate3Rules(material);
+  const slideQa =
+    material.slides && material.slides.length > 0
+      ? auditAndPolishSlideDeck(material.slides, material).report
+      : null;
+  const isOverallPass = material.rubric.passed && gate3.blockingFailCount === 0;
   const children: Array<Paragraph | Table> = [
     makeHeaderBanner(material.faculty),
     ...makeTitle(
@@ -408,9 +414,12 @@ export async function exportQualityAuditReportDocx(
       `Bài giảng: ${material.lessonTitle} (${material.courseCode} — ${material.courseName})`
     ),
     makePara(
-      `Kết quả tổng hợp: Cổng 3 đạt ${gate3.passedCount}/${gate3.totalRules} quy tắc · Rubric đạt ${material.rubric.totalScore}/${material.rubric.maxScore} điểm (${material.rubric.passed ? "ĐẠT CHUẨN XUẤT BẢN" : "CẦN HOÀN THIỆN THÊM"}).`,
-      "KẾT LUẬN:"
+      `Cổng 3 đạt ${gate3.passedCount}/${gate3.totalRules} quy tắc (${gate3.blockingFailCount} lỗi chặn) · AI Rubric (Agent 6) đạt ${material.rubric.totalScore}/${material.rubric.maxScore} điểm${slideQa ? ` · Slide QA đạt ${slideQa.passedCount}/${slideQa.totalChecks} tiêu chí` : ""} — Trạng thái: ${isOverallPass ? "ĐẠT CHUẨN XUẤT BẢN" : "CHƯA ĐẠT — CẦN HOÀN THIỆN THÊM"}.`,
+      "KẾT LUẬN TỔNG HỢP:"
     ),
+    ...(material.rubric.overallVerdict
+      ? [makePara(material.rubric.overallVerdict, "NHẬN XÉT TỔNG QUAN TỪ AI REVIEWER:")]
+      : []),
     makeHeading("I. BẢNG ĐỐI SOÁT 12 QUY TẮC CỔNG KIỂM SOÁT 3"),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
@@ -460,6 +469,48 @@ export async function exportQualityAuditReportDocx(
       ],
     }),
   ];
+
+  if (
+    material.rubric.actionableRecommendations &&
+    material.rubric.actionableRecommendations.length > 0
+  ) {
+    children.push(makeHeading("II.b. ĐỀ XUẤT CẢI THIỆN CỤ THỂ TỪ AI REVIEWER"));
+    material.rubric.actionableRecommendations.forEach((rec, idx) => {
+      children.push(makePara(rec, `${idx + 1}.`));
+    });
+  }
+
+  if (slideQa) {
+    children.push(
+      makeHeading(
+        `II.c. KIỂM ĐỊNH CHẤT LƯỢNG SLIDE ĐỒ HỌA (${slideQa.passedCount}/${slideQa.totalChecks} TIÊU CHÍ)`
+      )
+    );
+    children.push(
+      new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        rows: [
+          new TableRow({
+            children: [
+              makeCell("Tiêu chí Slide QA", true, true),
+              makeCell("Kết quả", true, true),
+              makeCell("Chi tiết", true, true),
+            ],
+          }),
+          ...slideQa.checks.map(
+            (chk) =>
+              new TableRow({
+                children: [
+                  makeCell(chk.title, true),
+                  makeCell(chk.passed ? "ĐẠT" : "CẦN SỬA"),
+                  makeCell(chk.detail),
+                ],
+              })
+          ),
+        ],
+      })
+    );
+  }
 
   if (material.qualityAuditRuns && material.qualityAuditRuns.length > 0) {
     children.push(makeHeading("III. NHẬT KÝ VÒNG LẶP NÂNG CẤP CHẤT LƯỢNG TỰ ĐỘNG"));

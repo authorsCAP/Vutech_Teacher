@@ -2,13 +2,11 @@ import React, { useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
-  Database,
   Eye,
   EyeOff,
   KeyRound,
   Layers,
   Loader2,
-  Lock,
   LogIn,
   PencilLine,
   Play,
@@ -191,38 +189,6 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
 
         {/* Form Body */}
         <div className="p-6 sm:p-8 space-y-5">
-          {/* DB Account Privacy Notice */}
-          <div
-            className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-start gap-2.5 ${
-              isServerAuth
-                ? "bg-emerald-50/75 border-emerald-200 text-emerald-950"
-                : "bg-blue-50/75 border-blue-200 text-slate-800"
-            }`}
-          >
-            {isServerAuth ? (
-              <Database className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-            ) : (
-              <Lock className="w-4 h-4 text-[#1E3A8A] shrink-0 mt-0.5" />
-            )}
-            <div className="leading-relaxed">
-              {isServerAuth ? (
-                <>
-                  <strong className="font-bold text-emerald-900">
-                    Lưu trữ riêng tư theo tài khoản Giảng viên (PostgreSQL):
-                  </strong>{" "}
-                  Toàn bộ bộ PLO, Mẫu bài giảng, Học phần, Lịch dạy và Bài giảng đã tạo được bảo vệ bằng mật khẩu và đồng bộ tự động khi Thầy/Cô đăng nhập trên bất kỳ máy tính nào.
-                </>
-              ) : (
-                <>
-                  <strong className="font-bold text-[#1E3A8A]">
-                    Chế độ cục bộ trình duyệt:
-                  </strong>{" "}
-                  Máy chủ hiện chưa cấu hình PostgreSQL — dữ liệu được lưu riêng theo Email giảng viên ngay trên trình duyệt này.
-                </>
-              )}
-            </div>
-          </div>
-
           {/* Tabs: Đăng nhập / Đăng ký (Server Auth Mode) */}
           {isServerAuth && (
             <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl">

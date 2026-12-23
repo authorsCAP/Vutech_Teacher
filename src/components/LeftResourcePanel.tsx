@@ -1999,17 +1999,17 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
               type="button"
               onClick={onLaunchAgents}
               disabled={isPipelineRunning}
-              className="w-full h-10 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-50 rounded-xl transition-colors shadow-2xs"
+              className="w-full min-h-11 py-2.5 px-3.5 inline-flex items-center justify-center gap-2 text-[13px] leading-snug font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-50 rounded-xl transition-colors shadow-2xs"
             >
               {isPipelineRunning ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               ) : (
-                <Play className="w-4 h-4 fill-current" />
+                <Play className="w-4 h-4 fill-current shrink-0" />
               )}
-              <span>
+              <span className="text-center whitespace-nowrap">
                 {isPipelineRunning
                   ? "6 AI Agents đang thực thi..."
-                  : "Khởi chạy 6 AI Agents Soạn Bài Giảng"}
+                  : "Khởi chạy 6 AI Agents soạn bài"}
               </span>
             </button>
 

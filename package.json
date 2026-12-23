@@ -14,7 +14,8 @@
     "db:status": "node scripts/db-cli.mjs status",
     "db:init": "node scripts/db-cli.mjs init",
     "db:export": "node scripts/db-cli.mjs export",
-    "db:import": "node scripts/db-cli.mjs import"
+    "db:import": "node scripts/db-cli.mjs import",
+    "db:reset-password": "node scripts/db-cli.mjs reset-password"
   },
   "dependencies": {
     "docx": "^9.17.0",

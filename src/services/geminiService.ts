@@ -184,16 +184,60 @@ const EXCLUDED_MODEL_KEYWORDS = [
 
 const RETIRED_MODEL_PREFIXES = ["gemini-1.", "gemini-2.0"];
 
+export class AiOperationCancelledError extends Error {
+  constructor(message = "Đã dừng tác vụ AI theo yêu cầu của Giảng viên.") {
+    super(message);
+    this.name = "AiOperationCancelledError";
+  }
+}
+
+export function isAiOperationCancelledError(err: unknown): boolean {
+  return (
+    err instanceof AiOperationCancelledError ||
+    (err instanceof Error && err.name === "AiOperationCancelledError")
+  );
+}
+
+let activeAiAbortController: AbortController | null = null;
+
+export function resetAiCancellation(): void {
+  activeAiAbortController = new AbortController();
+}
+
+export function cancelActiveAiOperations(): void {
+  if (activeAiAbortController && !activeAiAbortController.signal.aborted) {
+    activeAiAbortController.abort();
+  }
+  activeAiAbortController = null;
+}
+
+function getActiveAbortSignal(): AbortSignal | undefined {
+  return activeAiAbortController?.signal;
+}
+
 async function fetchWithTimeout(
   url: string,
   options: RequestInit,
   timeoutMs: number
 ): Promise<Response> {
+  const userSignal = getActiveAbortSignal();
+  if (userSignal?.aborted) {
+    throw new AiOperationCancelledError();
+  }
   const controller = new AbortController();
+  let abortedByUser = false;
+  const onUserAbort = () => {
+    abortedByUser = true;
+    controller.abort();
+  };
+  userSignal?.addEventListener("abort", onUserAbort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (err) {
+    if (abortedByUser || userSignal?.aborted) {
+      throw new AiOperationCancelledError();
+    }
     if (err instanceof Error && err.name === "AbortError") {
       throw new Error(
         `Hết thời gian chờ phản hồi từ Google (${Math.round(timeoutMs / 1000)}s).`
@@ -202,6 +246,7 @@ async function fetchWithTimeout(
     throw err;
   } finally {
     clearTimeout(timer);
+    userSignal?.removeEventListener("abort", onUserAbort);
   }
 }
 
@@ -458,7 +503,21 @@ let lastGeminiRequestAt = 0;
 const MIN_REQUEST_GAP_MS = 1200;
 
 function sleepMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  const userSignal = getActiveAbortSignal();
+  if (userSignal?.aborted) {
+    return Promise.reject(new AiOperationCancelledError());
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new AiOperationCancelledError());
+    };
+    const timer = setTimeout(() => {
+      userSignal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    userSignal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 async function waitForRpmPacing(): Promise<void> {
@@ -519,6 +578,9 @@ async function runGeminiPrompt({
         }
         return output;
       } catch (err) {
+        if (isAiOperationCancelledError(err)) {
+          throw err;
+        }
         if (err instanceof TypeError) {
           networkBlocked = true;
           break;
@@ -545,18 +607,22 @@ async function runGeminiPrompt({
   }
 
   // 2. Dự phòng qua /api/gemini/generate khi mạng nội bộ/CORS chặn gọi trực tiếp
-  const response = await fetch("/api/gemini/generate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      apiKey: userKey,
-      model: activeModel,
-      fallbackModels: storedModels,
-      text: fullText,
-      responseMimeType,
-      maxOutputTokens,
-    }),
-  });
+  const response = await fetchWithTimeout(
+    "/api/gemini/generate",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        apiKey: userKey,
+        model: activeModel,
+        fallbackModels: storedModels,
+        text: fullText,
+        responseMimeType,
+        maxOutputTokens,
+      }),
+    },
+    95_000
+  );
 
   const data = (await response.json().catch(() => ({}))) as {
     text?: string;

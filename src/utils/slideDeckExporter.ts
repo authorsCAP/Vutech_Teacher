@@ -125,12 +125,11 @@ function resolveLayout(s: SlideItem, idx: number): SlideLayoutType {
  *   bảng so sánh 2 vế, khung code/công thức nền tối, ô trắc nghiệm 2x2, thẻ tổng kết...).
  * - Tuyệt đối không đặt khung xám "Gợi ý sơ đồ" thô lên mặt slide (đưa sạch vào Speaker Notes).
  */
-export async function exportGraphicSlidesToPptx(
+async function createGraphicSlidesPptxInstance(
   material: DigitalMaterial,
   rawSlides: SlideItem[],
-  customFileName?: string,
   themeKey: SlideThemeKey = material.slideTheme || "vutech_navy"
-): Promise<void> {
+) {
   const { slides } = auditAndPolishSlideDeck(rawSlides, material);
   const { default: PptxGenJS } = await import("pptxgenjs");
   const pptx = new PptxGenJS();
@@ -1141,6 +1140,26 @@ export async function exportGraphicSlidesToPptx(
     }
   });
 
+  return pptx;
+}
+
+export async function buildGraphicSlidesPptxBlob(
+  material: DigitalMaterial,
+  rawSlides: SlideItem[],
+  themeKey: SlideThemeKey = material.slideTheme || "vutech_navy"
+): Promise<Blob> {
+  const pptx = await createGraphicSlidesPptxInstance(material, rawSlides, themeKey);
+  const out = await pptx.write({ outputType: "blob" });
+  return out as Blob;
+}
+
+export async function exportGraphicSlidesToPptx(
+  material: DigitalMaterial,
+  rawSlides: SlideItem[],
+  customFileName?: string,
+  themeKey: SlideThemeKey = material.slideTheme || "vutech_navy"
+): Promise<void> {
+  const pptx = await createGraphicSlidesPptxInstance(material, rawSlides, themeKey);
   await pptx.writeFile({
     fileName:
       customFileName ||

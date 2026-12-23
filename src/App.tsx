@@ -58,6 +58,7 @@ const LessonRefineModal = lazy(() =>
 import {
   askMaterialsWithAI,
   auditMaterialsWithAI,
+  cancelActiveAiOperations,
   designVutechTemplateWithAI,
   extractCourseSyllabusWithAI,
   generateCustomDossierWithAI,
@@ -66,11 +67,13 @@ import {
   getStoredActiveModel,
   getStoredAvailableModels,
   getStoredPersonalApiKey,
+  isAiOperationCancelledError,
   isValidApiKeyFormat,
   MissingPersonalApiKeyError,
   parsePloItemsWithAI,
   readSummarizeMaterialsWithAI,
   refineMaterialAndRegradeWithAI,
+  resetAiCancellation,
   runAgent1Orchestrator,
   runAgent2ObeMapper,
   runAgent3KnowledgeGrounder,
@@ -104,6 +107,7 @@ import type {
   QualityLoopRunLog,
   ScheduleRow,
   SelectedOutputsConfig,
+  SlideItem,
   SlideThemeKey,
   SupplementaryMaterialItem,
   VutechWorkspaceData,
@@ -939,6 +943,9 @@ export default function App() {
   };
 
   const handleAiError = (err: unknown) => {
+    if (isAiOperationCancelledError(err)) {
+      return;
+    }
     if (err instanceof MissingPersonalApiKeyError) {
       setIsApiKeyModalOpen(true);
       return;
@@ -948,6 +955,7 @@ export default function App() {
 
   const startActivityTracking = useCallback(
     (initialLabel: string, resetLogs = false) => {
+      resetAiCancellation();
       const now = Date.now();
       pipelineStartedAtRef.current = now;
       setPipelineStartedAt(now);
@@ -968,6 +976,9 @@ export default function App() {
       status: PipelineLogStatus = "info",
       apiCallsDelta = 0
     ) => {
+      if (status === "error" && message.includes("Đã dừng tác vụ AI theo yêu cầu")) {
+        return;
+      }
       const apiTag =
         apiCallsDelta > 0
           ? `+${apiCallsDelta} API`
@@ -1011,6 +1022,24 @@ export default function App() {
     setPipelineFinishedDurationSec(null);
     setSessionApiCalls(0);
   }, []);
+
+  const handleStopActiveTask = useCallback(() => {
+    cancelActiveAiOperations();
+    setAgentSteps((prev) =>
+      prev.map((s) => (s.status === "running" ? { ...s, status: "idle" } : s))
+    );
+    appendPipelineLog(
+      "Đã dừng",
+      "Đã hủy tác vụ AI đang chạy theo yêu cầu của Giảng viên.",
+      "warning"
+    );
+    finishActivityTracking();
+    pushToast(
+      "warning",
+      "Đã dừng tác vụ AI đang chạy. Thầy/Cô có thể chỉnh thông tin hoặc chạy lại bất cứ lúc nào.",
+      "Đã dừng tiến trình"
+    );
+  }, [appendPipelineLog, finishActivityTracking, pushToast]);
 
   const updateStepStatus = (
     key: AgentStepKey,
@@ -1765,15 +1794,17 @@ export default function App() {
         });
       }, 80);
     } catch (err) {
-      appendPipelineLog(
-        "Lỗi tiến trình",
-        err instanceof Error ? err.message : String(err),
-        "error"
-      );
-      handleAiError(err);
-      setAgentSteps((prev) =>
-        prev.map((s) => (s.status === "running" ? { ...s, status: "error" } : s))
-      );
+      if (!isAiOperationCancelledError(err)) {
+        appendPipelineLog(
+          "Lỗi tiến trình",
+          err instanceof Error ? err.message : String(err),
+          "error"
+        );
+        handleAiError(err);
+        setAgentSteps((prev) =>
+          prev.map((s) => (s.status === "running" ? { ...s, status: "error" } : s))
+        );
+      }
     } finally {
       setIsPipelineRunning(false);
       finishActivityTracking();
@@ -2349,15 +2380,17 @@ export default function App() {
       setPendingGate(null);
       setAiCheckAutoExpandSeq((s) => s + 1);
     } catch (err) {
-      appendPipelineLog(
-        "Lỗi tiến trình",
-        err instanceof Error ? err.message : String(err),
-        "error"
-      );
-      handleAiError(err);
-      setAgentSteps((prev) =>
-        prev.map((s) => (s.status === "running" ? { ...s, status: "error" } : s))
-      );
+      if (!isAiOperationCancelledError(err)) {
+        appendPipelineLog(
+          "Lỗi tiến trình",
+          err instanceof Error ? err.message : String(err),
+          "error"
+        );
+        handleAiError(err);
+        setAgentSteps((prev) =>
+          prev.map((s) => (s.status === "running" ? { ...s, status: "error" } : s))
+        );
+      }
     } finally {
       setIsPipelineRunning(false);
       finishActivityTracking();
@@ -2807,6 +2840,28 @@ export default function App() {
       slideTheme: theme,
       updatedAt: Date.now(),
     });
+  };
+
+  const handleUpdateSlide = (slideIndex: number, updatedSlide: SlideItem) => {
+    if (!selectedMaterial || !selectedMaterial.slides) return;
+    const nextSlides = selectedMaterial.slides.map((s, idx) =>
+      idx === slideIndex ? { ...updatedSlide, slideNumber: idx + 1 } : s
+    );
+    updateMaterialInWorkspace({
+      ...selectedMaterial,
+      slides: nextSlides,
+      updatedAt: Date.now(),
+    });
+    appendPipelineLog(
+      "Sửa Slide · 0 API",
+      `Đã lưu chỉnh sửa trực tiếp Slide ${slideIndex + 1} ("${updatedSlide.title}").`,
+      "done"
+    );
+    pushToast(
+      "success",
+      `Đã lưu thay đổi Slide ${slideIndex + 1} — sẵn sàng tải .pptx hoặc trọn bộ .zip.`,
+      "Cập nhật Slide thành công"
+    );
   };
 
   const handleBuildInstantSlides = () => {
@@ -3609,6 +3664,7 @@ export default function App() {
           errorMessage={null}
           onToggleOutputFormat={handleToggleOutputFormat}
           onClearPipelineLogs={clearPipelineLogs}
+          onStopActiveTask={handleStopActiveTask}
           onOpenAuthModal={() => setIsApiKeyModalOpen(true)}
           onFocusTier={handleFocusTier}
           onQuickOpenReadView={(mat, fmt) =>
@@ -3639,6 +3695,19 @@ export default function App() {
           onRunAiQualityCheck={() => void handleRunAiQualityCheck()}
           onRunQualityRepairLoop={() => void handleRunQualityRepairLoop()}
           onChangeSlideTheme={handleChangeSlideTheme}
+          onUpdateSlide={handleUpdateSlide}
+          onBundleExported={(fileNames) => {
+            appendPipelineLog(
+              "Trọn bộ .zip · 0 API",
+              `Đã đóng gói & tải ${fileNames.length} tệp hồ sơ buổi dạy (.zip).`,
+              "done"
+            );
+            pushToast(
+              "success",
+              `Đã tải trọn bộ ${fileNames.length} tệp hồ sơ buổi dạy (.zip — Giáo án, Slide, Quiz, Phiếu SV, Biên bản Check).`,
+              "Xuất trọn bộ thành công"
+            );
+          }}
           onGenerateCustomDossier={handleGenerateCustomDossier}
           onBuildInstantSlides={handleBuildInstantSlides}
           onGenerateSlides={() => void handleGenerateSlides()}

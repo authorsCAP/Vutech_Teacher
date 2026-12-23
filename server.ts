@@ -13,6 +13,7 @@ import {
 } from "./lib/vutechDb.js";
 import {
   changeLecturerPassword,
+  extractClientIp,
   getAuthenticatedLecturer,
   isHttpsRequest,
   loginLecturerAccount,
@@ -53,7 +54,7 @@ async function startServer() {
     if (action === "register") {
       result = await registerLecturerAccount(req.body, isSecure);
     } else if (action === "login") {
-      result = await loginLecturerAccount(req.body, isSecure);
+      result = await loginLecturerAccount(req.body, isSecure, extractClientIp(req));
     } else if (action === "logout") {
       result = logoutLecturerSession(isSecure);
     } else if (action === "change_password") {

@@ -10,6 +10,7 @@ import {
   Compass,
   Loader2,
   Sparkles,
+  Square,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -41,6 +42,7 @@ interface WorkflowProgressTrackerProps extends MacroStageInput {
   sessionApiCalls: number;
   pipelineLogs: PipelineLogEntry[];
   onClearLogs?: () => void;
+  onStopActiveTask?: () => void;
 }
 
 export const WorkflowProgressTracker: React.FC<WorkflowProgressTrackerProps> = ({
@@ -62,6 +64,7 @@ export const WorkflowProgressTracker: React.FC<WorkflowProgressTrackerProps> = (
   sessionApiCalls,
   pipelineLogs,
   onClearLogs,
+  onStopActiveTask,
 }) => {
   const isBusy =
     isPreparingAi ||
@@ -233,6 +236,17 @@ export const WorkflowProgressTracker: React.FC<WorkflowProgressTrackerProps> = (
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {isBusy && onStopActiveTask && (
+            <button
+              type="button"
+              onClick={onStopActiveTask}
+              title="Dừng ngay tác vụ AI đang chạy"
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white border border-rose-700 text-[11px] font-bold shadow-2xs transition-colors"
+            >
+              <Square className="w-2.5 h-2.5 fill-current" />
+              <span>Dừng ngay</span>
+            </button>
+          )}
           {displayDuration && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/95 border border-slate-300/80 text-[11px] font-semibold text-slate-800 tabular-nums">
               <Clock className="w-3 h-3 text-indigo-700" />

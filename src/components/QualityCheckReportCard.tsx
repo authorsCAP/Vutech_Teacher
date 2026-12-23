@@ -11,6 +11,7 @@ import {
   FileCheck2,
   FileJson,
   FileSpreadsheet,
+  FolderArchive,
   History,
   Layers,
   Loader2,
@@ -22,10 +23,15 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import type { DigitalMaterial, Gate3ValidationReport } from "../types/vutech";
+import type {
+  DigitalMaterial,
+  Gate3ValidationReport,
+  VutechTemplateData,
+} from "../types/vutech";
 import {
   downloadContentJsonV3,
   downloadGoogleFormsQuizScript,
+  exportFullLessonBundleZip,
   exportPracticeWorksheetDocx,
   exportQualityAuditReportDocx,
   exportQuestionBankDocx,
@@ -35,6 +41,7 @@ import { ExpandableTextarea } from "./ExpandableTextarea";
 
 interface QualityCheckReportCardProps {
   material: DigitalMaterial;
+  activeTemplate?: VutechTemplateData | null;
   liveGate3Report: Gate3ValidationReport;
   aiCheckAutoExpandSeq: number;
   refinementPrompt: string;
@@ -47,6 +54,7 @@ interface QualityCheckReportCardProps {
   onRunAiQualityCheck?: () => void;
   onRunQualityRepairLoop?: () => void;
   onGenerateCustomDossier?: (prompt: string) => Promise<void>;
+  onBundleExported?: (fileNames: string[]) => void;
 }
 
 type ReportDetailTab = "rubric" | "gate3" | "history";
@@ -61,6 +69,7 @@ function formatShortTimestamp(ts: number): string {
 
 export const QualityCheckReportCard: React.FC<QualityCheckReportCardProps> = ({
   material,
+  activeTemplate = null,
   liveGate3Report,
   aiCheckAutoExpandSeq,
   refinementPrompt,
@@ -73,6 +82,7 @@ export const QualityCheckReportCard: React.FC<QualityCheckReportCardProps> = ({
   onRunAiQualityCheck,
   onRunQualityRepairLoop,
   onGenerateCustomDossier,
+  onBundleExported,
 }) => {
   const isFullyPassed =
     material.rubric.passed && liveGate3Report.blockingFailCount === 0;
@@ -82,6 +92,7 @@ export const QualityCheckReportCard: React.FC<QualityCheckReportCardProps> = ({
   const [showDossierDrawer, setShowDossierDrawer] = useState(false);
   const [customDossierPrompt, setCustomDossierPrompt] = useState("");
   const [isExportingAuditDocx, setIsExportingAuditDocx] = useState(false);
+  const [isExportingZip, setIsExportingZip] = useState(false);
 
   // Tự mở rộng Báo cáo AI Check mỗi khi vừa sinh bài mới, vừa chạy AI Check, hoặc khi chuyển sang bài chưa đạt chuẩn
   useEffect(() => {
@@ -136,6 +147,16 @@ export const QualityCheckReportCard: React.FC<QualityCheckReportCardProps> = ({
       await exportQualityAuditReportDocx(material);
     } finally {
       setIsExportingAuditDocx(false);
+    }
+  };
+
+  const handleDownloadFullZip = async () => {
+    setIsExportingZip(true);
+    try {
+      const files = await exportFullLessonBundleZip(material, activeTemplate);
+      onBundleExported?.(files);
+    } finally {
+      setIsExportingZip(false);
     }
   };
 
@@ -238,6 +259,21 @@ export const QualityCheckReportCard: React.FC<QualityCheckReportCardProps> = ({
                   </span>
                 </button>
               )}
+
+            <button
+              type="button"
+              onClick={() => void handleDownloadFullZip()}
+              disabled={isExportingZip}
+              title="Gói trọn bộ 7 tệp buổi dạy (Giáo án .docx, Slide .pptx, Ngân hàng câu hỏi, Phiếu SV, Biên bản Check, Quiz .js, JSON v3) vào 1 file .zip — 0 lượt API"
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg transition-colors shadow-2xs"
+            >
+              {isExportingZip ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FolderArchive className="w-3.5 h-3.5" />
+              )}
+              <span>{isExportingZip ? "Đang nén .zip..." : "Tải trọn bộ (.zip)"}</span>
+            </button>
 
             <button
               type="button"

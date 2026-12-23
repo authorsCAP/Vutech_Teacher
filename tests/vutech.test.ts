@@ -52,16 +52,25 @@ import {
 import {
   buildClearSessionCookie,
   buildSessionCookie,
+  checkLoginRateLimit,
+  clearLoginRateLimit,
   createSessionToken,
   getAuthenticatedLecturer,
   hashPassword,
   isValidEmail,
   parseCookieHeader,
+  recordFailedLogin,
   requireWorkspaceSession,
   SESSION_COOKIE_NAME,
   verifyPassword,
   verifySessionToken,
 } from "../lib/authEngine.js";
+import {
+  AiOperationCancelledError,
+  cancelActiveAiOperations,
+  isAiOperationCancelledError,
+  resetAiCancellation,
+} from "../src/services/geminiService.js";
 import {
   applyEvidenceCeilingToRubric,
   autoPatchLessonDeterministic,
@@ -1082,4 +1091,29 @@ test("Lecturer Auth Engine hashes passwords securely, signs/verifies session tok
     if (prevSkip !== undefined) process.env.VUTECH_SKIP_ENV_FILE = prevSkip;
     else delete process.env.VUTECH_SKIP_ENV_FILE;
   }
+});
+
+test("Login brute-force rate limit & AI cancellation helper work reliably", () => {
+  const email = "ratelimit_test@vutech.edu.vn";
+  const ip = "10.0.0.42";
+  clearLoginRateLimit(email, ip);
+  assert.equal(checkLoginRateLimit(email, ip).blocked, false);
+
+  for (let i = 0; i < 10; i++) {
+    recordFailedLogin(email, ip);
+  }
+  const blocked = checkLoginRateLimit(email, ip);
+  assert.equal(blocked.blocked, true);
+  assert.ok(blocked.retryAfterSec > 0);
+
+  clearLoginRateLimit(email, ip);
+  assert.equal(checkLoginRateLimit(email, ip).blocked, false);
+
+  // AI cancellation error identification & clean reset
+  resetAiCancellation();
+  cancelActiveAiOperations();
+  const err = new AiOperationCancelledError();
+  assert.equal(isAiOperationCancelledError(err), true);
+  assert.equal(isAiOperationCancelledError(new Error("other")), false);
+  resetAiCancellation();
 });

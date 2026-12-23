@@ -60,6 +60,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [role, setRole] = useState<LecturerRole>("lecturer");
   const [showPassword, setShowPassword] = useState(false);
+  const [showForgotHelp, setShowForgotHelp] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
@@ -362,12 +363,23 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
 
               <div className={`grid grid-cols-1 ${tab === "register" ? "sm:grid-cols-2" : ""} gap-3.5`}>
                 <div>
-                  <label
-                    htmlFor="auth-password-input"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    Mật khẩu <span className="text-red-500">*</span>
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label
+                      htmlFor="auth-password-input"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Mật khẩu <span className="text-red-500">*</span>
+                    </label>
+                    {tab === "login" && (
+                      <button
+                        type="button"
+                        onClick={() => setShowForgotHelp((v) => !v)}
+                        className="text-[11px] font-semibold text-[#1E3A8A] hover:underline"
+                      >
+                        Quên mật khẩu?
+                      </button>
+                    )}
+                  </div>
                   <div className="relative">
                     <input
                       id="auth-password-input"
@@ -397,6 +409,12 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                       )}
                     </button>
                   </div>
+                  {tab === "login" && showForgotHelp && (
+                    <div className="mt-2 p-2.5 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-slate-700 leading-relaxed">
+                      <strong className="text-[#1E3A8A]">Khôi phục mật khẩu nhanh:</strong>{" "}
+                      Thầy/Cô liên hệ quản trị kỹ thuật (<strong>Lê Văn Vinh · 0915.968.366</strong>) đọc Email tài khoản để được đặt lại mật khẩu mới trong 5 giây — toàn bộ giáo án, mẫu và lịch dạy đã lưu được giữ nguyên 100%.
+                    </div>
+                  )}
                 </div>
 
                 {tab === "register" && (

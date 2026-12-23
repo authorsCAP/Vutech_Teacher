@@ -1,5 +1,5 @@
 import type { Paragraph, Table, TableCell, TextRun } from "docx";
-import type { DigitalMaterial } from "../types/vutech";
+import type { DigitalMaterial, VutechTemplateData } from "../types/vutech";
 import type { GeneratedCustomDossier } from "../services/geminiService";
 import { sanitizeLessonDocxName } from "./exporters";
 import {
@@ -7,7 +7,10 @@ import {
   buildGoogleFormsQuizScript,
   evaluateGate3Rules,
 } from "./qualityGateEngine";
-import { auditAndPolishSlideDeck } from "./slideDeckQuality";
+import {
+  auditAndPolishSlideDeck,
+  buildInstantSlideDeckNoApi,
+} from "./slideDeckQuality";
 
 type DocxLib = typeof import("docx");
 
@@ -209,7 +212,9 @@ function makeDocxBuilders(docx: DocxLib) {
 /**
  * 1. Hồ sơ Ngân hàng Câu hỏi, Đáp án & Flashcards chuẩn CLO/Bloom (.docx)
  */
-export async function exportQuestionBankDocx(material: DigitalMaterial): Promise<void> {
+export async function buildQuestionBankDocxBlob(
+  material: DigitalMaterial
+): Promise<Blob> {
   const docx = await import("docx");
   const { Document, Packer, Table, TableRow, WidthType } = docx;
   const { makeHeaderBanner, makeTitle, makeHeading, makePara, makeCell } =
@@ -312,7 +317,11 @@ export async function exportQuestionBankDocx(material: DigitalMaterial): Promise
   }
 
   const doc = new Document({ sections: [{ children }] });
-  const blob = await Packer.toBlob(doc);
+  return Packer.toBlob(doc);
+}
+
+export async function exportQuestionBankDocx(material: DigitalMaterial): Promise<void> {
+  const blob = await buildQuestionBankDocxBlob(material);
   triggerDownload(
     blob,
     `${sanitizeLessonDocxName(material.lessonTitle)} - Ngan hang cau hoi.docx`
@@ -322,9 +331,9 @@ export async function exportQuestionBankDocx(material: DigitalMaterial): Promise
 /**
  * 2. Phiếu Bài tập Thực hành / Thảo luận phát cho Sinh viên (.docx — không lộ đáp án)
  */
-export async function exportPracticeWorksheetDocx(
+export async function buildPracticeWorksheetDocxBlob(
   material: DigitalMaterial
-): Promise<void> {
+): Promise<Blob> {
   const docx = await import("docx");
   const { Document, Packer, Table, TableRow, WidthType } = docx;
   const { makeHeaderBanner, makeTitle, makeHeading, makePara, makeCell } =
@@ -383,7 +392,13 @@ export async function exportPracticeWorksheetDocx(
   }
 
   const doc = new Document({ sections: [{ children }] });
-  const blob = await Packer.toBlob(doc);
+  return Packer.toBlob(doc);
+}
+
+export async function exportPracticeWorksheetDocx(
+  material: DigitalMaterial
+): Promise<void> {
+  const blob = await buildPracticeWorksheetDocxBlob(material);
   triggerDownload(
     blob,
     `${sanitizeLessonDocxName(material.lessonTitle)} - Phieu bai tap SV.docx`
@@ -393,9 +408,9 @@ export async function exportPracticeWorksheetDocx(
 /**
  * 3. Hồ sơ Thẩm định Chất lượng Học liệu (Cổng 3 — 12 Luật + Rubric 28đ + Nhật ký vòng lặp) (.docx)
  */
-export async function exportQualityAuditReportDocx(
+export async function buildQualityAuditReportDocxBlob(
   material: DigitalMaterial
-): Promise<void> {
+): Promise<Blob> {
   const docx = await import("docx");
   const { Document, Packer, Table, TableRow, WidthType } = docx;
   const { makeHeaderBanner, makeTitle, makeHeading, makePara, makeCell } =
@@ -543,11 +558,90 @@ export async function exportQualityAuditReportDocx(
   }
 
   const doc = new Document({ sections: [{ children }] });
-  const blob = await Packer.toBlob(doc);
+  return Packer.toBlob(doc);
+}
+
+export async function exportQualityAuditReportDocx(
+  material: DigitalMaterial
+): Promise<void> {
+  const blob = await buildQualityAuditReportDocxBlob(material);
   triggerDownload(
     blob,
     `${sanitizeLessonDocxName(material.lessonTitle)} - Bien ban kiem dinh chat luong.docx`
   );
+}
+
+/**
+ * 5. Xuất Trọn Bộ Hồ Sơ Buổi Dạy (.zip — 0 lượt API!)
+ * Gói gọn 7 tệp chuẩn nộp khoa/bộ môn: Giáo án khóa mẫu .docx, Slide đồ họa .pptx,
+ * Ngân hàng câu hỏi .docx, Phiếu bài tập SV .docx, Biên bản AI Check .docx,
+ * Google Forms Quiz .js và Content JSON v3.0.
+ */
+export async function exportFullLessonBundleZip(
+  material: DigitalMaterial,
+  templateData?: VutechTemplateData | null
+): Promise<string[]> {
+  const [
+    { default: JSZip },
+    { buildLessonDocxBlob },
+    { buildGraphicSlidesPptxBlob },
+  ] = await Promise.all([
+    import("jszip"),
+    import("./exporters"),
+    import("./slideDeckExporter"),
+  ]);
+
+  const deckSlides =
+    material.slides && material.slides.length > 0
+      ? material.slides
+      : buildInstantSlideDeckNoApi(material);
+
+  const [
+    lessonDocxBlob,
+    slidesPptxBlob,
+    questionBankBlob,
+    worksheetBlob,
+    auditReportBlob,
+  ] = await Promise.all([
+    buildLessonDocxBlob(material, templateData),
+    buildGraphicSlidesPptxBlob(
+      material,
+      deckSlides,
+      material.slideTheme || "vutech_navy"
+    ),
+    buildQuestionBankDocxBlob(material),
+    buildPracticeWorksheetDocxBlob(material),
+    buildQualityAuditReportDocxBlob(material),
+  ]);
+
+  const formsScript = buildGoogleFormsQuizScript(material);
+  const contentJson = JSON.stringify(buildContentJsonV3(material), null, 2);
+
+  const baseName = sanitizeLessonDocxName(material.lessonTitle);
+  const zip = new JSZip();
+  const folder = zip.folder(baseName) || zip;
+
+  const files: Array<{ name: string; content: Blob | string }> = [
+    { name: `01_GiaoAn_${baseName}.docx`, content: lessonDocxBlob },
+    { name: `02_Slide_${baseName}.pptx`, content: slidesPptxBlob },
+    { name: `03_NganHangCauHoi_${baseName}.docx`, content: questionBankBlob },
+    { name: `04_PhieuBaiTapSV_${baseName}.docx`, content: worksheetBlob },
+    { name: `05_BienBanAICheck_${baseName}.docx`, content: auditReportBlob },
+    { name: `06_GoogleFormsQuiz_${baseName}.js`, content: formsScript },
+    { name: `07_ContentChuanV3_${baseName}.json`, content: contentJson },
+  ];
+
+  for (const f of files) {
+    folder.file(f.name, f.content);
+  }
+
+  const zipBlob = await zip.generateAsync({
+    type: "blob",
+    compression: "DEFLATE",
+    compressionOptions: { level: 6 },
+  });
+  triggerDownload(zipBlob, `${baseName} - Tron bo ho so buoi day.zip`);
+  return files.map((f) => f.name);
 }
 
 /**

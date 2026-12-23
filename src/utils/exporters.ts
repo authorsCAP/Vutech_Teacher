@@ -1019,13 +1019,10 @@ async function fillUploadedDocxTemplateInPlace(
   return { blob, matchedCount: totalMatches };
 }
 
-export async function exportLessonToDocx(
+export async function buildLessonDocxBlob(
   material: DigitalMaterial,
-  templateData?: VutechTemplateData | null,
-  customFileName?: string
-): Promise<void> {
-  const outputFileName =
-    customFileName || `${sanitizeLessonDocxName(material.lessonTitle)}.docx`;
+  templateData?: VutechTemplateData | null
+): Promise<Blob> {
   const useUploadedTemplate =
     Boolean(material.usedUploadedTemplate) || templateData?.source === "upload";
 
@@ -1037,8 +1034,7 @@ export async function exportLessonToDocx(
         material
       );
       if (res.matchedCount > 0) {
-        triggerDownload(res.blob, outputFileName);
-        return;
+        return res.blob;
       }
     } catch {
       // Fallback to structured template blocks below
@@ -1085,15 +1081,13 @@ export async function exportLessonToDocx(
           templateData.originalDocxBase64,
           generatedBlob
         );
-        triggerDownload(splicedBlob, outputFileName);
-        return;
+        return splicedBlob;
       } catch {
         // Fallback to clean generatedBlob
       }
     }
 
-    triggerDownload(generatedBlob, outputFileName);
-    return;
+    return generatedBlob;
   }
   const headerTable = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
@@ -1355,7 +1349,17 @@ export async function exportLessonToDocx(
     ],
   });
 
-  const blob = await Packer.toBlob(doc);
+  return Packer.toBlob(doc);
+}
+
+export async function exportLessonToDocx(
+  material: DigitalMaterial,
+  templateData?: VutechTemplateData | null,
+  customFileName?: string
+): Promise<void> {
+  const outputFileName =
+    customFileName || `${sanitizeLessonDocxName(material.lessonTitle)}.docx`;
+  const blob = await buildLessonDocxBlob(material, templateData);
   triggerDownload(blob, outputFileName);
 }
 

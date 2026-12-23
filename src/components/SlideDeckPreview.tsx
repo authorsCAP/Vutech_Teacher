@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   ArrowRight,
+  Check,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -8,9 +9,11 @@ import {
   Loader2,
   MessageSquareText,
   Palette,
+  PencilLine,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  X,
   Zap,
 } from "lucide-react";
 import type {
@@ -28,6 +31,7 @@ interface SlideDeckPreviewProps {
   themeKey: SlideThemeKey;
   isGeneratingSlides: boolean;
   onChangeTheme: (theme: SlideThemeKey) => void;
+  onUpdateSlide?: (slideIndex: number, updatedSlide: SlideItem) => void;
   onRegenerateSlides: () => void;
   onBuildInstantSlides?: () => void;
   onDownloadPptx: () => void;
@@ -63,6 +67,7 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   themeKey,
   isGeneratingSlides,
   onChangeTheme,
+  onUpdateSlide,
   onRegenerateSlides,
   onBuildInstantSlides,
   onDownloadPptx,
@@ -70,11 +75,20 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   const [activeIdx, setActiveIdx] = useState(0);
   const [showNotes, setShowNotes] = useState(true);
   const [showSlideQa, setShowSlideQa] = useState(false);
+  const [isEditingSlide, setIsEditingSlide] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editSubtitle, setEditSubtitle] = useState("");
+  const [editLayout, setEditLayout] = useState<SlideLayoutType>("split_cards");
+  const [editKeyMessage, setEditKeyMessage] = useState("");
+  const [editBulletsText, setEditBulletsText] = useState("");
+  const [editCodeOrFormula, setEditCodeOrFormula] = useState("");
+  const [editSpeakerNotes, setEditSpeakerNotes] = useState("");
 
   const { slides, report: slideQa } = auditAndPolishSlideDeck(rawSlides, material);
 
   useEffect(() => {
     setActiveIdx(0);
+    setIsEditingSlide(false);
   }, [material.id, slides.length]);
 
   const pal = SLIDE_THEMES[themeKey] || SLIDE_THEMES.vutech_navy;
@@ -84,6 +98,43 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   const currentLayout = currentSlide
     ? resolveSlideLayout(currentSlide, safeIdx - 1)
     : "section_hero";
+
+  useEffect(() => {
+    if (!currentSlide) {
+      setIsEditingSlide(false);
+      return;
+    }
+    setEditTitle(currentSlide.title || "");
+    setEditSubtitle(currentSlide.subtitle || "");
+    setEditLayout(resolveSlideLayout(currentSlide, Math.max(0, safeIdx - 1)));
+    setEditKeyMessage(currentSlide.keyMessage || "");
+    setEditBulletsText((currentSlide.bullets || []).join("\n"));
+    setEditCodeOrFormula(currentSlide.codeOrFormula || "");
+    setEditSpeakerNotes(currentSlide.speakerNotes || "");
+  }, [safeIdx, currentSlide]);
+
+  const handleSaveInlineSlideEdit = () => {
+    if (!currentSlide || !onUpdateSlide || safeIdx <= 0) return;
+    const cleanedBullets = editBulletsText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const updated: SlideItem = {
+      ...currentSlide,
+      title: editTitle.trim() || currentSlide.title,
+      subtitle: editSubtitle.trim() || undefined,
+      layout: editLayout,
+      keyMessage: editKeyMessage.trim() || undefined,
+      bullets: cleanedBullets.length > 0 ? cleanedBullets : currentSlide.bullets,
+      codeOrFormula: editCodeOrFormula.trim() || undefined,
+      speakerNotes: editSpeakerNotes.trim() || currentSlide.speakerNotes,
+    };
+    if (editLayout === "quiz_interactive" && cleanedBullets.length >= 2) {
+      updated.quizOptions = cleanedBullets.slice(0, 4);
+    }
+    onUpdateSlide(safeIdx - 1, updated);
+    setIsEditingSlide(false);
+  };
 
   return (
     <div className="p-4 sm:p-5 space-y-4">
@@ -159,6 +210,21 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
             )}
             <span>AI Nâng cấp (1 API)</span>
           </button>
+          {onUpdateSlide && currentSlide && (
+            <button
+              type="button"
+              onClick={() => setIsEditingSlide((v) => !v)}
+              title="Sửa trực tiếp tiêu đề, nội dung, bố cục hoặc lời giảng của slide này (0 API)"
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border transition-colors ${
+                isEditingSlide
+                  ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
+                  : "bg-white text-slate-800 border-slate-300 hover:bg-blue-50 hover:text-[#1E3A8A]"
+              }`}
+            >
+              <PencilLine className="w-3.5 h-3.5" />
+              <span>{isEditingSlide ? "Đang sửa slide" : "Sửa slide này (0 API)"}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onDownloadPptx}
@@ -696,6 +762,140 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
           );
         })}
       </div>
+
+      {/* Inline 0-API Slide Editor */}
+      {isEditingSlide && currentSlide && onUpdateSlide && (
+        <div className="p-4 bg-blue-50/70 border-2 border-blue-300 rounded-xl space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold text-[#1E3A8A] flex items-center gap-1.5">
+              <PencilLine className="w-4 h-4" />
+              <span>
+                Sửa nhanh Slide {currentSlide.slideNumber} (không tốn lượt API · tự lưu vào bài &amp; xuất .pptx)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsEditingSlide(false)}
+              className="p-1 text-slate-500 hover:text-slate-800 rounded"
+              aria-label="Đóng khung sửa slide"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Tiêu đề Slide
+              </label>
+              <input
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25 focus:border-[#1E3A8A]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Kiểu bố cục đồ họa
+              </label>
+              <select
+                value={editLayout}
+                onChange={(e) => setEditLayout(e.target.value as SlideLayoutType)}
+                className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25 focus:border-[#1E3A8A]"
+              >
+                {(Object.keys(LAYOUT_LABELS) as SlideLayoutType[]).map((key) => (
+                  <option key={key} value={key}>
+                    {LAYOUT_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Phụ đề / Câu hỏi dẫn (tùy chọn)
+              </label>
+              <input
+                type="text"
+                value={editSubtitle}
+                onChange={(e) => setEditSubtitle(e.target.value)}
+                className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25 focus:border-[#1E3A8A]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Thông điệp cốt lõi (khung nhấn chân slide)
+              </label>
+              <input
+                type="text"
+                value={editKeyMessage}
+                onChange={(e) => setEditKeyMessage(e.target.value)}
+                className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25 focus:border-[#1E3A8A]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Các ý chính trên mặt Slide (mỗi dòng 1 ý gọn)
+              </label>
+              <textarea
+                rows={4}
+                value={editBulletsText}
+                onChange={(e) => setEditBulletsText(e.target.value)}
+                className="w-full p-2.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25 focus:border-[#1E3A8A]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Lời giảng của Giảng viên (Speaker Notes)
+              </label>
+              <textarea
+                rows={4}
+                value={editSpeakerNotes}
+                onChange={(e) => setEditSpeakerNotes(e.target.value)}
+                className="w-full p-2.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25 focus:border-[#1E3A8A]"
+              />
+            </div>
+          </div>
+
+          {(editLayout === "worked_example" || editCodeOrFormula.trim().length > 0) && (
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Ví dụ / Công thức / Mã nguồn minh họa (khung nền tối)
+              </label>
+              <textarea
+                rows={3}
+                value={editCodeOrFormula}
+                onChange={(e) => setEditCodeOrFormula(e.target.value)}
+                className="w-full p-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25 focus:border-[#1E3A8A]"
+              />
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setIsEditingSlide(false)}
+              className="h-8 px-3 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveInlineSlideEdit}
+              className="h-8 inline-flex items-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] rounded-lg shadow-2xs"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>Lưu thay đổi Slide</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Collapsible Speaker Notes & Visual Guide (Cleanly separated from slide face!) */}
       {currentSlide && (

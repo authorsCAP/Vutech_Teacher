@@ -6,6 +6,7 @@
  *   npm run db:init                    -> Khởi tạo đủ 9 bảng chuẩn PostgreSQL
  *   npm run db:export                  -> Xuất toàn bộ CSDL ra file JSON chuẩn để mang sang Server trường
  *   npm run db:import -- <file.json>   -> Nhập nguyên vẹn dữ liệu vào Server PostgreSQL đích (không mất dữ liệu)
+ *   npm run db:reset-password -- <email> <mat_khau_moi> -> Đặt lại mật khẩu cho giảng viên khi quên
  */
 
 import fs from "node:fs";
@@ -15,6 +16,7 @@ import {
   getDatabaseStatus,
   getDbPool,
 } from "../lib/vutechDb.js";
+import { resetLecturerPasswordAdmin } from "../lib/authEngine.js";
 
 const TABLES_IN_ORDER = [
   "users",
@@ -42,6 +44,7 @@ const TABLE_PK = {
 
 const cmd = (process.argv[2] || "status").toLowerCase();
 const arg = process.argv[3];
+const arg2 = process.argv[4];
 
 async function runStatus() {
   const status = await getDatabaseStatus();
@@ -166,10 +169,30 @@ async function runImport() {
   }
 }
 
+async function runResetPassword() {
+  if (!arg || !arg2) {
+    console.error(
+      "Cú pháp: npm run db:reset-password -- <email_giang_vien> <mat_khau_moi_tu_6_ky_tu>"
+    );
+    process.exitCode = 1;
+    return;
+  }
+  const res = await resetLecturerPasswordAdmin(arg, arg2);
+  if (!res.ok) {
+    console.error(`Không thể đặt lại mật khẩu: ${res.error}`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(
+    `Đã đặt lại mật khẩu thành công cho "${res.displayName}" (${res.email}) — toàn bộ dữ liệu bài giảng được giữ nguyên và phiên cũ đã tự hủy.`
+  );
+}
+
 try {
   if (cmd === "init") await runInit();
   else if (cmd === "export") await runExport();
   else if (cmd === "import") await runImport();
+  else if (cmd === "reset-password") await runResetPassword();
   else await runStatus();
 } catch (err) {
   console.error("Lỗi thao tác CSDL:", err instanceof Error ? err.message : err);

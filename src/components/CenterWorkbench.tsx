@@ -38,6 +38,7 @@ import type {
   PloCloMappingRow,
   PreviewFormatTab,
   SelectedOutputsConfig,
+  SlideItem,
   SlideThemeKey,
   VutechTemplateData,
 } from "../types/vutech";
@@ -88,6 +89,7 @@ interface CenterWorkbenchProps {
   errorMessage: string | null;
   onToggleOutputFormat: (key: OutputFormatKey) => void;
   onClearPipelineLogs?: () => void;
+  onStopActiveTask?: () => void;
   onOpenAuthModal: () => void;
   onFocusTier?: (tier: 1 | 2 | 3) => void;
   onQuickOpenReadView?: (mat: DigitalMaterial, format: ArtifactFormatKey) => void;
@@ -103,6 +105,8 @@ interface CenterWorkbenchProps {
   onRunAiQualityCheck?: () => void;
   onRunQualityRepairLoop?: () => void;
   onChangeSlideTheme?: (theme: SlideThemeKey) => void;
+  onUpdateSlide?: (slideIndex: number, updatedSlide: SlideItem) => void;
+  onBundleExported?: (fileNames: string[]) => void;
   onGenerateCustomDossier?: (prompt: string) => Promise<void>;
   onBuildInstantSlides?: () => void;
   onGenerateSlides: () => void;
@@ -171,6 +175,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   errorMessage,
   onToggleOutputFormat,
   onClearPipelineLogs,
+  onStopActiveTask,
   onOpenAuthModal,
   onFocusTier,
   onQuickOpenReadView,
@@ -186,6 +191,8 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onRunAiQualityCheck,
   onRunQualityRepairLoop,
   onChangeSlideTheme,
+  onUpdateSlide,
+  onBundleExported,
   onGenerateCustomDossier,
   onBuildInstantSlides,
   onGenerateSlides,
@@ -286,6 +293,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
           sessionApiCalls={sessionApiCalls}
           pipelineLogs={pipelineLogs}
           onClearLogs={onClearPipelineLogs}
+          onStopActiveTask={onStopActiveTask}
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
@@ -756,6 +764,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
         {selectedMaterial && liveGate3Report && (
           <QualityCheckReportCard
             material={selectedMaterial}
+            activeTemplate={activeTemplate}
             liveGate3Report={liveGate3Report}
             aiCheckAutoExpandSeq={aiCheckAutoExpandSeq}
             refinementPrompt={refinementPrompt}
@@ -768,6 +777,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
             onRunAiQualityCheck={onRunAiQualityCheck}
             onRunQualityRepairLoop={onRunQualityRepairLoop}
             onGenerateCustomDossier={onGenerateCustomDossier}
+            onBundleExported={onBundleExported}
           />
         )}
 
@@ -1511,6 +1521,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                     themeKey={selectedMaterial.slideTheme || "vutech_navy"}
                     isGeneratingSlides={isGeneratingSlides}
                     onChangeTheme={(theme) => onChangeSlideTheme?.(theme)}
+                    onUpdateSlide={onUpdateSlide}
                     onRegenerateSlides={onGenerateSlides}
                     onBuildInstantSlides={onBuildInstantSlides}
                     onDownloadPptx={() => onQuickDownloadArtifact?.(selectedMaterial, "pptx")}

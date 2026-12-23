@@ -1,6 +1,7 @@
 import { isSameOriginRequest } from "../lib/geminiProxy.js";
 import {
   changeLecturerPassword,
+  extractClientIp,
   getAuthenticatedLecturer,
   isHttpsRequest,
   loginLecturerAccount,
@@ -41,7 +42,9 @@ export async function POST(request) {
     return jsonWithCookie(await registerLecturerAccount(body, isSecure));
   }
   if (action === "login") {
-    return jsonWithCookie(await loginLecturerAccount(body, isSecure));
+    return jsonWithCookie(
+      await loginLecturerAccount(body, isSecure, extractClientIp(request))
+    );
   }
   if (action === "logout") {
     return jsonWithCookie(logoutLecturerSession(isSecure));

@@ -1293,3 +1293,42 @@ test("Template [...] placeholder extractor & resolver handles custom templates, 
   assert.equal(findUnfilledPlaceholdersInText(joinedCleaned).length, 0);
   assert.ok(cleanedBlocks[0].heading.includes(mat.lessonTitle));
 });
+
+test("auditAndPolishSlideDeck with preserveUserEdits respects manual layouts, image slides, and deleted quiz slides", () => {
+  const mat = makeSampleMaterial();
+  const userSlides = [
+    {
+      slideNumber: 1,
+      layout: "split_cards" as const,
+      title: "Slide 1",
+      bullets: ["Ý 1", "Ý 2"],
+      visualSuggestion: "",
+      speakerNotes: "Lời giảng đầy đủ cho slide 1 của giảng viên.",
+    },
+    {
+      slideNumber: 2,
+      layout: "split_cards" as const,
+      title: "Slide 2 cùng bố cục do GV chọn",
+      bullets: ["Ý A", "Ý B"],
+      visualSuggestion: "",
+      speakerNotes: "Lời giảng đầy đủ cho slide 2 của giảng viên.",
+    },
+    {
+      slideNumber: 3,
+      layout: "diagram_showcase" as const,
+      title: "Slide ảnh custom toàn khung",
+      bullets: ["Quan sát sơ đồ"],
+      imageDataUrl: "data:image/png;base64,iVBORw0KGgo=",
+      imagePlacement: "full" as const,
+      imageCaption: "Hình 1. Sơ đồ mạch",
+      visualSuggestion: "",
+      speakerNotes: "Lời giảng mô tả chi tiết hình ảnh thực tế.",
+    },
+  ];
+  const res = auditAndPolishSlideDeck(userSlides, mat, { preserveUserEdits: true });
+  assert.equal(res.slides.length, 3, "Không tự chèn thêm slide khi preserveUserEdits=true");
+  assert.equal(res.slides[0].layout, "split_cards");
+  assert.equal(res.slides[1].layout, "split_cards");
+  assert.equal(res.slides[2].layout, "diagram_showcase");
+  assert.equal(res.slides[2].imagePlacement, "full");
+});

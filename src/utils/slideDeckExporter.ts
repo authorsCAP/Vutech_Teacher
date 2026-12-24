@@ -141,7 +141,9 @@ async function createGraphicSlidesPptxInstance(
   rawSlides: SlideItem[],
   themeKey: SlideThemeKey = material.slideTheme || "vutech_navy"
 ) {
-  const { slides } = auditAndPolishSlideDeck(rawSlides, material);
+  const { slides } = auditAndPolishSlideDeck(rawSlides, material, {
+    preserveUserEdits: true,
+  });
   const { default: PptxGenJS } = await import("pptxgenjs");
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_WIDE"; // 13.33" x 7.5"

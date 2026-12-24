@@ -325,8 +325,10 @@ export function buildInstantSlideDeckNoApi(material: DigitalMaterial): SlideItem
  */
 export function auditAndPolishSlideDeck(
   rawSlides: SlideItem[],
-  material: DigitalMaterial
+  material: DigitalMaterial,
+  options?: { preserveUserEdits?: boolean }
 ): { slides: SlideItem[]; report: SlideDeckQaReport } {
+  const preserveUserEdits = Boolean(options?.preserveUserEdits);
   if (!Array.isArray(rawSlides) || rawSlides.length === 0) {
     return {
       slides: [],
@@ -356,8 +358,9 @@ export function auditAndPolishSlideDeck(
       ? "diagram_showcase"
       : raw.layout || "split_cards";
 
-    // Chống 2 slide liên tiếp dùng chung 1 layout (trừ khi đã là quiz/summary/worked_example/table/chart/diagram)
+    // Chống 2 slide liên tiếp dùng chung 1 layout khi khởi tạo (nhưng tôn trọng tuyệt đối bố cục GV tự chọn khi chỉnh sửa!)
     if (
+      !preserveUserEdits &&
       prevLayout &&
       layout === prevLayout &&
       layout !== "quiz_interactive" &&
@@ -453,10 +456,16 @@ export function auditAndPolishSlideDeck(
     return next;
   });
 
-  // Đảm bảo có ít nhất 1 slide Quiz tương tác nếu bài học có trắc nghiệm mà bộ slide chưa có
+  // Đảm bảo có ít nhất 1 slide Quiz tương tác khi khởi tạo bộ slide (không tự chèn lại nếu GV đã chủ động xóa/chỉnh sửa)
   const hasQuizSlide = polished.some((s) => s.layout === "quiz_interactive");
   const fallbackMcq = material.assessments?.mcqQuestions?.[0];
-  if (!hasQuizSlide && fallbackMcq && fallbackMcq.options?.length >= 2 && polished.length >= 3) {
+  if (
+    !preserveUserEdits &&
+    !hasQuizSlide &&
+    fallbackMcq &&
+    fallbackMcq.options?.length >= 2 &&
+    polished.length >= 3
+  ) {
     const answerLetter = String.fromCharCode(65 + (fallbackMcq.correctIndex || 0));
     const quizSlide: SlideItem = {
       slideNumber: polished.length,

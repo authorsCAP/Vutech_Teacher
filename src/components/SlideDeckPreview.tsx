@@ -318,7 +318,9 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const newSlideImageInputRef = useRef<HTMLInputElement | null>(null);
 
-  const { slides, report: slideQa } = auditAndPolishSlideDeck(rawSlides, material);
+  const { slides, report: slideQa } = auditAndPolishSlideDeck(rawSlides, material, {
+    preserveUserEdits: true,
+  });
 
   // Chỉ reset về trang bìa khi đổi sang bài giảng khác (không reset khi thêm/sửa slide!)
   useEffect(() => {
@@ -359,28 +361,51 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
     setEditAiPrompt("");
   }, [safeIdx, currentSlide]);
 
-  const handleSaveInlineSlideEdit = () => {
-    if (!currentSlide || !onUpdateSlide || safeIdx <= 0) return;
+  const buildDraftUpdatedSlide = (overrides: Partial<SlideItem> = {}): SlideItem | null => {
+    if (!currentSlide) return null;
     const cleanedBullets = editBulletsText
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
+    const nextImageDataUrl =
+      "imageDataUrl" in overrides ? overrides.imageDataUrl : editImageDataUrl;
+    const nextLayout: SlideLayoutType =
+      overrides.layout ?? (nextImageDataUrl ? "diagram_showcase" : editLayout);
+    const nextCaption =
+      "imageCaption" in overrides
+        ? overrides.imageCaption
+        : editImageCaption.trim() || undefined;
+    const nextPlacement =
+      "imagePlacement" in overrides
+        ? overrides.imagePlacement
+        : nextImageDataUrl || currentSlide.svgDiagram
+          ? editImagePlacement
+          : undefined;
+
     const updated: SlideItem = {
       ...currentSlide,
       title: editTitle.trim() || currentSlide.title,
       subtitle: editSubtitle.trim() || undefined,
-      layout: editImageDataUrl ? "diagram_showcase" : editLayout,
+      layout: nextLayout,
       keyMessage: editKeyMessage.trim() || undefined,
       bullets: cleanedBullets.length > 0 ? cleanedBullets : currentSlide.bullets,
       codeOrFormula: editCodeOrFormula.trim() || undefined,
-      imageDataUrl: editImageDataUrl,
-      imageCaption: editImageCaption.trim() || undefined,
-      imagePlacement: editImageDataUrl || currentSlide.svgDiagram ? editImagePlacement : undefined,
+      imageDataUrl: nextImageDataUrl,
+      imageCaption: nextCaption,
+      imagePlacement: nextPlacement,
       speakerNotes: editSpeakerNotes.trim() || currentSlide.speakerNotes,
+      ...overrides,
     };
-    if (updated.layout === "quiz_interactive" && cleanedBullets.length >= 2) {
-      updated.quizOptions = cleanedBullets.slice(0, 4);
+    if (updated.layout === "quiz_interactive" && updated.bullets.length >= 2) {
+      updated.quizOptions = updated.bullets.slice(0, 4);
     }
+    return updated;
+  };
+
+  const handleSaveInlineSlideEdit = () => {
+    if (!onUpdateSlide || safeIdx <= 0) return;
+    const updated = buildDraftUpdatedSlide();
+    if (!updated) return;
     onUpdateSlide(safeIdx - 1, updated);
     setIsEditingSlide(false);
   };
@@ -395,15 +420,12 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
 
   const handleChangeImagePlacement = (nextPlacement: "left" | "right" | "full") => {
     setEditImagePlacement(nextPlacement);
-    if (currentSlide && onUpdateSlide && safeIdx > 0) {
-      onUpdateSlide(safeIdx - 1, {
-        ...currentSlide,
-        layout: "diagram_showcase",
-        imageDataUrl: editImageDataUrl ?? currentSlide.imageDataUrl,
-        imageCaption: editImageCaption.trim() || currentSlide.imageCaption,
-        imagePlacement: nextPlacement,
-      });
-    }
+    if (!onUpdateSlide || safeIdx <= 0) return;
+    const updated = buildDraftUpdatedSlide({
+      layout: "diagram_showcase",
+      imagePlacement: nextPlacement,
+    });
+    if (updated) onUpdateSlide(safeIdx - 1, updated);
   };
 
   const handleUploadSlideImage = async (file: File) => {
@@ -418,12 +440,13 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
       setEditImageDataUrl(dataUrl);
       setEditImageCaption(nextCaption);
       setEditLayout("diagram_showcase");
-      onUpdateSlide(safeIdx - 1, {
-        ...currentSlide,
+      const updated = buildDraftUpdatedSlide({
         layout: "diagram_showcase",
         imageDataUrl: dataUrl,
         imageCaption: nextCaption,
+        imagePlacement: editImagePlacement,
       });
+      if (updated) onUpdateSlide(safeIdx - 1, updated);
     } finally {
       setIsUploadingImage(false);
     }
@@ -436,11 +459,12 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
       : "split_cards";
     setEditImageDataUrl(undefined);
     setEditLayout(nextLayout);
-    onUpdateSlide(safeIdx - 1, {
-      ...currentSlide,
+    const updated = buildDraftUpdatedSlide({
       imageDataUrl: undefined,
+      imagePlacement: currentSlide.svgDiagram ? editImagePlacement : undefined,
       layout: nextLayout,
     });
+    if (updated) onUpdateSlide(safeIdx - 1, updated);
   };
 
   const handleUploadNewSlideImage = async (file: File) => {

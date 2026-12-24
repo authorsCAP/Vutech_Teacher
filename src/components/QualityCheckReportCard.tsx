@@ -110,7 +110,9 @@ export const QualityCheckReportCard: React.FC<QualityCheckReportCardProps> = ({
 
   const slideQaReport = useMemo(() => {
     if (!material.slides || material.slides.length === 0) return null;
-    return auditAndPolishSlideDeck(material.slides, material).report;
+    return auditAndPolishSlideDeck(material.slides, material, {
+      preserveUserEdits: true,
+    }).report;
   }, [material]);
 
   const minCriterionScore = useMemo(() => {

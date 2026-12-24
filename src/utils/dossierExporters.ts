@@ -419,7 +419,9 @@ export async function buildQualityAuditReportDocxBlob(
   const gate3 = material.gate3Report || evaluateGate3Rules(material);
   const slideQa =
     material.slides && material.slides.length > 0
-      ? auditAndPolishSlideDeck(material.slides, material).report
+      ? auditAndPolishSlideDeck(material.slides, material, {
+          preserveUserEdits: true,
+        }).report
       : null;
   const isOverallPass = material.rubric.passed && gate3.blockingFailCount === 0;
   const children: Array<Paragraph | Table> = [

@@ -81,6 +81,7 @@ import {
   parsePloItemsWithAI,
   readSummarizeMaterialsWithAI,
   refineMaterialAndRegradeWithAI,
+  refineSingleSlideWithAI,
   resetAiCancellation,
   runAgent1Orchestrator,
   runAgent2ObeMapper,
@@ -353,6 +354,7 @@ export default function App() {
   });
   const [isGeneratingSlides, setIsGeneratingSlides] = useState(false);
   const [isAddingCustomSlide, setIsAddingCustomSlide] = useState(false);
+  const [isRefiningSingleSlide, setIsRefiningSingleSlide] = useState(false);
   const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
   const [isGeneratingPdfJpg, setIsGeneratingPdfJpg] = useState(false);
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
@@ -3078,6 +3080,50 @@ export default function App() {
     });
   };
 
+  const handleRefineSingleSlideWithPrompt = async (
+    slideIndex: number,
+    editPrompt: string
+  ): Promise<boolean> => {
+    if (!selectedMaterial || !selectedMaterial.slides || !selectedMaterial.slides[slideIndex]) {
+      return false;
+    }
+    if (!ensureAuthenticated()) return false;
+    const targetSlide = selectedMaterial.slides[slideIndex];
+    setErrorMessage(null);
+    setIsRefiningSingleSlide(true);
+    startActivityTracking(
+      `AI đang chỉnh sửa riêng Slide ${slideIndex + 1} theo yêu cầu...`,
+      false
+    );
+    try {
+      const upgraded = await refineSingleSlideWithAI({
+        material: selectedMaterial,
+        currentSlide: targetSlide,
+        editPrompt,
+      });
+      const nextSlides = selectedMaterial.slides.map((s, idx) =>
+        idx === slideIndex ? { ...upgraded, slideNumber: idx + 1 } : s
+      );
+      updateMaterialInWorkspace({
+        ...selectedMaterial,
+        slides: nextSlides,
+        updatedAt: Date.now(),
+      });
+      pushToast(
+        "success",
+        `Đã chỉnh sửa Slide ${slideIndex + 1} ("${upgraded.title}") theo đúng mô tả — sẵn sàng tải .pptx!`,
+        "Cập nhật Slide bằng AI thành công"
+      );
+      return true;
+    } catch (err) {
+      handleAiError(err);
+      return false;
+    } finally {
+      setIsRefiningSingleSlide(false);
+      finishActivityTracking();
+    }
+  };
+
   const handleBuildInstantSlides = () => {
     if (!selectedMaterial) return;
     const instantSlides = buildInstantSlideDeckNoApi(selectedMaterial);
@@ -4010,6 +4056,7 @@ export default function App() {
           aiCheckAutoExpandSeq={aiCheckAutoExpandSeq}
           isGeneratingSlides={isGeneratingSlides}
           isAddingCustomSlide={isAddingCustomSlide}
+          isRefiningSingleSlide={isRefiningSingleSlide}
           isGeneratingVideo={isGeneratingVideo}
           isGeneratingPdfJpg={isGeneratingPdfJpg}
           isGeneratingAudio={isGeneratingAudio}
@@ -4051,6 +4098,7 @@ export default function App() {
           onRunQualityRepairLoop={() => void handleRunQualityRepairLoop()}
           onChangeSlideTheme={handleChangeSlideTheme}
           onUpdateSlide={handleUpdateSlide}
+          onRefineSingleSlideWithPrompt={handleRefineSingleSlideWithPrompt}
           onAddCustomSlideWithPrompt={handleAddCustomSlideWithPrompt}
           onInsertManualSlide={handleInsertManualSlide}
           onDeleteSlide={handleDeleteSlide}

@@ -88,6 +88,7 @@ interface CenterWorkbenchProps {
   aiCheckAutoExpandSeq?: number;
   isGeneratingSlides: boolean;
   isAddingCustomSlide?: boolean;
+  isRefiningSingleSlide?: boolean;
   isGeneratingVideo: boolean;
   isGeneratingPdfJpg: boolean;
   isGeneratingAudio: boolean;
@@ -114,6 +115,10 @@ interface CenterWorkbenchProps {
   onRunQualityRepairLoop?: () => void;
   onChangeSlideTheme?: (theme: SlideThemeKey) => void;
   onUpdateSlide?: (slideIndex: number, updatedSlide: SlideItem) => void;
+  onRefineSingleSlideWithPrompt?: (
+    slideIndex: number,
+    editPrompt: string
+  ) => Promise<boolean>;
   onAddCustomSlideWithPrompt?: (payload: {
     prompt: string;
     insertAfterIndex: number;
@@ -202,6 +207,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   aiCheckAutoExpandSeq = 0,
   isGeneratingSlides,
   isAddingCustomSlide = false,
+  isRefiningSingleSlide = false,
   isGeneratingVideo,
   isGeneratingPdfJpg,
   isGeneratingAudio,
@@ -228,6 +234,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onRunQualityRepairLoop,
   onChangeSlideTheme,
   onUpdateSlide,
+  onRefineSingleSlideWithPrompt,
   onAddCustomSlideWithPrompt,
   onInsertManualSlide,
   onDeleteSlide,
@@ -352,6 +359,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   const isExportBusy =
     isGeneratingSlides ||
     isAddingCustomSlide ||
+    isRefiningSingleSlide ||
     isGeneratingClaudeSlides ||
     isGeneratingVideo ||
     isGeneratingPdfJpg ||
@@ -1878,6 +1886,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                     themeKey={selectedMaterial.slideTheme || "vutech_navy"}
                     isGeneratingSlides={isGeneratingSlides}
                     isAddingCustomSlide={isAddingCustomSlide}
+                    isRefiningSingleSlide={isRefiningSingleSlide}
                     isClaudeConnected={isClaudeConnected}
                     claudeModel={claudeModel}
                     isGeneratingClaudeSlides={isGeneratingClaudeSlides}
@@ -1886,6 +1895,7 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                     onEnhanceSingleSlideWithClaude={onEnhanceSingleSlideWithClaude}
                     onChangeTheme={(theme) => onChangeSlideTheme?.(theme)}
                     onUpdateSlide={onUpdateSlide}
+                    onRefineSingleSlideWithPrompt={onRefineSingleSlideWithPrompt}
                     onAddCustomSlideWithPrompt={onAddCustomSlideWithPrompt}
                     onInsertManualSlide={onInsertManualSlide}
                     onDeleteSlide={onDeleteSlide}

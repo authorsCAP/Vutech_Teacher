@@ -2218,6 +2218,78 @@ Trả về duy nhất 01 đối tượng JSON hợp lệ (không bọc markdown)
   return normalized;
 }
 
+/**
+ * Chỉnh sửa / thiết kế lại RIÊNG 01 Slide đang chọn theo mô tả Prompt tự do của Giảng viên (1 lượt Gemini API).
+ * Tự động giữ nguyên ảnh thật giảng viên đã tải lên (nếu có) trừ khi yêu cầu chuyển sang bảng/biểu đồ/SVG.
+ */
+export async function refineSingleSlideWithAI({
+  material,
+  currentSlide,
+  editPrompt,
+}: {
+  material: DigitalMaterial;
+  currentSlide: SlideItem;
+  editPrompt: string;
+}): Promise<SlideItem> {
+  const compactBrief = buildCompactSlideBrief(material);
+  const { imageDataUrl: _omitImg, ...slideTextOnly } = currentSlide;
+  const hasRealImage = Boolean(currentSlide.imageDataUrl);
+
+  const parsed = await runGeminiJsonPrompt<Record<string, unknown>>({
+    systemInstruction: VUTECH_SYSTEM_PROMPT,
+    maxOutputTokens: 4096,
+    prompt: `Vai trò: Chuyên gia Thiết kế Đồ họa Slide Học thuật (Presentation UI/UX Designer) của VUTECH.
+Giảng viên muốn CHỈNH SỬA RIÊNG Slide số ${currentSlide.slideNumber} của bài giảng "${material.lessonTitle}" (${material.courseCode} - ${material.courseName}).
+
+YÊU CẦU CHỈNH SỬA CỤ THỂ CỦA GIẢNG VIÊN (BẮT BUỘC THỰC HIỆN ĐÚNG):
+${editPrompt.trim()}
+
+NỘI DUNG SLIDE HIỆN TẠI CẦN CHỈNH SỬA:
+${JSON.stringify(slideTextOnly, null, 2)}
+${
+  hasRealImage
+    ? "\nLƯU Ý: Slide này hiện đang gắn HÌNH ẢNH THẬT do giảng viên tải lên. Nếu giảng viên KHÔNG yêu cầu đổi sang bảng/biểu đồ/quiz khác, hãy giữ layout = \"diagram_showcase\" để vẫn hiển thị ảnh đẹp mắt."
+    : ""
+}
+
+NGUYÊN TẮC THIẾT KẾ:
+- Chọn layout tốt nhất trong 11 kiểu: section_hero | kpi_highlights | table_matrix | chart_visual | diagram_showcase | process_flow | comparison_grid | worked_example | split_cards | quiz_interactive | summary_takeaways.
+- Nếu đổi sang table_matrix -> trả đủ tableData {headers, rows, caption}.
+- Nếu đổi sang chart_visual -> trả đủ chartData {chartType, title, unit, labels, values}.
+- Nếu đổi sang diagram_showcase (không có ảnh thật) -> vẽ svgDiagram sạch (<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 360'>...</svg>, không script).
+- Nếu đổi sang quiz_interactive -> trả 4 phương án trong quizOptions, đặt đáp án + luật chơi + giải thích vào speakerNotes.
+- Giữ mặt slide thoáng, 1 ý <= 16 từ, tối đa 4 ý; chi tiết lời giảng đặt trong speakerNotes.
+
+NGỮ CẢNH NÉN CỦA BÀI GIẢNG:
+${compactBrief}
+
+Trả về duy nhất 01 đối tượng JSON SlideItem hợp lệ (không bọc markdown).`,
+  });
+
+  const normalized = normalizeSlideItemFromAi(
+    parsed && typeof parsed === "object" ? parsed : {},
+    currentSlide.slideNumber
+  );
+
+  // Giữ nguyên ảnh thật giảng viên đã gán nếu vẫn ở chế độ ảnh/sơ đồ hoặc không thay bằng bảng/biểu đồ/quiz
+  const replacedByStructuredVisual =
+    normalized.layout === "table_matrix" ||
+    normalized.layout === "chart_visual" ||
+    normalized.layout === "quiz_interactive" ||
+    Boolean(normalized.svgDiagram);
+
+  if (currentSlide.imageDataUrl && !replacedByStructuredVisual) {
+    normalized.imageDataUrl = currentSlide.imageDataUrl;
+    normalized.imagePlacement = currentSlide.imagePlacement;
+    normalized.layout = "diagram_showcase";
+    if (!normalized.imageCaption && currentSlide.imageCaption) {
+      normalized.imageCaption = currentSlide.imageCaption;
+    }
+  }
+
+  return normalized;
+}
+
 export interface GeneratedCustomDossier {
   documentTitle: string;
   subtitle: string;

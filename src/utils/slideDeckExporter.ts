@@ -1213,107 +1213,148 @@ async function createGraphicSlidesPptxInstance(
         footerTitle,
       });
 
-      slide.addShape(pptx.ShapeType.roundRect, {
-        x: 0.65,
-        y: 1.62,
-        w: 7.45,
-        h: 4.18,
-        fill: { color: pal.surface },
-        line: { color: pal.border, width: 1 },
-        rectRadius: 0.14,
-      });
-
+      const placement = s.imagePlacement || "left";
       let embeddedDataUrl: string | null = s.imageDataUrl || null;
       if (!embeddedDataUrl && s.svgDiagram) {
         embeddedDataUrl = await renderSvgToPngDataUrl(s.svgDiagram, 1280, 720);
       }
 
-      if (embeddedDataUrl) {
-        slide.addImage({
-          data: embeddedDataUrl,
-          x: 0.8,
-          y: 1.74,
-          w: 7.15,
-          h: s.imageCaption ? 3.55 : 3.92,
-          sizing: { type: "contain", w: 7.15, h: s.imageCaption ? 3.55 : 3.92 },
+      if (placement === "full") {
+        // Ảnh / Sơ đồ lớn toàn khung trung tâm
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 0.65,
+          y: 1.58,
+          w: 12.03,
+          h: 4.24,
+          fill: { color: pal.surface },
+          line: { color: pal.border, width: 1 },
+          rectRadius: 0.14,
         });
-      } else {
-        slide.addText(
-          "Sơ đồ vector SVG (tự xuất ảnh sắc nét khi tải trực tiếp trên trình duyệt).",
-          {
-            x: 1.0,
-            y: 3.2,
-            w: 6.75,
-            h: 0.8,
+        if (embeddedDataUrl) {
+          slide.addImage({
+            data: embeddedDataUrl,
+            x: 0.85,
+            y: 1.7,
+            w: 11.63,
+            h: s.imageCaption ? 3.58 : 4.0,
+            sizing: { type: "contain", w: 11.63, h: s.imageCaption ? 3.58 : 4.0 },
+          });
+        }
+        if (s.imageCaption) {
+          slide.addText(truncate(s.imageCaption, 110), {
+            x: 0.85,
+            y: 5.36,
+            w: 11.63,
+            h: 0.36,
             fontFace: FONT_BODY,
-            fontSize: 13,
+            fontSize: 10.5,
+            italic: true,
             color: pal.muted,
             align: "center",
             valign: "middle",
-          }
-        );
-      }
+          });
+        }
+      } else {
+        const imgBoxX = placement === "right" ? 5.23 : 0.65;
+        const ptsBoxX = placement === "right" ? 0.65 : 8.32;
 
-      if (s.imageCaption) {
-        slide.addText(truncate(s.imageCaption, 95), {
-          x: 0.82,
-          y: 5.36,
-          w: 7.1,
-          h: 0.34,
-          fontFace: FONT_BODY,
-          fontSize: 10,
-          italic: true,
-          color: pal.muted,
-          align: "center",
-          valign: "middle",
-        });
-      }
-
-      const pts = (s.bullets.length > 0 ? s.bullets : [s.keyMessage || s.title]).slice(0, 4);
-      const ptGap = 0.14;
-      const ptH = Math.min(1.0, (4.18 - ptGap * Math.max(0, pts.length - 1)) / Math.max(1, pts.length));
-      pts.forEach((b, bi) => {
-        const by = 1.62 + bi * (ptH + ptGap);
         slide.addShape(pptx.ShapeType.roundRect, {
-          x: 8.32,
-          y: by,
-          w: 4.36,
-          h: ptH,
+          x: imgBoxX,
+          y: 1.62,
+          w: 7.45,
+          h: 4.18,
           fill: { color: pal.surface },
-          line: { color: pal.border, width: 0.9 },
-          rectRadius: 0.12,
+          line: { color: pal.border, width: 1 },
+          rectRadius: 0.14,
         });
-        slide.addShape(pptx.ShapeType.ellipse, {
-          x: 8.48,
-          y: by + (ptH - 0.36) / 2,
-          w: 0.36,
-          h: 0.36,
-          fill: { color: pal.surfaceAlt },
-          line: { color: pal.secondary, width: 0.9 },
+
+        if (embeddedDataUrl) {
+          slide.addImage({
+            data: embeddedDataUrl,
+            x: imgBoxX + 0.15,
+            y: 1.74,
+            w: 7.15,
+            h: s.imageCaption ? 3.55 : 3.92,
+            sizing: { type: "contain", w: 7.15, h: s.imageCaption ? 3.55 : 3.92 },
+          });
+        } else {
+          slide.addText(
+            "Sơ đồ vector SVG (tự xuất ảnh sắc nét khi tải trực tiếp trên trình duyệt).",
+            {
+              x: imgBoxX + 0.35,
+              y: 3.2,
+              w: 6.75,
+              h: 0.8,
+              fontFace: FONT_BODY,
+              fontSize: 13,
+              color: pal.muted,
+              align: "center",
+              valign: "middle",
+            }
+          );
+        }
+
+        if (s.imageCaption) {
+          slide.addText(truncate(s.imageCaption, 95), {
+            x: imgBoxX + 0.17,
+            y: 5.36,
+            w: 7.1,
+            h: 0.34,
+            fontFace: FONT_BODY,
+            fontSize: 10,
+            italic: true,
+            color: pal.muted,
+            align: "center",
+            valign: "middle",
+          });
+        }
+
+        const pts = (s.bullets.length > 0 ? s.bullets : [s.keyMessage || s.title]).slice(0, 4);
+        const ptGap = 0.14;
+        const ptH = Math.min(1.0, (4.18 - ptGap * Math.max(0, pts.length - 1)) / Math.max(1, pts.length));
+        pts.forEach((b, bi) => {
+          const by = 1.62 + bi * (ptH + ptGap);
+          slide.addShape(pptx.ShapeType.roundRect, {
+            x: ptsBoxX,
+            y: by,
+            w: 4.36,
+            h: ptH,
+            fill: { color: pal.surface },
+            line: { color: pal.border, width: 0.9 },
+            rectRadius: 0.12,
+          });
+          slide.addShape(pptx.ShapeType.ellipse, {
+            x: ptsBoxX + 0.16,
+            y: by + (ptH - 0.36) / 2,
+            w: 0.36,
+            h: 0.36,
+            fill: { color: pal.surfaceAlt },
+            line: { color: pal.secondary, width: 0.9 },
+          });
+          slide.addText(`${bi + 1}`, {
+            x: ptsBoxX + 0.16,
+            y: by + (ptH - 0.36) / 2,
+            w: 0.36,
+            h: 0.36,
+            fontFace: FONT_HEAD,
+            fontSize: 11,
+            bold: true,
+            color: pal.primary,
+            align: "center",
+            valign: "middle",
+          });
+          slide.addText(truncate(b, 105), {
+            x: ptsBoxX + 0.64,
+            y: by + 0.08,
+            w: 3.58,
+            h: ptH - 0.16,
+            fontFace: FONT_BODY,
+            fontSize: adaptiveFontSize(b, 12.5, 62, 10.5),
+            color: pal.ink,
+            valign: "middle",
+          });
         });
-        slide.addText(`${bi + 1}`, {
-          x: 8.48,
-          y: by + (ptH - 0.36) / 2,
-          w: 0.36,
-          h: 0.36,
-          fontFace: FONT_HEAD,
-          fontSize: 11,
-          bold: true,
-          color: pal.primary,
-          align: "center",
-          valign: "middle",
-        });
-        slide.addText(truncate(b, 105), {
-          x: 8.96,
-          y: by + 0.08,
-          w: 3.58,
-          h: ptH - 0.16,
-          fontFace: FONT_BODY,
-          fontSize: adaptiveFontSize(b, 12.5, 62, 10.5),
-          color: pal.ink,
-          valign: "middle",
-        });
-      });
+      }
 
       drawBottomKeyMessage(slide, pptx, pal, s.keyMessage || s.subtitle);
     } else {

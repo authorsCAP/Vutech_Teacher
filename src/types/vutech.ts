@@ -418,6 +418,7 @@ export interface SlideItem {
   svgDiagram?: string;
   imageDataUrl?: string;
   imageCaption?: string;
+  imagePlacement?: "left" | "right" | "full";
   codeOrFormula?: string;
   quizOptions?: string[];
   visualSuggestion: string;

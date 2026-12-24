@@ -47,6 +47,7 @@ interface SlideDeckPreviewProps {
   themeKey: SlideThemeKey;
   isGeneratingSlides: boolean;
   isAddingCustomSlide?: boolean;
+  isRefiningSingleSlide?: boolean;
   isClaudeConnected?: boolean;
   claudeModel?: ClaudeSlideModel;
   isGeneratingClaudeSlides?: boolean;
@@ -58,6 +59,10 @@ interface SlideDeckPreviewProps {
   ) => void;
   onChangeTheme: (theme: SlideThemeKey) => void;
   onUpdateSlide?: (slideIndex: number, updatedSlide: SlideItem) => void;
+  onRefineSingleSlideWithPrompt?: (
+    slideIndex: number,
+    editPrompt: string
+  ) => Promise<boolean>;
   onAddCustomSlideWithPrompt?: (payload: {
     prompt: string;
     insertAfterIndex: number;
@@ -265,6 +270,7 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   themeKey,
   isGeneratingSlides,
   isAddingCustomSlide = false,
+  isRefiningSingleSlide = false,
   isClaudeConnected = false,
   claudeModel = "claude-haiku-4-5-20251001",
   isGeneratingClaudeSlides = false,
@@ -273,6 +279,7 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   onEnhanceSingleSlideWithClaude,
   onChangeTheme,
   onUpdateSlide,
+  onRefineSingleSlideWithPrompt,
   onAddCustomSlideWithPrompt,
   onInsertManualSlide,
   onDeleteSlide,
@@ -295,7 +302,9 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   const [editCodeOrFormula, setEditCodeOrFormula] = useState("");
   const [editImageDataUrl, setEditImageDataUrl] = useState<string | undefined>(undefined);
   const [editImageCaption, setEditImageCaption] = useState("");
+  const [editImagePlacement, setEditImagePlacement] = useState<"left" | "right" | "full">("left");
   const [editSpeakerNotes, setEditSpeakerNotes] = useState("");
+  const [editAiPrompt, setEditAiPrompt] = useState("");
   const [confirmDeleteSlide, setConfirmDeleteSlide] = useState(false);
 
   // State cho khung Tạo thêm Slide mới theo Prompt / Trò chơi
@@ -345,7 +354,9 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
     setEditCodeOrFormula(currentSlide.codeOrFormula || "");
     setEditImageDataUrl(currentSlide.imageDataUrl);
     setEditImageCaption(currentSlide.imageCaption || "");
+    setEditImagePlacement(currentSlide.imagePlacement || "left");
     setEditSpeakerNotes(currentSlide.speakerNotes || "");
+    setEditAiPrompt("");
   }, [safeIdx, currentSlide]);
 
   const handleSaveInlineSlideEdit = () => {
@@ -364,6 +375,7 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
       codeOrFormula: editCodeOrFormula.trim() || undefined,
       imageDataUrl: editImageDataUrl,
       imageCaption: editImageCaption.trim() || undefined,
+      imagePlacement: editImageDataUrl || currentSlide.svgDiagram ? editImagePlacement : undefined,
       speakerNotes: editSpeakerNotes.trim() || currentSlide.speakerNotes,
     };
     if (updated.layout === "quiz_interactive" && cleanedBullets.length >= 2) {
@@ -371,6 +383,27 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
     }
     onUpdateSlide(safeIdx - 1, updated);
     setIsEditingSlide(false);
+  };
+
+  const handleSubmitSingleSlideAiRefine = async () => {
+    if (!onRefineSingleSlideWithPrompt || !editAiPrompt.trim() || safeIdx <= 0) return;
+    const ok = await onRefineSingleSlideWithPrompt(safeIdx - 1, editAiPrompt.trim());
+    if (ok) {
+      setEditAiPrompt("");
+    }
+  };
+
+  const handleChangeImagePlacement = (nextPlacement: "left" | "right" | "full") => {
+    setEditImagePlacement(nextPlacement);
+    if (currentSlide && onUpdateSlide && safeIdx > 0) {
+      onUpdateSlide(safeIdx - 1, {
+        ...currentSlide,
+        layout: "diagram_showcase",
+        imageDataUrl: editImageDataUrl ?? currentSlide.imageDataUrl,
+        imageCaption: editImageCaption.trim() || currentSlide.imageCaption,
+        imagePlacement: nextPlacement,
+      });
+    }
   };
 
   const handleUploadSlideImage = async (file: File) => {
@@ -1402,56 +1435,83 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
                   </div>
                 ) : currentLayout === "diagram_showcase" &&
                   (currentSlide.imageDataUrl || currentSlide.svgDiagram) ? (
-                  <div className="grid grid-cols-12 gap-3 h-full items-center">
-                    <div className="col-span-7 p-2 rounded-xl bg-white border border-slate-200 h-full flex flex-col items-center justify-center overflow-hidden">
-                      {currentSlide.imageDataUrl ? (
-                        <img
-                          src={currentSlide.imageDataUrl}
-                          alt={currentSlide.imageCaption || currentSlide.title}
-                          className="max-h-full max-w-full object-contain rounded-lg"
-                        />
-                      ) : (
-                        (() => {
-                          const safeSvg = sanitizeSlideSvg(currentSlide.svgDiagram);
-                          return safeSvg ? (
-                            <div
-                              className="w-full h-full flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:max-h-[260px]"
-                              dangerouslySetInnerHTML={{ __html: safeSvg }}
-                            />
-                          ) : null;
-                        })()
-                      )}
-                      {currentSlide.imageCaption && (
-                        <div className="text-[10px] italic text-slate-500 mt-1 text-center truncate max-w-full">
-                          {currentSlide.imageCaption}
-                        </div>
-                      )}
-                    </div>
-                    <div className="col-span-5 flex flex-col gap-2">
-                      {(currentSlide.bullets.length > 0
-                        ? currentSlide.bullets
-                        : [currentSlide.keyMessage || currentSlide.title]
-                      )
-                        .slice(0, 4)
-                        .map((b, bi) => (
-                          <div
-                            key={bi}
-                            className="p-2 rounded-lg bg-white border border-slate-200 flex items-start gap-2 text-[11px] text-slate-800 leading-snug"
-                          >
-                            <span
-                              className="w-5 h-5 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0"
-                              style={{
-                                backgroundColor: `#${pal.surfaceAlt}`,
-                                color: `#${pal.primary}`,
-                              }}
-                            >
-                              {bi + 1}
-                            </span>
-                            <span className="line-clamp-3">{b}</span>
+                  (() => {
+                    const placement = currentSlide.imagePlacement || "left";
+                    const mediaCard = (
+                      <div
+                        className={`${
+                          placement === "full" ? "w-full" : "col-span-7"
+                        } p-2.5 rounded-xl bg-white border border-slate-200 h-full flex flex-col items-center justify-center overflow-hidden`}
+                      >
+                        {currentSlide.imageDataUrl ? (
+                          <img
+                            src={currentSlide.imageDataUrl}
+                            alt={currentSlide.imageCaption || currentSlide.title}
+                            className="max-h-full max-w-full object-contain rounded-lg"
+                          />
+                        ) : (
+                          (() => {
+                            const safeSvg = sanitizeSlideSvg(currentSlide.svgDiagram);
+                            return safeSvg ? (
+                              <div
+                                className="w-full h-full flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:max-h-[260px]"
+                                dangerouslySetInnerHTML={{ __html: safeSvg }}
+                              />
+                            ) : null;
+                          })()
+                        )}
+                        {currentSlide.imageCaption && (
+                          <div className="text-[10px] italic text-slate-500 mt-1 text-center truncate max-w-full">
+                            {currentSlide.imageCaption}
                           </div>
-                        ))}
-                    </div>
-                  </div>
+                        )}
+                      </div>
+                    );
+                    if (placement === "full") {
+                      return <div className="h-full w-full flex">{mediaCard}</div>;
+                    }
+                    const pointsCol = (
+                      <div className="col-span-5 flex flex-col gap-2">
+                        {(currentSlide.bullets.length > 0
+                          ? currentSlide.bullets
+                          : [currentSlide.keyMessage || currentSlide.title]
+                        )
+                          .slice(0, 4)
+                          .map((b, bi) => (
+                            <div
+                              key={bi}
+                              className="p-2 rounded-lg bg-white border border-slate-200 flex items-start gap-2 text-[11px] text-slate-800 leading-snug"
+                            >
+                              <span
+                                className="w-5 h-5 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0"
+                                style={{
+                                  backgroundColor: `#${pal.surfaceAlt}`,
+                                  color: `#${pal.primary}`,
+                                }}
+                              >
+                                {bi + 1}
+                              </span>
+                              <span className="line-clamp-3">{b}</span>
+                            </div>
+                          ))}
+                      </div>
+                    );
+                    return (
+                      <div className="grid grid-cols-12 gap-3 h-full items-center">
+                        {placement === "right" ? (
+                          <>
+                            {pointsCol}
+                            {mediaCard}
+                          </>
+                        ) : (
+                          <>
+                            {mediaCard}
+                            {pointsCol}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })()
                 ) : (
                   /* split_cards */
                   <div className="grid grid-cols-12 gap-3 h-full">
@@ -1664,6 +1724,63 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
             </div>
           </div>
 
+          {/* MÔ TẢ THÊM ĐỂ AI CHỈNH SỬA RIÊNG SLIDE NÀY (1 API) */}
+          {onRefineSingleSlideWithPrompt && (
+            <div className="p-3 bg-indigo-50/80 border border-indigo-200 rounded-xl space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#1E3A8A] flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-indigo-700" />
+                  <span>Mô tả thêm để AI chỉnh sửa riêng Slide {currentSlide.slideNumber} (1 API)</span>
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {[
+                    "Đổi thành bảng so sánh rõ ràng",
+                    "Vẽ sơ đồ SVG minh họa trực quan",
+                    "Rút gọn chữ cho thoáng đẹp hơn",
+                    "Biến thành trò chơi trắc nghiệm nhanh",
+                  ].map((chip, ci) => (
+                    <button
+                      key={ci}
+                      type="button"
+                      onClick={() => setEditAiPrompt(chip)}
+                      className="px-2 py-0.5 text-[10px] font-semibold text-[#1E3A8A] bg-white hover:bg-indigo-100 border border-indigo-200 rounded-md"
+                    >
+                      + {chip}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={editAiPrompt}
+                  onChange={(e) => setEditAiPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && editAiPrompt.trim() && !isRefiningSingleSlide) {
+                      e.preventDefault();
+                      void handleSubmitSingleSlideAiRefine();
+                    }
+                  }}
+                  placeholder="Nhập mô tả yêu cầu sửa slide này (VD: thêm ví dụ thực tế doanh nghiệp, đổi thành sơ đồ 4 bước, vẽ biểu đồ cột...)"
+                  className="flex-1 h-9 px-3 text-xs bg-white border border-indigo-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25"
+                />
+                <button
+                  type="button"
+                  disabled={isRefiningSingleSlide || !editAiPrompt.trim()}
+                  onClick={() => void handleSubmitSingleSlideAiRefine()}
+                  className="h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-lg shrink-0 transition-colors"
+                >
+                  {isRefiningSingleSlide ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isRefiningSingleSlide ? "AI đang sửa slide..." : "AI Sửa Slide này"}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
@@ -1819,26 +1936,55 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
             </div>
 
             {editImageDataUrl ? (
-              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                <img
-                  src={editImageDataUrl}
-                  alt={editImageCaption || editTitle}
-                  className="w-28 h-20 object-contain bg-slate-50 rounded-lg border border-slate-200 shrink-0 p-1"
-                />
-                <div className="flex-1 w-full space-y-1">
-                  <label className="block text-[11px] font-semibold text-slate-700">
-                    Chú thích hiển thị dưới ảnh trên Slide
-                  </label>
-                  <input
-                    type="text"
-                    value={editImageCaption}
-                    onChange={(e) => setEditImageCaption(e.target.value)}
-                    placeholder="VD: Hình 1. Sơ đồ nguyên lý / Hình ảnh thiết bị thực tế..."
-                    className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500/25 focus:border-teal-600"
+              <div className="space-y-2.5">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                  <img
+                    src={editImageDataUrl}
+                    alt={editImageCaption || editTitle}
+                    className="w-28 h-20 object-contain bg-slate-50 rounded-lg border border-slate-200 shrink-0 p-1"
                   />
-                  <div className="text-[10px] text-teal-700">
-                    ✓ Ảnh đã tự động nén nhẹ và nhúng thẳng vào slide trình chiếu &amp; file .pptx khi tải về.
+                  <div className="flex-1 w-full space-y-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Chú thích hiển thị dưới ảnh trên Slide
+                      </label>
+                      <input
+                        type="text"
+                        value={editImageCaption}
+                        onChange={(e) => setEditImageCaption(e.target.value)}
+                        placeholder="VD: Hình 1. Sơ đồ nguyên lý / Hình ảnh thiết bị thực tế..."
+                        className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500/25 focus:border-teal-600"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-700">
+                        Vị trí hiển thị ảnh:
+                      </span>
+                      {(
+                        [
+                          { key: "left", label: "Ảnh trái · Chữ phải" },
+                          { key: "right", label: "Chữ trái · Ảnh phải" },
+                          { key: "full", label: "Ảnh lớn toàn khung" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => handleChangeImagePlacement(opt.key)}
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors ${
+                            editImagePlacement === opt.key
+                              ? "bg-teal-700 text-white border-teal-700"
+                              : "bg-white text-slate-700 border-slate-300 hover:bg-teal-50"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                </div>
+                <div className="text-[10px] text-teal-700">
+                  ✓ Ảnh đã tự động nén nhẹ và nhúng thẳng vào slide trình chiếu &amp; file .pptx đúng vị trí đã chọn.
                 </div>
               </div>
             ) : (

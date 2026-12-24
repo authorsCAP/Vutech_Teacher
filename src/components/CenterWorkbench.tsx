@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
+  Clock,
   Download,
   Eye,
   FileImage,
@@ -56,7 +57,6 @@ import { evaluateGate3Rules } from "../utils/qualityGateEngine";
 import { QualityCheckReportCard } from "./QualityCheckReportCard";
 import { SlideDeckPreview } from "./SlideDeckPreview";
 import { VutechLogo } from "./VutechLogo";
-import { WorkflowProgressTracker } from "./WorkflowProgressTracker";
 
 interface CenterWorkbenchProps {
   isGeminiConnected: boolean;
@@ -164,6 +164,13 @@ const ACTION_MODE_LABEL: Record<MaterialActionMode, string> = {
 };
 
 const CENTER_TOP_HEIGHT_STORAGE_KEY = "vutech_center_top_pane_height";
+
+function formatElapsedClock(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
 export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   isGeminiConnected,
@@ -412,6 +419,56 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
     isRefining ||
     isExportBusy;
 
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!isAnyTaskRunning || !pipelineStartedAt) return;
+    const tick = () => {
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - pipelineStartedAt) / 1000)));
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [isAnyTaskRunning, pipelineStartedAt]);
+
+  const effectiveDoneCount =
+    !isAnyTaskRunning && !pendingGate && selectedMaterial && completedAgentCount === 0
+      ? agentSteps.length
+      : completedAgentCount;
+  const runningAgentCount = agentSteps.filter(
+    (s) => s.status === "running" || s.status === "waiting_approval"
+  ).length;
+  const agentProgressPct = Math.min(
+    100,
+    Math.round(
+      ((effectiveDoneCount + runningAgentCount * 0.5) /
+        Math.max(1, agentSteps.length)) *
+        100
+    )
+  );
+  const allAgentsCompleted =
+    !isAnyTaskRunning &&
+    !pendingGate &&
+    (effectiveDoneCount >= agentSteps.length || Boolean(selectedMaterial));
+  const displayDuration = isAnyTaskRunning
+    ? formatElapsedClock(elapsedSec)
+    : pipelineFinishedDurationSec !== null
+      ? formatElapsedClock(pipelineFinishedDurationSec)
+      : null;
+
+  let agentPanelTone = "bg-[#F4F7FC] border-indigo-200/80";
+  let agentBarTone = "bg-indigo-600";
+  if (isAnyTaskRunning) {
+    agentPanelTone = "bg-gradient-to-r from-[#E6F0FF] via-[#EEF5FF] to-[#E6F7FF] border-[#2563EB]/70";
+    agentBarTone = "bg-[#1D4ED8]";
+  } else if (pendingGate) {
+    agentPanelTone = "bg-amber-50/85 border-amber-300";
+    agentBarTone = "bg-amber-500";
+  } else if (allAgentsCompleted) {
+    agentPanelTone = "bg-emerald-50/70 border-emerald-200";
+    agentBarTone = "bg-emerald-600";
+  }
+
   return (
     <main
       ref={centerMainRef}
@@ -422,50 +479,124 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
         <div
           ref={topPaneRef}
           style={topPaneHeight ? { height: `${topPaneHeight}px` } : undefined}
-          className={`shrink-0 bg-white border-b border-slate-200/90 px-4 sm:px-6 py-3 space-y-2.5 shadow-2xs overflow-y-auto ${
-            topPaneHeight ? "" : "max-h-[46vh]"
+          className={`shrink-0 bg-white border-b border-slate-200/90 px-4 sm:px-6 py-2.5 space-y-2 shadow-2xs overflow-y-auto ${
+            topPaneHeight ? "" : "max-h-[42vh]"
           }`}
         >
-          {/* KHU VỰC THEO DÕI TIẾN TRÌNH (GỌN SẠCH — ĐÃ ẨN NHẬT KÝ ĐEN) */}
-          <WorkflowProgressTracker
-            hasPlo={hasPlo}
-            hasTemplate={hasTemplate}
-            courseCount={courseCount}
-            agentSteps={agentSteps}
-            pendingGate={pendingGate}
-            selectedMaterial={selectedMaterial}
-            isPreparingAi={isPreparingAi}
-            isPipelineRunning={isPipelineRunning}
-            isRepairingQuality={isRepairingQuality}
-            isCheckingQuality={isCheckingQuality}
-            isRefining={isRefining}
-            isExportBusy={isExportBusy}
-            activeActivityLabel={activeActivityLabel}
-            pipelineStartedAt={pipelineStartedAt}
-            pipelineFinishedDurationSec={pipelineFinishedDurationSec}
-            sessionApiCalls={sessionApiCalls}
-            pipelineLogs={pipelineLogs}
-            onClearLogs={onClearPipelineLogs}
-            onStopActiveTask={onStopActiveTask}
-          />
+          {/* TIẾN TRÌNH & TRẠNG THÁI CHI TIẾT 6 AI AGENTS (GỘP GỌN 1 KHU DUY NHẤT) */}
+          <div className={`rounded-xl border p-2.5 space-y-2 transition-colors ${agentPanelTone}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <h2 className="font-display text-xs sm:text-sm leading-snug font-bold text-slate-900 truncate">
+                  Trạng thái chi tiết 6 AI Agents
+                </h2>
+                {isAnyTaskRunning ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#1D4ED8] text-white text-[11px] font-bold shrink-0">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>ĐANG XỬ LÝ AI</span>
+                  </span>
+                ) : pendingGate ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-600 text-white text-[11px] font-bold shrink-0">
+                    <ShieldAlert className="w-3 h-3" />
+                    <span>Chờ duyệt khung (Cổng 1)</span>
+                  </span>
+                ) : allAgentsCompleted ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-700 text-white text-[11px] font-bold shrink-0">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>HOÀN TẤT · {effectiveDoneCount}/{agentSteps.length}</span>
+                  </span>
+                ) : hasActiveProgress ? (
+                  <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-[11px] font-semibold text-[#1E3A8A] tabular-nums shrink-0">
+                    {completedAgentCount}/{agentSteps.length} hoàn tất
+                  </span>
+                ) : null}
+                {(hasActiveProgress || allAgentsCompleted || isAnyTaskRunning) && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-white/90 border border-slate-300/80 text-[11px] font-bold text-slate-700 tabular-nums shrink-0">
+                    {agentProgressPct}%
+                  </span>
+                )}
+                {isAnyTaskRunning && activeActivityLabel && (
+                  <span className="text-xs font-medium text-[#1E3A8A] truncate max-w-[360px]">
+                    · {activeActivityLabel}
+                  </span>
+                )}
+              </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <h2 className="font-display text-xs sm:text-sm leading-snug font-bold text-slate-800 truncate">
-                Trạng thái chi tiết 6 AI Agents
-              </h2>
-              {hasActiveProgress && (
-                <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] font-semibold text-[#1E3A8A] tabular-nums shrink-0">
-                  {completedAgentCount}/{agentSteps.length} hoàn tất
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {isAnyTaskRunning && onStopActiveTask && (
+                  <button
+                    type="button"
+                    onClick={onStopActiveTask}
+                    title="Dừng ngay tác vụ AI đang chạy"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white border border-rose-700 text-[11px] font-bold shadow-2xs transition-colors"
+                  >
+                    <Square className="w-2.5 h-2.5 fill-current" />
+                    <span>Dừng ngay</span>
+                  </button>
+                )}
+                {displayDuration && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/95 border border-slate-300/80 text-[11px] font-semibold text-slate-800 tabular-nums">
+                    <Clock className="w-3 h-3 text-indigo-700" />
+                    <span>{displayDuration}</span>
+                  </span>
+                )}
+                {sessionApiCalls > 0 && (
+                  <span
+                    title="Số lượt gọi Gemini API trong phiên làm việc hiện tại"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/95 border border-indigo-200 text-[11px] font-semibold text-[#1E3A8A] tabular-nums"
+                  >
+                    <Sparkles className="w-3 h-3 text-indigo-600" />
+                    <span>{sessionApiCalls} lượt API</span>
+                  </span>
+                )}
+              </div>
             </div>
-            {pendingGate && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
-                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                <span>Chờ duyệt khung (Cổng 1)</span>
-              </span>
-            )}
+
+            {/* Thanh tiến trình mỏng nằm gọn ngay trong khu 6 AI Agents */}
+            <div className="h-1.5 w-full bg-white/85 rounded-full overflow-hidden border border-slate-200/70">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${agentBarTone}`}
+                style={{ width: `${Math.max(hasActiveProgress || isAnyTaskRunning || allAgentsCompleted ? 8 : 0, agentProgressPct)}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-2">
+              {agentSteps.map((step) => {
+                const isRunning = step.status === "running";
+                const isDone =
+                  step.status === "done" ||
+                  (!hasActiveProgress && !isAnyTaskRunning && !pendingGate && Boolean(selectedMaterial));
+                const isWaiting = step.status === "waiting_approval";
+                const isError = step.status === "error";
+
+                let boxStyle = "bg-white/90 border-slate-200 text-slate-600";
+                if (isRunning)
+                  boxStyle =
+                    "bg-[#1E3A8A] border-[#1E3A8A] text-white shadow-sm ring-2 ring-blue-300/60";
+                else if (isDone) boxStyle = "bg-white border-emerald-300 text-emerald-950";
+                else if (isWaiting) boxStyle = "bg-amber-100 border-amber-400 text-amber-950";
+                else if (isError) boxStyle = "bg-red-50 border-red-300 text-red-800";
+
+                return (
+                  <div
+                    key={step.key}
+                    className={`px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${boxStyle}`}
+                  >
+                    <div className="flex items-center justify-between gap-1 font-semibold leading-tight">
+                      <span className="truncate tabular-nums">
+                        {step.stepNumber}. {step.title}
+                      </span>
+                      {isRunning && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                      {isDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                      {isWaiting && <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
+                    </div>
+                    <div className="text-[11px] opacity-85 truncate mt-0.5">
+                      {step.summary || step.subtitle}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Single Source of Truth: Live Active Template Status */}
@@ -510,44 +641,8 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
             );
           })()}
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-2">
-            {agentSteps.map((step) => {
-              const isRunning = step.status === "running";
-              const isDone = step.status === "done";
-              const isWaiting = step.status === "waiting_approval";
-              const isError = step.status === "error";
-
-              let boxStyle = "bg-slate-50 border-slate-200 text-slate-600";
-              if (isRunning)
-                boxStyle =
-                  "bg-[#1E3A8A] border-[#1E3A8A] text-white shadow-sm ring-2 ring-blue-300/60";
-              else if (isDone) boxStyle = "bg-emerald-50 border-emerald-300 text-emerald-900";
-              else if (isWaiting) boxStyle = "bg-amber-50 border-amber-300 text-amber-900";
-              else if (isError) boxStyle = "bg-red-50 border-red-300 text-red-800";
-
-              return (
-                <div
-                  key={step.key}
-                  className={`px-2.5 py-2 rounded-lg border text-xs transition-colors ${boxStyle}`}
-                >
-                  <div className="flex items-center justify-between gap-1 font-semibold leading-tight">
-                    <span className="truncate tabular-nums">
-                      {step.stepNumber}. {step.title}
-                    </span>
-                    {isRunning && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-                    {isDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-                    {isWaiting && <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
-                  </div>
-                  <div className="text-[11px] opacity-85 truncate mt-1">
-                    {step.summary || step.subtitle}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
           {/* Bộ chọn Định dạng tệp đầu ra */}
-          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
+          <div className="pt-1 border-t border-slate-100 flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-600 mr-1">
               Định dạng đầu ra:
             </span>

@@ -69,6 +69,7 @@ import {
   designVutechTemplateWithAI,
   extractCourseSyllabusWithAI,
   generateCustomDossierWithAI,
+  generateCustomSlideWithAI,
   generateSlidesWithAI,
   generateVideoScenesWithAI,
   getStoredActiveModel,
@@ -351,6 +352,7 @@ export default function App() {
     maxAutoLoops: 1,
   });
   const [isGeneratingSlides, setIsGeneratingSlides] = useState(false);
+  const [isAddingCustomSlide, setIsAddingCustomSlide] = useState(false);
   const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
   const [isGeneratingPdfJpg, setIsGeneratingPdfJpg] = useState(false);
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
@@ -2931,6 +2933,151 @@ export default function App() {
     );
   };
 
+  const handleInsertManualSlide = (
+    insertAfterIndex: number,
+    newSlide: SlideItem
+  ): number => {
+    if (!selectedMaterial) return 0;
+    const baseSlides = [...(selectedMaterial.slides || [])];
+    const targetIdx = Math.max(0, Math.min(baseSlides.length, insertAfterIndex + 1));
+    baseSlides.splice(targetIdx, 0, newSlide);
+    const renumbered = baseSlides.map((s, idx) => ({ ...s, slideNumber: idx + 1 }));
+    updateMaterialInWorkspace({
+      ...selectedMaterial,
+      slides: renumbered,
+      generatedFormats: Array.from(
+        new Set([...(selectedMaterial.generatedFormats || ["docx"]), "pptx" as const])
+      ),
+      updatedAt: Date.now(),
+    });
+    appendPipelineLog(
+      "Thêm Slide · 0 API",
+      `Đã chèn Slide mới #${targetIdx + 1} ("${newSlide.title}") vào bộ Slide.`,
+      "done"
+    );
+    pushToast(
+      "success",
+      `Đã chèn Slide #${targetIdx + 1} ("${newSlide.title}") — Thầy/Cô có thể sửa trực tiếp và tải ảnh minh họa ngay.`,
+      "Đã thêm Slide mới"
+    );
+    return targetIdx;
+  };
+
+  const handleAddCustomSlideWithPrompt = async ({
+    prompt,
+    insertAfterIndex,
+    attachedImageDataUrl,
+    attachedImageCaption,
+  }: {
+    prompt: string;
+    insertAfterIndex: number;
+    attachedImageDataUrl?: string;
+    attachedImageCaption?: string;
+  }): Promise<number | null> => {
+    if (!selectedMaterial) return null;
+    if (!ensureAuthenticated()) return null;
+    setErrorMessage(null);
+    setIsAddingCustomSlide(true);
+    startActivityTracking("AI đang thiết kế Slide mới theo prompt yêu cầu...", false);
+    appendPipelineLog(
+      "Thêm Slide · Prompt AI",
+      `Đang thiết kế slide mới theo yêu cầu: "${prompt.slice(0, 90)}${prompt.length > 90 ? "…" : ""}"`,
+      "running"
+    );
+    try {
+      const baseSlides = [...(selectedMaterial.slides || [])];
+      const anchorSlide =
+        insertAfterIndex >= 0 && insertAfterIndex < baseSlides.length
+          ? baseSlides[insertAfterIndex]
+          : undefined;
+      const generated = await generateCustomSlideWithAI({
+        material: selectedMaterial,
+        userPrompt: prompt,
+        insertAfterTitle: anchorSlide?.title,
+        hasAttachedImage: Boolean(attachedImageDataUrl),
+      });
+      if (attachedImageDataUrl) {
+        generated.imageDataUrl = attachedImageDataUrl;
+        generated.layout = "diagram_showcase";
+        if (attachedImageCaption) generated.imageCaption = attachedImageCaption;
+      }
+      const targetIdx = Math.max(0, Math.min(baseSlides.length, insertAfterIndex + 1));
+      baseSlides.splice(targetIdx, 0, generated);
+      const renumbered = baseSlides.map((s, idx) => ({ ...s, slideNumber: idx + 1 }));
+      updateMaterialInWorkspace({
+        ...selectedMaterial,
+        slides: renumbered,
+        generatedFormats: Array.from(
+          new Set([...(selectedMaterial.generatedFormats || ["docx"]), "pptx" as const])
+        ),
+        updatedAt: Date.now(),
+      });
+      appendPipelineLog(
+        "Thêm Slide · Prompt AI",
+        `Đã tạo xong Slide #${targetIdx + 1}: "${generated.title}" (${generated.layout || "split_cards"}).`,
+        "done",
+        1
+      );
+      pushToast(
+        "success",
+        `Đã tạo Slide #${targetIdx + 1} ("${generated.title}") theo đúng yêu cầu — sẵn sàng trình chiếu & tải .pptx!`,
+        "Tạo Slide mới thành công"
+      );
+      return targetIdx;
+    } catch (err) {
+      appendPipelineLog(
+        "Lỗi tạo Slide",
+        err instanceof Error ? err.message : String(err),
+        "error"
+      );
+      handleAiError(err);
+      return null;
+    } finally {
+      setIsAddingCustomSlide(false);
+      finishActivityTracking();
+    }
+  };
+
+  const handleDeleteSlide = (slideIndex: number) => {
+    if (!selectedMaterial || !selectedMaterial.slides || selectedMaterial.slides.length <= 1) return;
+    const removed = selectedMaterial.slides[slideIndex];
+    const nextSlides = selectedMaterial.slides
+      .filter((_, idx) => idx !== slideIndex)
+      .map((s, idx) => ({ ...s, slideNumber: idx + 1 }));
+    updateMaterialInWorkspace({
+      ...selectedMaterial,
+      slides: nextSlides,
+      updatedAt: Date.now(),
+    });
+    pushToast(
+      "info",
+      `Đã xóa Slide ${slideIndex + 1}${removed ? ` ("${removed.title}")` : ""} — còn ${nextSlides.length} slide.`,
+      "Đã xóa Slide"
+    );
+  };
+
+  const handleMoveSlide = (fromIndex: number, toIndex: number) => {
+    if (!selectedMaterial || !selectedMaterial.slides) return;
+    const list = [...selectedMaterial.slides];
+    if (
+      fromIndex < 0 ||
+      fromIndex >= list.length ||
+      toIndex < 0 ||
+      toIndex >= list.length ||
+      fromIndex === toIndex
+    ) {
+      return;
+    }
+    const [moved] = list.splice(fromIndex, 1);
+    list.splice(toIndex, 0, moved);
+    const renumbered = list.map((s, idx) => ({ ...s, slideNumber: idx + 1 }));
+    updateMaterialInWorkspace({
+      ...selectedMaterial,
+      slides: renumbered,
+      updatedAt: Date.now(),
+    });
+  };
+
   const handleBuildInstantSlides = () => {
     if (!selectedMaterial) return;
     const instantSlides = buildInstantSlideDeckNoApi(selectedMaterial);
@@ -3862,6 +4009,7 @@ export default function App() {
           sessionApiCalls={sessionApiCalls}
           aiCheckAutoExpandSeq={aiCheckAutoExpandSeq}
           isGeneratingSlides={isGeneratingSlides}
+          isAddingCustomSlide={isAddingCustomSlide}
           isGeneratingVideo={isGeneratingVideo}
           isGeneratingPdfJpg={isGeneratingPdfJpg}
           isGeneratingAudio={isGeneratingAudio}
@@ -3903,6 +4051,10 @@ export default function App() {
           onRunQualityRepairLoop={() => void handleRunQualityRepairLoop()}
           onChangeSlideTheme={handleChangeSlideTheme}
           onUpdateSlide={handleUpdateSlide}
+          onAddCustomSlideWithPrompt={handleAddCustomSlideWithPrompt}
+          onInsertManualSlide={handleInsertManualSlide}
+          onDeleteSlide={handleDeleteSlide}
+          onMoveSlide={handleMoveSlide}
           onOpenClaudeKeyModal={() => setIsClaudeKeyModalOpen(true)}
           onGenerateSlidesWithClaude={() => void handleGenerateSlidesWithClaude()}
           onEnhanceSingleSlideWithClaude={(idx, mode) =>

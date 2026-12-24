@@ -352,7 +352,9 @@ export function auditAndPolishSlideDeck(
   let overflowRiskCount = 0;
 
   const polished: SlideItem[] = rawSlides.map((raw, idx) => {
-    let layout: SlideLayoutType = raw.layout || "split_cards";
+    let layout: SlideLayoutType = raw.imageDataUrl
+      ? "diagram_showcase"
+      : raw.layout || "split_cards";
 
     // Chống 2 slide liên tiếp dùng chung 1 layout (trừ khi đã là quiz/summary/worked_example/table/chart/diagram)
     if (

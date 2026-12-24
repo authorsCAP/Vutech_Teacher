@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
   ArrowRight,
   BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
   Download,
+  Gamepad2,
   ImagePlus,
   KeyRound,
   Lightbulb,
@@ -13,11 +15,13 @@ import {
   MessageSquareText,
   Palette,
   PencilLine,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Table2,
   Trash2,
+  Upload,
   Wand2,
   X,
   Zap,
@@ -42,6 +46,7 @@ interface SlideDeckPreviewProps {
   slides: SlideItem[];
   themeKey: SlideThemeKey;
   isGeneratingSlides: boolean;
+  isAddingCustomSlide?: boolean;
   isClaudeConnected?: boolean;
   claudeModel?: ClaudeSlideModel;
   isGeneratingClaudeSlides?: boolean;
@@ -53,10 +58,47 @@ interface SlideDeckPreviewProps {
   ) => void;
   onChangeTheme: (theme: SlideThemeKey) => void;
   onUpdateSlide?: (slideIndex: number, updatedSlide: SlideItem) => void;
+  onAddCustomSlideWithPrompt?: (payload: {
+    prompt: string;
+    insertAfterIndex: number;
+    attachedImageDataUrl?: string;
+    attachedImageCaption?: string;
+  }) => Promise<number | null>;
+  onInsertManualSlide?: (insertAfterIndex: number, slide: SlideItem) => number;
+  onDeleteSlide?: (slideIndex: number) => void;
+  onMoveSlide?: (fromIndex: number, toIndex: number) => void;
   onRegenerateSlides: () => void;
   onBuildInstantSlides?: () => void;
   onDownloadPptx: () => void;
 }
+
+const CUSTOM_SLIDE_PRESETS: Array<{ label: string; prompt: string }> = [
+  {
+    label: "🎮 Trò chơi củng cố (Ai là triệu phú)",
+    prompt:
+      "Tạo 1 slide trò chơi củng cố cuối bài dạng Đấu trường nhanh / Ai là triệu phú gồm 1 câu hỏi tình huống thực tế hấp dẫn bám sát bài học, 4 phương án A-B-C-D và ghi rõ luật chơi, thời gian 60 giây + đáp án giải thích chi tiết trong Speaker Notes.",
+  },
+  {
+    label: "🎲 Trò chơi khởi động (Đoán 3 gợi ý)",
+    prompt:
+      "Tạo 1 slide trò chơi khởi động 3 phút dạng Đoán khái niệm từ 3 gợi ý tăng dần (từ khó đến dễ) gắn trực tiếp với từ khóa trung tâm của bài giảng để khuấy động không khí lớp học.",
+  },
+  {
+    label: "🧩 Ghép cặp / Ô chữ từ khóa",
+    prompt:
+      "Tạo 1 slide trò chơi củng cố dạng Bảng ghép cặp (Cột A: Khái niệm / Tình huống — Cột B: Đặc điểm / Giải pháp đã xáo trộn) gồm 4 cặp kiến thức cốt lõi của bài học kèm đáp án ghép đúng trong lời giảng.",
+  },
+  {
+    label: "💼 Tình huống thảo luận nhóm",
+    prompt:
+      "Tạo 1 slide tình huống thực tế tại doanh nghiệp cho sinh viên chia nhóm thảo luận 5 phút, nêu rõ bối cảnh, 3 yêu cầu cần giải quyết và tiêu chí đánh giá nhanh.",
+  },
+  {
+    label: "📊 Bảng so sánh / Biểu đồ nhanh",
+    prompt:
+      "Tạo 1 slide bảng so sánh trực quan các khái niệm, phương pháp hoặc lỗi sai sinh viên hay nhầm lẫn nhất trong bài học này.",
+  },
+];
 
 const LAYOUT_LABELS: Record<SlideLayoutType, string> = {
   section_hero: "Mở bài Hero",
@@ -222,6 +264,7 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   slides: rawSlides,
   themeKey,
   isGeneratingSlides,
+  isAddingCustomSlide = false,
   isClaudeConnected = false,
   claudeModel = "claude-haiku-4-5-20251001",
   isGeneratingClaudeSlides = false,
@@ -230,6 +273,10 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   onEnhanceSingleSlideWithClaude,
   onChangeTheme,
   onUpdateSlide,
+  onAddCustomSlideWithPrompt,
+  onInsertManualSlide,
+  onDeleteSlide,
+  onMoveSlide,
   onRegenerateSlides,
   onBuildInstantSlides,
   onDownloadPptx,
@@ -239,22 +286,42 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
   const [showSlideQa, setShowSlideQa] = useState(false);
   const [isEditingSlide, setIsEditingSlide] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isDraggingEditImg, setIsDraggingEditImg] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editSubtitle, setEditSubtitle] = useState("");
   const [editLayout, setEditLayout] = useState<SlideLayoutType>("split_cards");
   const [editKeyMessage, setEditKeyMessage] = useState("");
   const [editBulletsText, setEditBulletsText] = useState("");
   const [editCodeOrFormula, setEditCodeOrFormula] = useState("");
+  const [editImageDataUrl, setEditImageDataUrl] = useState<string | undefined>(undefined);
   const [editImageCaption, setEditImageCaption] = useState("");
   const [editSpeakerNotes, setEditSpeakerNotes] = useState("");
+  const [confirmDeleteSlide, setConfirmDeleteSlide] = useState(false);
+
+  // State cho khung Tạo thêm Slide mới theo Prompt / Trò chơi
+  const [showAddSlidePanel, setShowAddSlidePanel] = useState(false);
+  const [newSlidePrompt, setNewSlidePrompt] = useState("");
+  const [newSlideInsertMode, setNewSlideInsertMode] = useState<"after_current" | "end">("after_current");
+  const [newSlideImageDataUrl, setNewSlideImageDataUrl] = useState<string | undefined>(undefined);
+  const [newSlideImageCaption, setNewSlideImageCaption] = useState("");
+  const [isUploadingNewSlideImg, setIsUploadingNewSlideImg] = useState(false);
+
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const newSlideImageInputRef = useRef<HTMLInputElement | null>(null);
 
   const { slides, report: slideQa } = auditAndPolishSlideDeck(rawSlides, material);
 
+  // Chỉ reset về trang bìa khi đổi sang bài giảng khác (không reset khi thêm/sửa slide!)
   useEffect(() => {
     setActiveIdx(0);
     setIsEditingSlide(false);
-  }, [material.id, slides.length]);
+    setShowAddSlidePanel(false);
+  }, [material.id]);
+
+  // Thu gọn chỉ số an toàn nếu số slide giảm sau khi xóa
+  useEffect(() => {
+    setActiveIdx((curr) => Math.max(0, Math.min(slides.length, curr)));
+  }, [slides.length]);
 
   const pal = SLIDE_THEMES[themeKey] || SLIDE_THEMES.vutech_navy;
   const totalDeck = slides.length + 1; // Index 0 = Cover slide, 1..N = slides
@@ -265,6 +332,7 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
     : "section_hero";
 
   useEffect(() => {
+    setConfirmDeleteSlide(false);
     if (!currentSlide) {
       setIsEditingSlide(false);
       return;
@@ -275,6 +343,7 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
     setEditKeyMessage(currentSlide.keyMessage || "");
     setEditBulletsText((currentSlide.bullets || []).join("\n"));
     setEditCodeOrFormula(currentSlide.codeOrFormula || "");
+    setEditImageDataUrl(currentSlide.imageDataUrl);
     setEditImageCaption(currentSlide.imageCaption || "");
     setEditSpeakerNotes(currentSlide.speakerNotes || "");
   }, [safeIdx, currentSlide]);
@@ -289,14 +358,15 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
       ...currentSlide,
       title: editTitle.trim() || currentSlide.title,
       subtitle: editSubtitle.trim() || undefined,
-      layout: editLayout,
+      layout: editImageDataUrl ? "diagram_showcase" : editLayout,
       keyMessage: editKeyMessage.trim() || undefined,
       bullets: cleanedBullets.length > 0 ? cleanedBullets : currentSlide.bullets,
       codeOrFormula: editCodeOrFormula.trim() || undefined,
+      imageDataUrl: editImageDataUrl,
       imageCaption: editImageCaption.trim() || undefined,
       speakerNotes: editSpeakerNotes.trim() || currentSlide.speakerNotes,
     };
-    if (editLayout === "quiz_interactive" && cleanedBullets.length >= 2) {
+    if (updated.layout === "quiz_interactive" && cleanedBullets.length >= 2) {
       updated.quizOptions = cleanedBullets.slice(0, 4);
     }
     onUpdateSlide(safeIdx - 1, updated);
@@ -308,12 +378,18 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
     setIsUploadingImage(true);
     try {
       const dataUrl = await compressImageFileToDataUrl(file);
-      const cleanName = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+      const cleanName = file.name
+        ? file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")
+        : "Hình ảnh minh họa";
+      const nextCaption = editImageCaption.trim() || currentSlide.imageCaption || cleanName;
+      setEditImageDataUrl(dataUrl);
+      setEditImageCaption(nextCaption);
+      setEditLayout("diagram_showcase");
       onUpdateSlide(safeIdx - 1, {
         ...currentSlide,
         layout: "diagram_showcase",
         imageDataUrl: dataUrl,
-        imageCaption: currentSlide.imageCaption || cleanName,
+        imageCaption: nextCaption,
       });
     } finally {
       setIsUploadingImage(false);
@@ -322,11 +398,90 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
 
   const handleRemoveSlideImage = () => {
     if (!currentSlide || !onUpdateSlide || safeIdx <= 0) return;
+    const nextLayout: SlideLayoutType = currentSlide.svgDiagram
+      ? "diagram_showcase"
+      : "split_cards";
+    setEditImageDataUrl(undefined);
+    setEditLayout(nextLayout);
     onUpdateSlide(safeIdx - 1, {
       ...currentSlide,
       imageDataUrl: undefined,
-      layout: currentSlide.svgDiagram ? "diagram_showcase" : "split_cards",
+      layout: nextLayout,
     });
+  };
+
+  const handleUploadNewSlideImage = async (file: File) => {
+    setIsUploadingNewSlideImg(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      const cleanName = file.name
+        ? file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")
+        : "Hình minh họa slide";
+      setNewSlideImageDataUrl(dataUrl);
+      if (!newSlideImageCaption.trim()) {
+        setNewSlideImageCaption(cleanName);
+      }
+    } finally {
+      setIsUploadingNewSlideImg(false);
+    }
+  };
+
+  const computeInsertAfterIndex = (): number => {
+    if (newSlideInsertMode === "end" || slides.length === 0) {
+      return slides.length - 1;
+    }
+    return safeIdx === 0 ? 0 : Math.min(slides.length - 1, safeIdx - 1);
+  };
+
+  const handleSubmitNewSlideWithAi = async () => {
+    if (!onAddCustomSlideWithPrompt || !newSlidePrompt.trim()) return;
+    const insertAfterIndex = computeInsertAfterIndex();
+    const insertedIdx = await onAddCustomSlideWithPrompt({
+      prompt: newSlidePrompt.trim(),
+      insertAfterIndex,
+      attachedImageDataUrl: newSlideImageDataUrl,
+      attachedImageCaption: newSlideImageCaption.trim() || undefined,
+    });
+    if (typeof insertedIdx === "number" && insertedIdx >= 0) {
+      setActiveIdx(insertedIdx + 1);
+      setNewSlidePrompt("");
+      setNewSlideImageDataUrl(undefined);
+      setNewSlideImageCaption("");
+      setShowAddSlidePanel(false);
+    }
+  };
+
+  const handleCreateManualBlankSlide = () => {
+    if (!onInsertManualSlide) return;
+    const insertAfterIndex = computeInsertAfterIndex();
+    const draftTitle = newSlidePrompt.trim()
+      ? newSlidePrompt.trim().slice(0, 65)
+      : "Hoạt động tương tác / Trò chơi củng cố";
+    const manualSlide: SlideItem = {
+      slideNumber: insertAfterIndex + 2,
+      layout: newSlideImageDataUrl ? "diagram_showcase" : "split_cards",
+      title: draftTitle,
+      subtitle: "Điền câu hỏi hoặc luật chơi tương tác tại lớp",
+      cloTag: material.mappings?.[0]?.cloCode || "CLO1",
+      keyMessage: "Tăng tương tác trực tiếp cùng sinh viên trong 3–5 phút.",
+      bullets: [
+        "Gợi ý / Câu hỏi 1 cho sinh viên thảo luận",
+        "Gợi ý / Câu hỏi 2 gắn tình huống thực tế",
+        "Chốt đáp án và liên hệ chuẩn đầu ra bài học",
+      ],
+      imageDataUrl: newSlideImageDataUrl,
+      imageCaption: newSlideImageCaption.trim() || undefined,
+      visualSuggestion: "Slide tùy biến do giảng viên tự thiết kế.",
+      speakerNotes:
+        "Giảng viên hướng dẫn luật chơi / hoạt động tương tác, mời sinh viên trả lời và chốt kiến thức trọng tâm.",
+    };
+    const insertedIdx = onInsertManualSlide(insertAfterIndex, manualSlide);
+    setActiveIdx(insertedIdx + 1);
+    setShowAddSlidePanel(false);
+    setIsEditingSlide(true);
+    setNewSlidePrompt("");
+    setNewSlideImageDataUrl(undefined);
+    setNewSlideImageCaption("");
   };
 
   const claudeShortLabel = claudeModel.includes("sonnet-4-6")
@@ -438,8 +593,11 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setIsEditingSlide((v) => !v)}
-                title="Sửa trực tiếp tiêu đề, nội dung, bố cục hoặc lời giảng của slide này (0 API)"
+                onClick={() => {
+                  setIsEditingSlide((v) => !v);
+                  if (!isEditingSlide) setShowAddSlidePanel(false);
+                }}
+                title="Sửa trực tiếp tiêu đề, nội dung, tải ảnh minh họa hoặc lời giảng của slide này (0 API)"
                 className={`h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border transition-colors ${
                   isEditingSlide
                     ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
@@ -451,6 +609,24 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
               </button>
             </>
           )}
+          {(onAddCustomSlideWithPrompt || onInsertManualSlide) && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddSlidePanel((v) => !v);
+                if (!showAddSlidePanel) setIsEditingSlide(false);
+              }}
+              title="Tạo thêm slide mới theo prompt bất kỳ (trò chơi củng cố, trò chơi khởi động, tình huống, bảng biểu...)"
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border transition-colors ${
+                showAddSlidePanel
+                  ? "bg-amber-600 text-white border-amber-700"
+                  : "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100"
+              }`}
+            >
+              <Gamepad2 className="w-3.5 h-3.5" />
+              <span>+ Tạo slide mới</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onDownloadPptx}
@@ -461,6 +637,176 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* KHUNG TẠO THÊM SLIDE MỚI THEO PROMPT TỰ DO (TRÒ CHƠI, CỦNG CỐ, TÌNH HUỐNG, KÈM ẢNH...) */}
+      {showAddSlidePanel && (onAddCustomSlideWithPrompt || onInsertManualSlide) && (
+        <div className="p-4 bg-amber-50/75 border-2 border-amber-300 rounded-xl space-y-3 animate-fade-in">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+              <Gamepad2 className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                Tạo thêm Slide mới theo yêu cầu Prompt (Trò chơi khởi động, Trò chơi củng cố, Tình huống, Bảng biểu...)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddSlidePanel(false)}
+              className="p-1 text-amber-800 hover:text-amber-950 rounded"
+              aria-label="Đóng khung tạo slide mới"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Gợi ý nhanh 1 chạm */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-amber-900">
+              Gợi ý nhanh (bấm để chọn sẵn hoặc tự gõ yêu cầu bất kỳ bên dưới):
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {CUSTOM_SLIDE_PRESETS.map((preset, pi) => (
+                <button
+                  key={pi}
+                  type="button"
+                  onClick={() => setNewSlidePrompt(preset.prompt)}
+                  className="px-2.5 py-1 text-[11px] font-semibold text-amber-950 bg-white hover:bg-amber-100 border border-amber-300 rounded-lg transition-colors"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Ô nhập Prompt tự do */}
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+              Yêu cầu tạo Slide (Prompt tự do)
+            </label>
+            <textarea
+              rows={3}
+              value={newSlidePrompt}
+              onChange={(e) => setNewSlidePrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && newSlidePrompt.trim()) {
+                  void handleSubmitNewSlideWithAi();
+                }
+              }}
+              placeholder="VD: Tạo 1 slide trò chơi củng cố dạng Ai là triệu phú gồm 1 câu hỏi khó về bài học này kèm 4 đáp án A-B-C-D; hoặc Tạo trò chơi Đuổi hình bắt chữ 3 gợi ý..."
+              className="w-full p-2.5 text-xs bg-white border border-amber-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600"
+            />
+          </div>
+
+          {/* Tùy chọn đính kèm ảnh từ máy tính & chọn vị trí chèn */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+            <div className="md:col-span-7 flex flex-wrap items-center gap-2 p-2 bg-white border border-amber-200 rounded-lg">
+              <input
+                ref={newSlideImageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleUploadNewSlideImage(f);
+                  e.target.value = "";
+                }}
+              />
+              {newSlideImageDataUrl ? (
+                <>
+                  <img
+                    src={newSlideImageDataUrl}
+                    alt="Ảnh đính kèm slide mới"
+                    className="w-12 h-9 object-cover rounded border border-slate-200 shrink-0"
+                  />
+                  <input
+                    type="text"
+                    value={newSlideImageCaption}
+                    onChange={(e) => setNewSlideImageCaption(e.target.value)}
+                    placeholder="Chú thích ảnh..."
+                    className="flex-1 min-w-[120px] h-8 px-2 text-xs border border-slate-300 rounded-md"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setNewSlideImageDataUrl(undefined)}
+                    className="h-8 px-2 text-[11px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md shrink-0"
+                  >
+                    Bỏ ảnh
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={isUploadingNewSlideImg}
+                    onClick={() => newSlideImageInputRef.current?.click()}
+                    className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md shrink-0"
+                  >
+                    {isUploadingNewSlideImg ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>Tải ảnh kèm theo (tùy chọn)</span>
+                  </button>
+                  <span className="text-[11px] text-slate-500">
+                    Đính kèm ảnh minh họa trò chơi / sơ đồ thật từ máy tính (0 API)
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="md:col-span-5 flex items-center gap-2">
+              <label className="text-[11px] font-semibold text-slate-700 shrink-0">
+                Vị trí chèn:
+              </label>
+              <select
+                value={newSlideInsertMode}
+                onChange={(e) =>
+                  setNewSlideInsertMode(e.target.value as "after_current" | "end")
+                }
+                className="flex-1 h-9 px-2.5 text-xs bg-white border border-amber-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/25"
+              >
+                <option value="after_current">
+                  Sau trang hiện tại (Trang {safeIdx + 1})
+                </option>
+                <option value="end">Cuối bộ Slide (Trang {totalDeck + 1})</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            {onInsertManualSlide && (
+              <button
+                type="button"
+                disabled={isAddingCustomSlide}
+                onClick={handleCreateManualBlankSlide}
+                className="h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Thêm slide trống tự sửa (0 API)</span>
+              </button>
+            )}
+            {onAddCustomSlideWithPrompt && (
+              <button
+                type="button"
+                disabled={isAddingCustomSlide || !newSlidePrompt.trim()}
+                onClick={() => void handleSubmitNewSlideWithAi()}
+                className="h-9 inline-flex items-center gap-1.5 px-4 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-lg shadow-2xs transition-colors"
+              >
+                {isAddingCustomSlide ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isAddingCustomSlide
+                    ? "AI đang thiết kế Slide..."
+                    : "AI Tạo Slide theo Prompt (1 API)"}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Thanh Tùy chọn Claude AI Thiết kế Slide Đẹp (Vẽ Sơ đồ SVG / Bảng biểu / Biểu đồ — Tiết kiệm token) */}
       {(onOpenClaudeKeyModal || onGenerateSlidesWithClaude) && (
@@ -1220,26 +1566,102 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
             </button>
           );
         })}
+        {(onAddCustomSlideWithPrompt || onInsertManualSlide) && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowAddSlidePanel(true);
+              setIsEditingSlide(false);
+            }}
+            className="shrink-0 w-28 p-2 rounded-lg border-2 border-dashed border-amber-300 bg-amber-50/60 hover:bg-amber-100/70 text-center transition-all flex flex-col items-center justify-center gap-0.5 text-amber-900"
+          >
+            <Plus className="w-4 h-4" />
+            <span className="text-[10px] font-bold">Thêm slide mới</span>
+          </button>
+        )}
       </div>
 
-      {/* Inline 0-API Slide Editor */}
+      {/* Inline 0-API Slide Editor (có tích hợp Tải / Kéo-thả / Dán ảnh từ máy tính & Đổi vị trí / Xóa slide) */}
       {isEditingSlide && currentSlide && onUpdateSlide && (
         <div className="p-4 bg-blue-50/70 border-2 border-blue-300 rounded-xl space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-bold text-[#1E3A8A] flex items-center gap-1.5">
               <PencilLine className="w-4 h-4" />
               <span>
-                Sửa nhanh Slide {currentSlide.slideNumber} (không tốn lượt API · tự lưu vào bài &amp; xuất .pptx)
+                Sửa thủ công Slide {currentSlide.slideNumber} (0 API · tự lưu vào bài &amp; xuất .pptx)
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsEditingSlide(false)}
-              className="p-1 text-slate-500 hover:text-slate-800 rounded"
-              aria-label="Đóng khung sửa slide"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onMoveSlide && safeIdx > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onMoveSlide(safeIdx - 1, safeIdx - 2);
+                    setActiveIdx(safeIdx - 1);
+                  }}
+                  title="Đẩy slide này lên trước 1 vị trí"
+                  className="h-7 inline-flex items-center gap-1 px-2 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md"
+                >
+                  <ArrowLeft className="w-3 h-3" />
+                  <span>Đẩy lên</span>
+                </button>
+              )}
+              {onMoveSlide && safeIdx >= 1 && safeIdx < slides.length && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onMoveSlide(safeIdx - 1, safeIdx);
+                    setActiveIdx(safeIdx + 1);
+                  }}
+                  title="Đẩy slide này xuống sau 1 vị trí"
+                  className="h-7 inline-flex items-center gap-1 px-2 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md"
+                >
+                  <span>Đẩy xuống</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              )}
+              {onDeleteSlide && slides.length > 1 && (
+                confirmDeleteSlide ? (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDeleteSlide(safeIdx - 1);
+                        setConfirmDeleteSlide(false);
+                        setIsEditingSlide(false);
+                      }}
+                      className="h-7 px-2 text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 rounded-md"
+                    >
+                      Xác nhận xóa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteSlide(false)}
+                      className="h-7 px-2 text-[11px] text-slate-600 bg-white border border-slate-300 rounded-md"
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteSlide(true)}
+                    className="h-7 inline-flex items-center gap-1 px-2 text-[11px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Xóa slide</span>
+                  </button>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => setIsEditingSlide(false)}
+                className="p-1 text-slate-500 hover:text-slate-800 rounded"
+                aria-label="Đóng khung sửa slide"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1336,11 +1758,101 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
             </div>
           )}
 
-          {(currentSlide.imageDataUrl || currentSlide.svgDiagram) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-white border border-slate-200 rounded-lg">
-              <div className="flex-1 min-w-[200px]">
+          {/* KHUNG TẢI / KÉO-THẢ / DÁN ẢNH TỪ MÁY TÍNH NGAY TRONG MỤC SỬA THỦ CÔNG */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingEditImg(true);
+            }}
+            onDragLeave={() => setIsDraggingEditImg(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingEditImg(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f && f.type.startsWith("image/")) void handleUploadSlideImage(f);
+            }}
+            onPaste={(e) => {
+              const items = Array.from(e.clipboardData?.items || []);
+              const imgItem = items.find((it) => it.type.startsWith("image/"));
+              const f = imgItem?.getAsFile();
+              if (f) {
+                e.preventDefault();
+                void handleUploadSlideImage(f);
+              }
+            }}
+            className={`p-3 rounded-xl border transition-colors space-y-2.5 ${
+              isDraggingEditImg
+                ? "bg-teal-50 border-teal-500 border-dashed ring-2 ring-teal-400/30"
+                : "bg-white border-teal-200/90"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-teal-900 flex items-center gap-1.5">
+                <ImagePlus className="w-4 h-4 text-teal-700 shrink-0" />
+                <span>Hình ảnh minh họa từ máy tính (tăng tương tác trực quan · 0 API)</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isUploadingImage}
+                  onClick={() => imageInputRef.current?.click()}
+                  className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-50 rounded-lg transition-colors"
+                >
+                  {isUploadingImage ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>{editImageDataUrl ? "Đổi ảnh khác" : "Tải ảnh từ máy tính"}</span>
+                </button>
+                {editImageDataUrl && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveSlideImage}
+                    className="h-8 inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Gỡ ảnh</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {editImageDataUrl ? (
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                <img
+                  src={editImageDataUrl}
+                  alt={editImageCaption || editTitle}
+                  className="w-28 h-20 object-contain bg-slate-50 rounded-lg border border-slate-200 shrink-0 p-1"
+                />
+                <div className="flex-1 w-full space-y-1">
+                  <label className="block text-[11px] font-semibold text-slate-700">
+                    Chú thích hiển thị dưới ảnh trên Slide
+                  </label>
+                  <input
+                    type="text"
+                    value={editImageCaption}
+                    onChange={(e) => setEditImageCaption(e.target.value)}
+                    placeholder="VD: Hình 1. Sơ đồ nguyên lý / Hình ảnh thiết bị thực tế..."
+                    className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500/25 focus:border-teal-600"
+                  />
+                  <div className="text-[10px] text-teal-700">
+                    ✓ Ảnh đã tự động nén nhẹ và nhúng thẳng vào slide trình chiếu &amp; file .pptx khi tải về.
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="p-2.5 rounded-lg border border-dashed border-slate-300 bg-slate-50/70 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Bấm <strong>Tải ảnh từ máy tính</strong>, <strong>kéo-thả ảnh</strong> (PNG/JPG/WebP) vào khung này, hoặc bấm vào đây rồi nhấn <strong>Ctrl+V</strong> để dán nhanh ảnh chụp màn hình.
+                </span>
+              </div>
+            )}
+
+            {!editImageDataUrl && currentSlide.svgDiagram && (
+              <div className="pt-1">
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Chú thích hình ảnh / sơ đồ minh họa
+                  Chú thích sơ đồ SVG hiện có
                 </label>
                 <input
                   type="text"
@@ -1350,18 +1862,8 @@ export const SlideDeckPreview: React.FC<SlideDeckPreviewProps> = ({
                   className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/25"
                 />
               </div>
-              {currentSlide.imageDataUrl && (
-                <button
-                  type="button"
-                  onClick={handleRemoveSlideImage}
-                  className="h-8 inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg self-end"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Gỡ ảnh</span>
-                </button>
-              )}
-            </div>
-          )}
+            )}
+          </div>
 
           <div className="flex items-center justify-end gap-2 pt-1">
             <button

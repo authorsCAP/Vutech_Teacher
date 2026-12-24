@@ -2131,6 +2131,93 @@ Trả về JSON hợp lệ dạng mảng (không bọc markdown):
   return auditAndPolishSlideDeck(rawSlides, material).slides;
 }
 
+/**
+ * Tạo thêm 01 Slide mới theo Prompt tự do của Giảng viên (1 lượt Gemini API, tiết kiệm token):
+ * Hỗ trợ mọi yêu cầu: Trò chơi khởi động, Trò chơi củng cố (Ai là triệu phú / Đố vui / Ô chữ / Ghép cặp / Đúng-Sai),
+ * Tình huống thảo luận nhóm, Bảng so sánh, Biểu đồ, Sơ đồ SVG hoặc Slide tương tác kèm ảnh từ máy tính.
+ */
+export async function generateCustomSlideWithAI({
+  material,
+  userPrompt,
+  insertAfterTitle,
+  hasAttachedImage = false,
+}: {
+  material: DigitalMaterial;
+  userPrompt: string;
+  insertAfterTitle?: string;
+  hasAttachedImage?: boolean;
+}): Promise<SlideItem> {
+  const compactBrief = buildCompactSlideBrief(material);
+  const parsed = await runGeminiJsonPrompt<Record<string, unknown>>({
+    systemInstruction: VUTECH_SYSTEM_PROMPT,
+    maxOutputTokens: 4096,
+    prompt: `Vai trò: Chuyên gia Thiết kế Đồ họa Slide & Sư phạm Tương tác (Gamification & Presentation Designer) của VUTECH.
+Giảng viên muốn TẠO THÊM 01 SLIDE MỚI chèn vào bài giảng "${material.lessonTitle}" (${material.courseCode} - ${material.courseName})${
+      insertAfterTitle ? ` (ngay sau slide "${insertAfterTitle}")` : ""
+    }.
+
+YÊU CẦU CỤ THỂ CỦA GIẢNG VIÊN (BẮT BUỘC BÁM SÁT 100%):
+${userPrompt.trim()}
+${
+  hasAttachedImage
+    ? "\nLƯU Ý ĐẶC BIỆT: Giảng viên đã đính kèm HÌNH ẢNH THẬT từ máy tính cho slide này -> BẮT BUỘC đặt layout = \"diagram_showcase\", để trống svgDiagram, viết imageCaption mô tả ngắn gọn và 3–4 ý tương tác/câu hỏi gắn với hình ảnh."
+    : ""
+}
+
+NGUYÊN TẮC THIẾT KẾ SLIDE ĐẸP, TƯƠNG TÁC CAO & CHỐNG TRÀN CHỮ:
+1. Chọn layout phù hợp NHẤT với yêu cầu của giảng viên trong 11 layout sau:
+   - "quiz_interactive": Rất hợp cho Trò chơi củng cố / Ai là triệu phú / Mini-game 4 đáp án A-B-C-D (đặt câu hỏi/tình huống vào "subtitle", 4 lựa chọn vào "quizOptions", TUYỆT ĐỐI KHÔNG lộ đáp án trên mặt slide — ghi rõ Luật chơi + Đáp án đúng + Giải thích vào "speakerNotes"!).
+   - "kpi_highlights": Rất hợp cho Trò chơi 3 gợi ý đoán khái niệm / 3 vòng thử thách / 3 mốc nổi bật (highlightStats: [{value: "Gợi ý 1" hoặc "Vòng 1", label, caption}]).
+   - "comparison_grid": Rất hợp cho Trò chơi Đúng–Sai / Tranh biện 2 đội / So sánh 2 vế (comparison: {leftTitle, leftPoints, rightTitle, rightPoints}).
+   - "table_matrix": Rất hợp cho Trò chơi Ghép cặp cột A–B / Ô chữ từ khóa / Bảng tiêu chí chấm điểm / Bảng so sánh (tableData: {headers, rows, caption}).
+   - "process_flow": Rất hợp cho Trò chơi vượt chướng ngại vật nhiều chặng / Sơ đồ quy trình 3–4 bước (diagramNodes: [{step, title, detail}]).
+   - "diagram_showcase": Sơ đồ SVG sắc nét (svgDiagram: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 360'>...</svg>" sạch, không script) hoặc Slide tương tác kèm ảnh thật.
+   - "chart_visual": Biểu đồ số liệu native (chartData: {chartType: "bar"|"line"|"pie", title, unit, labels, values}).
+   - "worked_example": Tình huống thực tế / Mã nguồn / Bài toán giải mã (codeOrFormula trong khung nổi bật).
+   - "split_cards": Slide tình huống thảo luận nhóm / hoạt động tương tác kèm thông điệp nhấn mạnh.
+   - "summary_takeaways": Slide tổng kết củng cố & nhiệm vụ vận dụng.
+2. Kỷ luật 1 Slide = 1 Thông điệp gọn gàng: tiêu đề <= 14 từ, mỗi bullet <= 16 từ, tối đa 4 ý chính trên mặt slide để hiển thị đẹp trên 16:9.
+3. Trong "speakerNotes": viết rõ kịch bản dẫn dắt cho giảng viên trên lớp (với trò chơi phải ghi rõ: Luật chơi, Thời gian, Đáp án chính xác & Gợi ý giải thích cho sinh viên).
+
+DỮ LIỆU NÉN BÀI GIẢNG HIỆN TẠI:
+${compactBrief}
+
+Trả về duy nhất 01 đối tượng JSON hợp lệ (không bọc markdown):
+{
+  "slideNumber": 1,
+  "layout": "quiz_interactive | kpi_highlights | table_matrix | comparison_grid | process_flow | diagram_showcase | chart_visual | worked_example | split_cards | summary_takeaways",
+  "title": "Tiêu đề hấp dẫn, ngắn gọn",
+  "subtitle": "Câu hỏi trò chơi / Tình huống mở vấn đề ngắn gọn",
+  "cloTag": "CLO liên quan (VD: CLO1 · Vận dụng)",
+  "keyMessage": "Thông điệp nhấn mạnh hoặc luật chơi ngắn gọn cuối slide",
+  "bullets": ["Ý 1 <= 16 từ", "Ý 2", "Ý 3"],
+  "quizOptions": ["Phương án A (nếu là quiz_interactive)", "Phương án B", "Phương án C", "Phương án D"],
+  "highlightStats": [{"value": "Gợi ý 1", "label": "Tiêu đề", "caption": "Chi tiết ngắn"}],
+  "comparison": {"leftTitle": "Cột trái", "leftPoints": ["..."], "rightTitle": "Cột phải", "rightPoints": ["..."]},
+  "diagramNodes": [{"step": "01", "title": "Chặng 1", "detail": "Chi tiết ngắn"}],
+  "tableData": {"headers": ["Cột 1", "Cột 2", "Cột 3"], "rows": [["...", "...", "..."]], "caption": "Chú thích"},
+  "chartData": {"chartType": "bar", "title": "...", "unit": "...", "labels": ["A", "B"], "values": [10, 20]},
+  "svgDiagram": "",
+  "imageCaption": "Chú thích ảnh/sơ đồ nếu có",
+  "codeOrFormula": "",
+  "visualSuggestion": "Gợi ý tổ chức hoạt động tương tác trên lớp",
+  "speakerNotes": "Kịch bản dẫn dắt chi tiết cho giảng viên, luật chơi, thời lượng và đáp án chính xác..."
+}`,
+  });
+
+  const normalized = normalizeSlideItemFromAi(
+    parsed && typeof parsed === "object" ? parsed : {},
+    (material.slides?.length || 0) + 1
+  );
+
+  if (hasAttachedImage) {
+    normalized.layout = "diagram_showcase";
+    normalized.svgDiagram = undefined;
+  }
+
+  return normalized;
+}
+
 export interface GeneratedCustomDossier {
   documentTitle: string;
   subtitle: string;

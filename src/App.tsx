@@ -3607,7 +3607,7 @@ export default function App() {
         >
           <FolderArchive className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">
-            3. Học liệu ({workspace.materials.length})
+            3. Phiên bản ({workspace.materials.length})
           </span>
         </button>
       </nav>

@@ -1,17 +1,14 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Compass,
   Loader2,
   Sparkles,
   Square,
-  Trash2,
   XCircle,
 } from "lucide-react";
 import type { PipelineLogEntry } from "../types/vutech";
@@ -26,14 +23,6 @@ function formatDurationClock(totalSeconds: number): string {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
-function formatLogTime(ts: number): string {
-  const d = new Date(ts);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(
-    2,
-    "0"
-  )}:${String(d.getSeconds()).padStart(2, "0")}`;
 }
 
 interface WorkflowProgressTrackerProps extends MacroStageInput {
@@ -63,7 +52,6 @@ export const WorkflowProgressTracker: React.FC<WorkflowProgressTrackerProps> = (
   pipelineFinishedDurationSec,
   sessionApiCalls,
   pipelineLogs,
-  onClearLogs,
   onStopActiveTask,
 }) => {
   const isBusy =
@@ -75,9 +63,6 @@ export const WorkflowProgressTracker: React.FC<WorkflowProgressTrackerProps> = (
     isExportBusy;
 
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [showLogPanel, setShowLogPanel] = useState(false);
-  const logContainerRef = useRef<HTMLDivElement | null>(null);
-  const prevBusyRef = useRef(false);
 
   useEffect(() => {
     if (!isBusy || !pipelineStartedAt) {
@@ -90,21 +75,6 @@ export const WorkflowProgressTracker: React.FC<WorkflowProgressTrackerProps> = (
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [isBusy, pipelineStartedAt]);
-
-  // Tự mở nhật ký tiến trình ngay khi AI bắt đầu làm việc
-  useEffect(() => {
-    if (isBusy && !prevBusyRef.current) {
-      setShowLogPanel(true);
-    }
-    prevBusyRef.current = isBusy;
-  }, [isBusy]);
-
-  // Cuộn mượt xuống dòng nhật ký mới nhất
-  useEffect(() => {
-    if (showLogPanel && logContainerRef.current) {
-      logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
-    }
-  }, [pipelineLogs.length, showLogPanel]);
 
   const stages = computeMacroWorkflowStages({
     hasPlo,
@@ -262,34 +232,6 @@ export const WorkflowProgressTracker: React.FC<WorkflowProgressTrackerProps> = (
               <span>{sessionApiCalls} lượt API</span>
             </span>
           )}
-          <button
-            type="button"
-            onClick={() => setShowLogPanel((v) => !v)}
-            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-[11px] font-semibold transition-colors ${
-              showLogPanel
-                ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
-                : "bg-white/95 hover:bg-white text-slate-800 border-slate-300"
-            }`}
-          >
-            <Activity className="w-3 h-3" />
-            <span>Nhật ký ({pipelineLogs.length})</span>
-            {showLogPanel ? (
-              <ChevronUp className="w-3 h-3" />
-            ) : (
-              <ChevronDown className="w-3 h-3" />
-            )}
-          </button>
-          {!isBusy && pipelineLogs.length > 0 && onClearLogs && (
-            <button
-              type="button"
-              onClick={onClearLogs}
-              title="Xóa nhật ký phiên cũ"
-              aria-label="Xóa nhật ký phiên cũ"
-              className="p-1 text-slate-500 hover:text-slate-800 bg-white/80 rounded border border-slate-200 transition-colors"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -396,69 +338,6 @@ export const WorkflowProgressTracker: React.FC<WorkflowProgressTrackerProps> = (
           <span className={isBusy ? "font-semibold" : ""}>{idleGuidanceText}</span>
         </div>
       </div>
-
-      {/* DÒNG 4: NHẬT KÝ TỪNG BƯỚC CHI TIẾT (TỰ MỞ KHI CHẠY, CÓ THỂ MỞ/ĐÓNG BẤT KỲ LÚC NÀO) */}
-      {showLogPanel && (
-        <div
-          ref={logContainerRef}
-          className="rounded-lg border border-indigo-200/80 bg-[#0F172A] text-slate-100 px-3 py-2.5 max-h-44 overflow-y-auto space-y-1.5"
-        >
-          {pipelineLogs.length === 0 ? (
-            <div className="text-[11px] text-slate-300">
-              Chưa có nhật ký chạy AI trong phiên này. Khi Thầy/Cô nạp PLO, trích xuất Đề cương, chạy 6 AI Agents hoặc bấm “AI Check lại”, mọi bước thực thi sẽ hiển thị trực tiếp tại đây theo thời gian thực.
-            </div>
-          ) : (
-            pipelineLogs.map((entry) => {
-              let tagTone = "bg-slate-800 text-slate-200 border-slate-700";
-              let icon = <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />;
-              if (entry.status === "running") {
-                tagTone = "bg-blue-900/90 text-blue-100 border-blue-500/60";
-                icon = <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />;
-              } else if (entry.status === "warning") {
-                tagTone = "bg-amber-900/80 text-amber-100 border-amber-500/60";
-                icon = <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />;
-              } else if (entry.status === "error") {
-                tagTone = "bg-red-900/80 text-red-100 border-red-500/60";
-                icon = <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />;
-              } else if (entry.status === "info") {
-                tagTone = "bg-sky-900/80 text-sky-100 border-sky-500/60";
-                icon = <Activity className="w-3.5 h-3.5 text-sky-400 shrink-0" />;
-              }
-
-              return (
-                <div
-                  key={entry.id}
-                  className="flex items-start gap-2 text-[11px] leading-snug"
-                >
-                  <span className="text-slate-400 font-mono tabular-nums shrink-0 mt-0.5">
-                    {formatLogTime(entry.timestamp)}
-                  </span>
-                  <span className="mt-0.5">{icon}</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0 ${tagTone}`}
-                  >
-                    {entry.stepTag}
-                  </span>
-                  <span className="text-slate-100 flex-1 min-w-0 break-words">
-                    {entry.message}
-                  </span>
-                  {entry.apiTag && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 tabular-nums ${
-                        entry.apiTag === "0 API"
-                          ? "bg-emerald-900/80 text-emerald-200 border border-emerald-500/50"
-                          : "bg-indigo-900/80 text-indigo-100 border border-indigo-400/50"
-                      }`}
-                    >
-                      {entry.apiTag}
-                    </span>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
     </div>
   );
 };

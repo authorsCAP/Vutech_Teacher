@@ -1,23 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  BookOpenCheck,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Download,
   Eye,
-  FileCheck2,
   FileText,
   Film,
   FolderArchive,
   GripHorizontal,
   Loader2,
-  MessageSquare,
-  PencilLine,
   Plus,
   Presentation,
   Search,
-  Send,
   Trash2,
   Volume2,
   X,
@@ -40,24 +35,24 @@ interface RightMaterialsPanelProps {
   materials: DigitalMaterial[];
   courses: CourseItem[];
   selectedMaterialId: string | null;
-  checkedMaterialIds: string[];
-  isRunningMaterialAction: boolean;
+  checkedMaterialIds?: string[];
+  isRunningMaterialAction?: boolean;
   isGeneratingSlides: boolean;
   isGeneratingVideo: boolean;
   isGeneratingAudio: boolean;
   isRenderingMp4: boolean;
   desktopWidthPx?: number;
   onSelectMaterial: (id: string) => void;
-  onToggleCheckedMaterial: (id: string) => void;
-  onToggleCheckAll: () => void;
-  onRunMaterialAction: (mode: MaterialActionMode, prompt: string) => Promise<void>;
+  onToggleCheckedMaterial?: (id: string) => void;
+  onToggleCheckAll?: () => void;
+  onRunMaterialAction?: (mode: MaterialActionMode, prompt: string) => Promise<void>;
   onDeleteMaterial: (id: string) => void;
   onOpenReadView: (
     material: DigitalMaterial,
     format: ArtifactFormatKey,
     approvedItem?: ApprovedArtifactItem
   ) => void;
-  onOpenRefineModal: (material: DigitalMaterial, format: ArtifactFormatKey) => void;
+  onOpenRefineModal?: (material: DigitalMaterial, format: ArtifactFormatKey) => void;
   onDownloadArtifact: (
     material: DigitalMaterial,
     format: ArtifactFormatKey,
@@ -109,20 +104,14 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
   materials,
   courses,
   selectedMaterialId,
-  checkedMaterialIds,
-  isRunningMaterialAction,
   isGeneratingSlides,
   isGeneratingVideo,
   isGeneratingAudio,
   isRenderingMp4,
   desktopWidthPx,
   onSelectMaterial,
-  onToggleCheckedMaterial,
-  onToggleCheckAll,
-  onRunMaterialAction,
   onDeleteMaterial,
   onOpenReadView,
-  onOpenRefineModal,
   onDownloadArtifact,
   onGenerateSlidesFor,
   onGenerateAudioFor,
@@ -133,9 +122,6 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [courseFilterId, setCourseFilterId] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "approved" | "passed">("all");
-  const [showBatchActions, setShowBatchActions] = useState(false);
-  const [actionMode, setActionMode] = useState<MaterialActionMode>("ask");
-  const [actionPrompt, setActionPrompt] = useState("");
   const [expandedApprovedIds, setExpandedApprovedIds] = useState<Record<string, boolean>>({});
   const [areaARatio, setAreaARatio] = useState<number>(() => {
     try {
@@ -218,16 +204,6 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
     }
   };
 
-  const handleTriggerAction = async (mode: MaterialActionMode) => {
-    await onRunMaterialAction(mode, actionPrompt);
-    if (mode === "edit") {
-      setActionPrompt("");
-    }
-  };
-
-  const allChecked =
-    materials.length > 0 && checkedMaterialIds.length === materials.length;
-
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredMaterials = materials.filter((m) => {
     if (courseFilterId !== "all" && m.courseId !== courseFilterId) {
@@ -282,7 +258,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
 
   return (
     <aside
-      aria-label="Học liệu số và Xuất bản VUTECH"
+      aria-label="Quản lý Phiên bản Học liệu VUTECH"
       style={
         desktopWidthPx
           ? ({ "--right-panel-w": `${desktopWidthPx}px` } as React.CSSProperties)
@@ -296,27 +272,19 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <FolderArchive className="w-4 h-4 text-emerald-800 shrink-0" />
             <h2 className="font-display text-base leading-tight font-semibold text-slate-900 truncate">
-              Học liệu &amp; Xuất bản
+              Quản lý Phiên bản
             </h2>
           </div>
-          {materials.length > 0 && (
-            <button
-              type="button"
-              onClick={onToggleCheckAll}
-              className="text-xs font-semibold text-[#1E3A8A] hover:underline shrink-0 whitespace-nowrap"
-            >
-              {allChecked ? "Bỏ chọn" : "Chọn tất cả"}
-            </button>
-          )}
+          <span className="px-2 py-0.5 rounded-md bg-white/90 border border-emerald-200 text-[11px] font-semibold text-emerald-800 tabular-nums shrink-0 whitespace-nowrap">
+            {totalApprovedCount} đã duyệt
+          </span>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600 tabular-nums">
           <span>{materials.length} bài giảng</span>
           <span>·</span>
-          <span>{totalActiveCards} học liệu</span>
+          <span>{totalActiveCards} bản nháp</span>
           <span>·</span>
-          <span className="text-emerald-700 font-semibold">
-            {totalApprovedCount} đã duyệt
-          </span>
+          <span className="text-slate-500">Chỉnh sửa trực tiếp ở cột giữa</span>
         </div>
         {materials.length > 0 && (
           <div className="mt-2 space-y-1.5">
@@ -362,7 +330,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
               {(
                 [
                   { key: "all" as const, label: "Tất cả" },
-                  { key: "passed" as const, label: "Đạt ≥21đ" },
+                  { key: "passed" as const, label: "Đạt chuẩn" },
                   { key: "approved" as const, label: "Đã duyệt" },
                 ]
               ).map((chip) => {
@@ -405,7 +373,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
           <div className="px-3.5 py-2 bg-[#EEF3F7] border-b border-slate-200/90 flex items-center justify-between gap-2 shrink-0">
             <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5 truncate">
               <span className="w-2 h-2 rounded-full bg-[#1E3A8A] shrink-0" />
-              <span className="truncate">Đang xử lý (Bản nháp)</span>
+              <span className="truncate">Phiên bản bản nháp (V.x)</span>
             </span>
             <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 tabular-nums shrink-0">
               {totalActiveCards}
@@ -429,7 +397,6 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
             ) : (
               filteredMaterials.map((item) => {
                 const isLessonSelected = item.id === selectedMaterialId;
-                const isLessonChecked = checkedMaterialIds.includes(item.id);
                 const formats = getAvailableArtifactFormats(item);
                 const missingFormats = (
                   ["pptx", "mp3", "mp4"] as ArtifactFormatKey[]
@@ -447,16 +414,10 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                   >
                     {/* Lesson group header */}
                     <div className="flex items-start gap-2">
-                      <input
-                        type="checkbox"
-                        checked={isLessonChecked}
-                        onChange={() => onToggleCheckedMaterial(item.id)}
-                        aria-label={`Tích chọn bài giảng ${item.lessonTitle}`}
-                        className="mt-0.5 accent-[#1E3A8A] w-3.5 h-3.5 shrink-0 cursor-pointer"
-                      />
                       <button
                         type="button"
                         onClick={() => onSelectMaterial(item.id)}
+                        title="Mở bài giảng sang cột giữa để xem & chỉnh sửa"
                         className="text-left min-w-0 flex-1"
                       >
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-mono">
@@ -465,11 +426,22 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                           </span>
                           <span>·</span>
                           <span>{shortId}</span>
-                          <span className="ml-auto font-sans font-semibold tabular-nums text-emerald-800">
-                            {item.rubric.totalScore}/{item.rubric.maxScore}
+                          {isLessonSelected && (
+                            <span className="px-1.5 py-0.2 rounded bg-[#1E3A8A] text-white font-sans text-[10px] font-semibold">
+                              Đang mở
+                            </span>
+                          )}
+                          <span
+                            className={`ml-auto font-sans text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                              item.rubric?.passed
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            {item.rubric?.passed ? "Đạt chuẩn" : "Cần rà soát"}
                           </span>
                         </div>
-                        <div className="text-sm font-bold text-slate-900 leading-snug line-clamp-2">
+                        <div className="text-sm font-bold text-slate-900 leading-snug line-clamp-2 mt-0.5">
                           {item.lessonTitle}
                         </div>
                       </button>
@@ -545,8 +517,8 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                               </span>
                             </div>
 
-                            {/* 03 identical buttons: Xem | Sửa | Tải về */}
-                            <div className="grid grid-cols-3 gap-1.5">
+                            {/* 02 version-management buttons: Xem | Tải về (chỉnh sửa tập trung ở cột giữa) */}
+                            <div className="grid grid-cols-2 gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -557,17 +529,6 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                               >
                                 <Eye className="w-3.5 h-3.5 shrink-0" />
                                 <span>Xem</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onSelectMaterial(item.id);
-                                  onOpenRefineModal(item, fmt);
-                                }}
-                                className="h-8 inline-flex items-center justify-center gap-1 px-2 rounded-lg text-xs font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors"
-                              >
-                                <PencilLine className="w-3.5 h-3.5 shrink-0" />
-                                <span>Sửa AI</span>
                               </button>
                               <button
                                 type="button"
@@ -630,107 +591,6 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
               })
             )}
           </div>
-
-          {/* Collapsible batch AI actions */}
-          {materials.length > 0 && (
-            <div className="border-t border-slate-200 bg-blue-50/60 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowBatchActions((v) => !v)}
-                className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#1E3A8A] hover:bg-blue-100/60"
-              >
-                <span>
-                  Tác vụ AI hàng loạt ({checkedMaterialIds.length} đã tích)
-                </span>
-                <span>{showBatchActions ? "Thu gọn" : "Mở rộng"}</span>
-              </button>
-              {showBatchActions && (
-                <div className="px-3 pb-2 space-y-1.5">
-                  <div className="grid grid-cols-4 gap-1">
-                    {(
-                      [
-                        { key: "ask", label: "Hỏi", Icon: MessageSquare },
-                        { key: "read", label: "Đọc", Icon: BookOpenCheck },
-                        { key: "check", label: "Kiểm", Icon: FileCheck2 },
-                        { key: "edit", label: "Sửa", Icon: PencilLine },
-                      ] as const
-                    ).map(({ key, label, Icon }) => {
-                      const isSelectedMode = actionMode === key;
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          disabled={
-                            isRunningMaterialAction ||
-                            checkedMaterialIds.length === 0
-                          }
-                          onClick={() => {
-                            setActionMode(key);
-                            if (key === "read" || key === "check") {
-                              void handleTriggerAction(key);
-                            }
-                          }}
-                          className={`inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded text-xs font-semibold border transition-colors disabled:opacity-45 ${
-                            isSelectedMode
-                              ? "bg-[#1E3A8A] text-white border-[#1E3A8A]"
-                              : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
-                          }`}
-                        >
-                          <Icon className="w-3 h-3" />
-                          <span>{label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {(actionMode === "ask" || actionMode === "edit") && (
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={actionPrompt}
-                        onChange={(e) => setActionPrompt(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (
-                            e.key === "Enter" &&
-                            actionPrompt.trim() &&
-                            checkedMaterialIds.length > 0
-                          ) {
-                            void handleTriggerAction(actionMode);
-                          }
-                        }}
-                        disabled={
-                          isRunningMaterialAction ||
-                          checkedMaterialIds.length === 0
-                        }
-                        placeholder={
-                          actionMode === "ask"
-                            ? "Nhập câu hỏi cho các bài đã tích..."
-                            : "Nhập yêu cầu sửa hàng loạt..."
-                        }
-                        className="flex-1 min-w-0 px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-                      />
-                      <button
-                        type="button"
-                        disabled={
-                          isRunningMaterialAction ||
-                          checkedMaterialIds.length === 0 ||
-                          !actionPrompt.trim()
-                        }
-                        onClick={() => void handleTriggerAction(actionMode)}
-                        className="h-8 inline-flex items-center gap-1 px-3 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] disabled:opacity-45 rounded-lg shrink-0 transition-colors"
-                      >
-                        {isRunningMaterialAction ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : (
-                          <Send className="w-3 h-3" />
-                        )}
-                        <span>Gửi</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
         </section>
 
         {/* DRAGGABLE HORIZONTAL SPLITTER BETWEEN AREA A & AREA B */}
@@ -753,7 +613,7 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
             <span className="text-xs font-semibold flex items-center gap-1.5 truncate">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
               <span className="truncate">
-                Đã kiểm duyệt (Xuất bản)
+                Phiên bản đã duyệt (Bất biến)
               </span>
             </span>
             <span className="px-1.5 py-0.5 rounded-md bg-white/90 border border-emerald-200 text-[11px] font-semibold text-emerald-800 tabular-nums shrink-0">
@@ -768,8 +628,9 @@ export const RightMaterialsPanel: React.FC<RightMaterialsPanelProps> = ({
                   Chưa có phiên bản nào được kiểm duyệt
                 </p>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Bấm <strong>[Sửa]</strong> ở Khu vực A → kiểm tra &amp; hiệu đính → bấm{" "}
-                  <strong>[Duyệt &amp; Đóng]</strong> để lưu bản bất biến (TenBaiGiang_V.x.ext) tại đây.
+                  Mở bài giảng ở <strong>Cột giữa</strong> → bấm{" "}
+                  <strong>Sửa AI &amp; Duyệt</strong> → sau khi hiệu đính bấm{" "}
+                  <strong>Duyệt &amp; Đóng</strong> để lưu bản bất biến (V.1, V.2...) tại đây.
                 </p>
               </div>
             ) : (

@@ -280,11 +280,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={onToggleRightPanel}
             title={
               isRightPanelOpen
-                ? "Thu gọn cột Học liệu & Xuất bản"
-                : "Mở cột Học liệu & Xuất bản"
+                ? "Thu gọn cột Quản lý Phiên bản"
+                : "Mở cột Quản lý Phiên bản"
             }
             aria-label={
-              isRightPanelOpen ? "Thu gọn cột Học liệu" : "Mở cột Học liệu"
+              isRightPanelOpen
+                ? "Thu gọn cột Quản lý Phiên bản"
+                : "Mở cột Quản lý Phiên bản"
             }
             className={`hidden lg:inline-flex items-center justify-center w-9 h-9 rounded-lg border transition-colors shrink-0 ${
               isRightPanelOpen

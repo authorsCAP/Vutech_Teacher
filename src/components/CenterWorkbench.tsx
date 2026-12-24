@@ -1,15 +1,18 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Download,
   Eye,
   FileImage,
   FileText,
   Film,
+  GripHorizontal,
   KeyRound,
   Loader2,
   LogIn,
@@ -150,6 +153,8 @@ const ACTION_MODE_LABEL: Record<MaterialActionMode, string> = {
   edit: "SỬA · Cập nhật phiên bản & Xuất lại học liệu",
 };
 
+const CENTER_TOP_HEIGHT_STORAGE_KEY = "vutech_center_top_pane_height";
+
 export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   isGeminiConnected,
   hasPlo = false,
@@ -224,6 +229,103 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
   onDismissError,
 }) => {
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [topPaneHeight, setTopPaneHeight] = useState<number | null>(() => {
+    try {
+      const raw = localStorage.getItem(CENTER_TOP_HEIGHT_STORAGE_KEY);
+      if (raw === "collapsed") return 0;
+      const num = Number(raw);
+      if (Number.isFinite(num) && num >= 90 && num <= 520) return num;
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  });
+  const [isDraggingCenterSplit, setIsDraggingCenterSplit] = useState(false);
+  const centerMainRef = useRef<HTMLElement | null>(null);
+  const topPaneRef = useRef<HTMLDivElement | null>(null);
+  const isDraggingSplitRef = useRef(false);
+  const latestTopHeightRef = useRef<number | null>(topPaneHeight);
+  latestTopHeightRef.current = topPaneHeight;
+
+  const isEditAreaExpanded = topPaneHeight === 0;
+
+  useEffect(() => {
+    const handlePointerMove = (clientY: number) => {
+      if (!isDraggingSplitRef.current || !centerMainRef.current) return;
+      const rect = centerMainRef.current.getBoundingClientRect();
+      if (rect.height < 220) return;
+      const offsetY = clientY - rect.top;
+      const maxTop = Math.max(180, Math.min(520, Math.round(rect.height * 0.65)));
+      if (offsetY < 72) {
+        setTopPaneHeight(0);
+      } else {
+        setTopPaneHeight(Math.round(Math.max(110, Math.min(maxTop, offsetY))));
+      }
+    };
+
+    const onMouseMove = (ev: MouseEvent) => handlePointerMove(ev.clientY);
+    const onTouchMove = (ev: TouchEvent) => {
+      if (ev.touches.length > 0) handlePointerMove(ev.touches[0].clientY);
+    };
+
+    const finishDrag = () => {
+      if (!isDraggingSplitRef.current) return;
+      isDraggingSplitRef.current = false;
+      setIsDraggingCenterSplit(false);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      try {
+        const val = latestTopHeightRef.current;
+        if (val === 0) {
+          localStorage.setItem(CENTER_TOP_HEIGHT_STORAGE_KEY, "collapsed");
+        } else if (typeof val === "number") {
+          localStorage.setItem(CENTER_TOP_HEIGHT_STORAGE_KEY, String(val));
+        } else {
+          localStorage.removeItem(CENTER_TOP_HEIGHT_STORAGE_KEY);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", finishDrag);
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchend", finishDrag);
+    return () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", finishDrag);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", finishDrag);
+    };
+  }, []);
+
+  const startCenterVerticalDrag = (ev: React.MouseEvent | React.TouchEvent) => {
+    if ("button" in ev && ev.button !== 0) return;
+    ev.preventDefault();
+    isDraggingSplitRef.current = true;
+    setIsDraggingCenterSplit(true);
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+  };
+
+  const toggleExpandEditArea = () => {
+    if (isEditAreaExpanded) {
+      setTopPaneHeight(null);
+      try {
+        localStorage.removeItem(CENTER_TOP_HEIGHT_STORAGE_KEY);
+      } catch {
+        // Ignore
+      }
+    } else {
+      setTopPaneHeight(0);
+      try {
+        localStorage.setItem(CENTER_TOP_HEIGHT_STORAGE_KEY, "collapsed");
+      } catch {
+        // Ignore
+      }
+    }
+  };
 
   const isExportBusy =
     isGeneratingSlides ||
@@ -286,158 +388,263 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
           ? "mp4"
           : "docx";
 
+  const isAnyTaskRunning =
+    isPreparingAi ||
+    isPipelineRunning ||
+    isRepairingQuality ||
+    isCheckingQuality ||
+    isRefining ||
+    isExportBusy;
+
   return (
-    <main className="flex-1 min-w-0 bg-[#EFF3F8] flex flex-col overflow-hidden">
-      {/* Thanh hiển thị tiến trình 6 Tác tử AI & Bộ chọn Định dạng đầu ra */}
-      <div className="shrink-0 bg-white border-b border-slate-200/90 px-4 sm:px-6 py-3 space-y-2.5 shadow-2xs">
-        {/* KHU VỰC THEO DÕI TIẾN TRÌNH (MÀU NỀN RIÊNG BIỆT, LUÔN HIỂN THỊ RÕ ĐANG Ở BƯỚC NÀO) */}
-        <WorkflowProgressTracker
-          hasPlo={hasPlo}
-          hasTemplate={hasTemplate}
-          courseCount={courseCount}
-          agentSteps={agentSteps}
-          pendingGate={pendingGate}
-          selectedMaterial={selectedMaterial}
-          isPreparingAi={isPreparingAi}
-          isPipelineRunning={isPipelineRunning}
-          isRepairingQuality={isRepairingQuality}
-          isCheckingQuality={isCheckingQuality}
-          isRefining={isRefining}
-          isExportBusy={isExportBusy}
-          activeActivityLabel={activeActivityLabel}
-          pipelineStartedAt={pipelineStartedAt}
-          pipelineFinishedDurationSec={pipelineFinishedDurationSec}
-          sessionApiCalls={sessionApiCalls}
-          pipelineLogs={pipelineLogs}
-          onClearLogs={onClearPipelineLogs}
-          onStopActiveTask={onStopActiveTask}
-        />
+    <main
+      ref={centerMainRef}
+      className="flex-1 min-w-0 bg-[#EFF3F8] flex flex-col overflow-hidden"
+    >
+      {/* Thanh hiển thị tiến trình 6 Tác tử AI & Bộ chọn Định dạng đầu ra (có thể kéo co giãn / thu gọn để mở rộng vùng chỉnh sửa bên dưới) */}
+      {!isEditAreaExpanded && (
+        <div
+          ref={topPaneRef}
+          style={topPaneHeight ? { height: `${topPaneHeight}px` } : undefined}
+          className={`shrink-0 bg-white border-b border-slate-200/90 px-4 sm:px-6 py-3 space-y-2.5 shadow-2xs overflow-y-auto ${
+            topPaneHeight ? "" : "max-h-[46vh]"
+          }`}
+        >
+          {/* KHU VỰC THEO DÕI TIẾN TRÌNH (GỌN SẠCH — ĐÃ ẨN NHẬT KÝ ĐEN) */}
+          <WorkflowProgressTracker
+            hasPlo={hasPlo}
+            hasTemplate={hasTemplate}
+            courseCount={courseCount}
+            agentSteps={agentSteps}
+            pendingGate={pendingGate}
+            selectedMaterial={selectedMaterial}
+            isPreparingAi={isPreparingAi}
+            isPipelineRunning={isPipelineRunning}
+            isRepairingQuality={isRepairingQuality}
+            isCheckingQuality={isCheckingQuality}
+            isRefining={isRefining}
+            isExportBusy={isExportBusy}
+            activeActivityLabel={activeActivityLabel}
+            pipelineStartedAt={pipelineStartedAt}
+            pipelineFinishedDurationSec={pipelineFinishedDurationSec}
+            sessionApiCalls={sessionApiCalls}
+            pipelineLogs={pipelineLogs}
+            onClearLogs={onClearPipelineLogs}
+            onStopActiveTask={onStopActiveTask}
+          />
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <h2 className="font-display text-xs sm:text-sm leading-snug font-bold text-slate-800 truncate">
-              Trạng thái chi tiết 6 AI Agents
-            </h2>
-            {hasActiveProgress && (
-              <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] font-semibold text-[#1E3A8A] tabular-nums shrink-0">
-                {completedAgentCount}/{agentSteps.length} hoàn tất
-              </span>
-            )}
-          </div>
-          {pendingGate && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
-              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-              <span>Chờ duyệt khung (Cổng 1)</span>
-            </span>
-          )}
-        </div>
-
-        {/* Single Source of Truth: Live Active Template Status */}
-        {(() => {
-          const activeTemplateName = getActiveTemplateDisplayName(activeTemplate);
-          const gateMismatch =
-            Boolean(pendingGate?.templateSnapshot) &&
-            Boolean(activeTemplate) &&
-            (pendingGate!.templateSnapshot!.templateId !== activeTemplate!.templateId ||
-              pendingGate!.templateSnapshot!.fileName !== activeTemplateName ||
-              pendingGate!.templateSnapshot!.updatedAt !== activeTemplate!.updatedAt);
-          if (!activeTemplateName && !lastSyncNotice) return null;
-          return (
-            <div
-              className={`px-3 py-1.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                gateMismatch
-                  ? "bg-amber-50 border-amber-300 text-amber-950"
-                  : "bg-emerald-50 border-emerald-200 text-emerald-900"
-              }`}
-            >
-              <span>
-                {activeTemplateName ? (
-                  <>
-                    Đang hiển thị đúng cấu trúc file mẫu{" "}
-                    <strong>{activeTemplateName}</strong> (không sửa mẫu gốc).
-                  </>
-                ) : (
-                  lastSyncNotice
-                )}
-              </span>
-              {gateMismatch && (
-                <span className="text-[11px] font-semibold text-amber-900">
-                  Phát hiện thay đổi mẫu mới — sẽ tự đồng bộ lại trước khi xuất
-                </span>
-              )}
-              {!gateMismatch && lastSyncNotice && (
-                <span className="text-[11px] text-emerald-800">
-                  {lastSyncNotice}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="font-display text-xs sm:text-sm leading-snug font-bold text-slate-800 truncate">
+                Trạng thái chi tiết 6 AI Agents
+              </h2>
+              {hasActiveProgress && (
+                <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] font-semibold text-[#1E3A8A] tabular-nums shrink-0">
+                  {completedAgentCount}/{agentSteps.length} hoàn tất
                 </span>
               )}
             </div>
-          );
-        })()}
+            {pendingGate && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                <span>Chờ duyệt khung (Cổng 1)</span>
+              </span>
+            )}
+          </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-2">
-          {agentSteps.map((step) => {
-            const isRunning = step.status === "running";
-            const isDone = step.status === "done";
-            const isWaiting = step.status === "waiting_approval";
-            const isError = step.status === "error";
-
-            let boxStyle = "bg-slate-50 border-slate-200 text-slate-600";
-            if (isRunning)
-              boxStyle =
-                "bg-[#1E3A8A] border-[#1E3A8A] text-white shadow-sm ring-2 ring-blue-300/60";
-            else if (isDone) boxStyle = "bg-emerald-50 border-emerald-300 text-emerald-900";
-            else if (isWaiting) boxStyle = "bg-amber-50 border-amber-300 text-amber-900";
-            else if (isError) boxStyle = "bg-red-50 border-red-300 text-red-800";
-
+          {/* Single Source of Truth: Live Active Template Status */}
+          {(() => {
+            const activeTemplateName = getActiveTemplateDisplayName(activeTemplate);
+            const gateMismatch =
+              Boolean(pendingGate?.templateSnapshot) &&
+              Boolean(activeTemplate) &&
+              (pendingGate!.templateSnapshot!.templateId !== activeTemplate!.templateId ||
+                pendingGate!.templateSnapshot!.fileName !== activeTemplateName ||
+                pendingGate!.templateSnapshot!.updatedAt !== activeTemplate!.updatedAt);
+            if (!activeTemplateName && !lastSyncNotice) return null;
             return (
               <div
-                key={step.key}
-                className={`px-2.5 py-2 rounded-lg border text-xs transition-colors ${boxStyle}`}
-              >
-                <div className="flex items-center justify-between gap-1 font-semibold leading-tight">
-                  <span className="truncate tabular-nums">
-                    {step.stepNumber}. {step.title}
-                  </span>
-                  {isRunning && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-                  {isDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-                  {isWaiting && <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
-                </div>
-                <div className="text-[11px] opacity-85 truncate mt-1">
-                  {step.summary || step.subtitle}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Bộ chọn Định dạng tệp đầu ra để lưu vào Panel 3 */}
-        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-slate-600 mr-1">
-            Định dạng đầu ra:
-          </span>
-          {OUTPUT_FORMAT_OPTIONS.map((opt) => {
-            const checked = selectedOutputs[opt.key];
-            return (
-              <label
-                key={opt.key}
-                title={opt.hint}
-                className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border text-xs cursor-pointer select-none transition-colors ${
-                  checked
-                    ? "bg-blue-50 border-blue-300 text-[#1E3A8A] font-semibold"
-                    : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                className={`px-3 py-1.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  gateMismatch
+                    ? "bg-amber-50 border-amber-300 text-amber-950"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-900"
                 }`}
               >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={isPipelineRunning}
-                  onChange={() => onToggleOutputFormat(opt.key)}
-                  className="accent-[#1E3A8A] w-3.5 h-3.5"
-                />
-                <span>{opt.label}</span>
-              </label>
+                <span>
+                  {activeTemplateName ? (
+                    <>
+                      Đang hiển thị đúng cấu trúc file mẫu{" "}
+                      <strong>{activeTemplateName}</strong> (không sửa mẫu gốc).
+                    </>
+                  ) : (
+                    lastSyncNotice
+                  )}
+                </span>
+                {gateMismatch && (
+                  <span className="text-[11px] font-semibold text-amber-900">
+                    Phát hiện thay đổi mẫu mới — sẽ tự đồng bộ lại trước khi xuất
+                  </span>
+                )}
+                {!gateMismatch && lastSyncNotice && (
+                  <span className="text-[11px] text-emerald-800">
+                    {lastSyncNotice}
+                  </span>
+                )}
+              </div>
             );
-          })}
+          })()}
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-2">
+            {agentSteps.map((step) => {
+              const isRunning = step.status === "running";
+              const isDone = step.status === "done";
+              const isWaiting = step.status === "waiting_approval";
+              const isError = step.status === "error";
+
+              let boxStyle = "bg-slate-50 border-slate-200 text-slate-600";
+              if (isRunning)
+                boxStyle =
+                  "bg-[#1E3A8A] border-[#1E3A8A] text-white shadow-sm ring-2 ring-blue-300/60";
+              else if (isDone) boxStyle = "bg-emerald-50 border-emerald-300 text-emerald-900";
+              else if (isWaiting) boxStyle = "bg-amber-50 border-amber-300 text-amber-900";
+              else if (isError) boxStyle = "bg-red-50 border-red-300 text-red-800";
+
+              return (
+                <div
+                  key={step.key}
+                  className={`px-2.5 py-2 rounded-lg border text-xs transition-colors ${boxStyle}`}
+                >
+                  <div className="flex items-center justify-between gap-1 font-semibold leading-tight">
+                    <span className="truncate tabular-nums">
+                      {step.stepNumber}. {step.title}
+                    </span>
+                    {isRunning && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                    {isDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                    {isWaiting && <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
+                  </div>
+                  <div className="text-[11px] opacity-85 truncate mt-1">
+                    {step.summary || step.subtitle}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Bộ chọn Định dạng tệp đầu ra */}
+          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-slate-600 mr-1">
+              Định dạng đầu ra:
+            </span>
+            {OUTPUT_FORMAT_OPTIONS.map((opt) => {
+              const checked = selectedOutputs[opt.key];
+              return (
+                <label
+                  key={opt.key}
+                  title={opt.hint}
+                  className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border text-xs cursor-pointer select-none transition-colors ${
+                    checked
+                      ? "bg-blue-50 border-blue-300 text-[#1E3A8A] font-semibold"
+                      : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={isPipelineRunning}
+                    onChange={() => onToggleOutputFormat(opt.key)}
+                    className="accent-[#1E3A8A] w-3.5 h-3.5"
+                  />
+                  <span>{opt.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* THANH KÉO LÊN / XUỐNG ĐỂ MỞ RỘNG VÙNG XEM & CHỈNH SỬA PHÍA DƯỚI */}
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Kéo lên hoặc xuống để điều chỉnh độ rộng vùng xem và chỉnh sửa bài giảng"
+        onMouseDown={startCenterVerticalDrag}
+        onTouchStart={startCenterVerticalDrag}
+        className={`shrink-0 px-3 sm:px-5 border-b border-slate-300/90 flex items-center justify-between gap-2 cursor-row-resize select-none transition-colors group ${
+          isEditAreaExpanded ? "py-1.5" : "h-7"
+        } ${
+          isDraggingCenterSplit
+            ? "bg-blue-200/80 border-[#1E3A8A]"
+            : isEditAreaExpanded
+              ? "bg-gradient-to-r from-[#E6EEFA] via-[#EDF2FA] to-[#E6F6F4] hover:from-blue-100 hover:to-teal-50"
+              : "bg-[#E4EBF5] hover:bg-blue-100/90"
+        }`}
+      >
+        <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 group-hover:text-[#1E3A8A] min-w-0">
+          <GripHorizontal className="w-4 h-4 shrink-0 text-[#1E3A8A]/85" />
+          {isEditAreaExpanded ? (
+            <>
+              {isAnyTaskRunning ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1D4ED8] text-white font-bold text-[10px] shrink-0">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <span>ĐANG XỬ LÝ AI</span>
+                </span>
+              ) : pendingGate ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-600 text-white font-bold text-[10px] shrink-0">
+                  <ShieldAlert className="w-3 h-3" />
+                  <span>CHỜ DUYỆT CỔNG 1</span>
+                </span>
+              ) : selectedMaterial ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-teal-700 text-white font-bold text-[10px] shrink-0">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>HOÀN TẤT</span>
+                </span>
+              ) : null}
+              <span className="truncate">
+                {isAnyTaskRunning
+                  ? activeActivityLabel || "Đang chạy tác vụ AI..."
+                  : selectedMaterial
+                    ? `${selectedMaterial.lessonTitle} · ${completedAgentCount}/${agentSteps.length} AI Agents`
+                    : `Đang mở rộng vùng chỉnh sửa · Kéo xuống để hiện 6 Agents`}
+              </span>
+            </>
+          ) : (
+            <span className="truncate">
+              Kéo thanh này lên để mở rộng vùng xem &amp; chỉnh sửa phía dưới
+            </span>
+          )}
+        </div>
+        <div
+          className="flex items-center gap-1.5 shrink-0"
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+        >
+          {isEditAreaExpanded && isAnyTaskRunning && onStopActiveTask && (
+            <button
+              type="button"
+              onClick={onStopActiveTask}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition-colors"
+            >
+              <Square className="w-2.5 h-2.5 fill-current" />
+              <span>Dừng ngay</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={toggleExpandEditArea}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/95 hover:bg-white border border-blue-200 text-[11px] font-semibold text-[#1E3A8A] shadow-2xs whitespace-nowrap transition-colors"
+          >
+            {isEditAreaExpanded ? (
+              <>
+                <ChevronDown className="w-3.5 h-3.5" />
+                <span>Hiện 6 Agents</span>
+              </>
+            ) : (
+              <>
+                <ChevronUp className="w-3.5 h-3.5" />
+                <span>Kéo lên tối đa</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
@@ -881,11 +1088,12 @@ export const CenterWorkbench: React.FC<CenterWorkbenchProps> = ({
                 {onQuickOpenRefineModal && (
                   <button
                     type="button"
+                    title="Chỉnh sửa nội dung bằng AI, so sánh thay đổi và duyệt chốt phiên bản sang cột Quản lý Phiên bản"
                     onClick={() => onQuickOpenRefineModal(selectedMaterial, previewArtifactFormat)}
                     className="h-8 inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
                   >
                     <PencilLine className="w-3.5 h-3.5" />
-                    <span>Sửa AI</span>
+                    <span>Sửa AI &amp; Duyệt</span>
                   </button>
                 )}
                 {onQuickDownloadArtifact && (

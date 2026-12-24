@@ -39,6 +39,13 @@ import {
   stripTemplateMarkers,
 } from "../src/utils/fileReader.js";
 import {
+  extractTemplatePlaceholderSlots,
+  fillPlaceholdersInBlocks,
+  findPlaceholdersInLine,
+  findUnfilledPlaceholdersInText,
+  resolveTemplatePlaceholderValue,
+} from "../src/utils/templatePlaceholders.js";
+import {
   buildLessonInputKey,
   mergeRemoteAndLocalWorkspace,
   normalizeWorkspaceData,
@@ -1191,4 +1198,98 @@ test("Slide visual utils sanitize SVG safely, normalize tables/charts, compress 
   assert.equal(isValidClaudeApiKeyFormat("AIzaSyFakeGeminiKey"), false);
   const badRes = await handleClaudeSlideRequest({ apiKey: "invalid-key", action: "verify" });
   assert.equal(badRes.status, 400);
+});
+
+test("Template [...] placeholder extractor & resolver handles custom templates, bare [...] & preserves code/CLO tags", () => {
+  const customTemplate = [
+    "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT VINH",
+    "BÀI GIẢNG: [Tên bài giảng]",
+    "Học phần: [Tên học phần] · Mã HP: [Mã học phần] · Số tín chỉ: [...]",
+    "",
+    "I. MỤC TIÊU BÀI HỌC",
+    "1. Về kiến thức: [...]",
+    "2. Về kỹ năng: [Ghi rõ kỹ năng thực hành sinh viên làm được sau buổi học]",
+    "3. Về thái độ: [...]",
+    "",
+    "II. CHUẨN BỊ",
+    "| Đối tượng | Nội dung chuẩn bị |",
+    "| Giảng viên | [...] |",
+    "| Sinh viên | [Yêu cầu chuẩn bị trước buổi học] |",
+    "",
+    "III. NỘI DUNG & VÍ DỤ",
+    "Ví dụ minh họa: [Nêu ví dụ thực tế gắn với bài học]",
+    "Lưu ý kỹ thuật: dùng mảng arr[studentName] tại vị trí [0] theo chuẩn [CLO1] (tài liệu [1]).",
+  ].join("\n");
+
+  // 1. Extraction finds every real [...] slot (including bare [...] & custom hints) while ignoring code/CLO/citation brackets
+  const slots = extractTemplatePlaceholderSlots(customTemplate);
+  assert.equal(slots.length, 10, `Phải nhận diện đúng 10 vị trí [...] nhưng thấy ${slots.length}`);
+  assert.equal(slots[0].slotId, "SLOT_1");
+  assert.equal(slots[0].rawMarker, "[Tên bài giảng]");
+  assert.equal(slots[3].rawMarker, "[...]");
+  assert.ok(slots[3].surroundingContext.includes("Số tín chỉ"));
+  assert.equal(slots[4].rawMarker, "[...]");
+  assert.equal(slots[4].sectionHeading, "I. MỤC TIÊU BÀI HỌC");
+  assert.equal(slots[7].inTable, true);
+  assert.ok(slots[7].surroundingContext.includes("Giảng viên"));
+
+  // Code indices, citations, and CLO codes must NOT be treated as placeholders
+  const codeLineSpans = findPlaceholdersInLine(
+    "Lưu ý kỹ thuật: dùng mảng arr[studentName] tại vị trí [0] theo chuẩn [CLO1] (tài liệu [1])."
+  );
+  assert.equal(codeLineSpans.length, 0);
+
+  // 2. AI fills (templatePlaceholderFills) take priority by exact slotId even when multiple slots are bare "[...]"
+  const mat = makeSampleMaterial();
+  mat.templatePlaceholderFills = {
+    SLOT_5: "• Trình bày bản chất mô hình Client–Server và quy trình bắt tay HTTP.",
+    SLOT_8: "• Chuẩn bị máy chủ mô phỏng HTTP và slide minh họa luồng Request/Response.",
+  };
+  const aiKnowledge = resolveTemplatePlaceholderValue(slots[4], mat);
+  assert.ok(aiKnowledge.includes("Client–Server"));
+  const aiLecturerPrep = resolveTemplatePlaceholderValue(slots[7], mat);
+  assert.ok(aiLecturerPrep.includes("máy chủ mô phỏng HTTP"));
+
+  // 3. Deterministic 0-API smart fallback cleanly fills ALL remaining slots for ANY brand-new template (0 leftover [...])
+  for (const sl of slots) {
+    const val = resolveTemplatePlaceholderValue(sl, mat);
+    assert.ok(val.length > 0, `Slot ${sl.slotId} (${sl.rawMarker}) phải có nội dung điền`);
+    assert.equal(
+      findUnfilledPlaceholdersInText(val).length,
+      0,
+      `Giá trị điền cho ${sl.slotId} không được còn sót [...]`
+    );
+  }
+  assert.ok(resolveTemplatePlaceholderValue(slots[0], mat).includes(mat.lessonTitle));
+  assert.equal(resolveTemplatePlaceholderValue(slots[2], mat), mat.courseCode);
+  assert.ok(resolveTemplatePlaceholderValue(slots[3], mat).includes(`${mat.credits}`));
+
+  // 4. fillPlaceholdersInBlocks cleans preview/export blocks & Gate 3 catches unfilled [...]
+  const rawBlocks = [
+    {
+      heading: "I. MỤC TIÊU: [Tên bài giảng]",
+      blockType: "section" as const,
+      paragraphs: [
+        "1. Về kiến thức: [...]",
+        "2. Về thái độ: [Ghi rõ thái độ nghề nghiệp]",
+      ],
+      tableHeaders: ["Hạng mục", "Chi tiết"],
+      tableRows: [["Giảng viên", "[...]"]],
+    },
+  ];
+  const gateBefore = evaluateGate3Rules({
+    ...mat,
+    templateAlignedBlocks: rawBlocks,
+  });
+  const r7Before = gateBefore.rules.find((r) => r.id === "source_traceability_clean");
+  assert.equal(r7Before?.passed, false, "Cổng 3 phải bắt được [...] chưa điền");
+
+  const cleanedBlocks = fillPlaceholdersInBlocks(rawBlocks, mat);
+  const joinedCleaned = [
+    cleanedBlocks[0].heading,
+    ...cleanedBlocks[0].paragraphs,
+    ...(cleanedBlocks[0].tableRows?.[0] || []),
+  ].join("\n");
+  assert.equal(findUnfilledPlaceholdersInText(joinedCleaned).length, 0);
+  assert.ok(cleanedBlocks[0].heading.includes(mat.lessonTitle));
 });

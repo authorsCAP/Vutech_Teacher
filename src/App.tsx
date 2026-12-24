@@ -156,8 +156,13 @@ import {
 import {
   extractTemplateHeadings,
   isInternalTemplateMarker,
+  stripTechnicalTemplateMarkersOnly,
   stripTemplateMarkers,
 } from "./utils/fileReader";
+import {
+  extractTemplatePlaceholderSlots,
+  fillPlaceholdersInBlocks,
+} from "./utils/templatePlaceholders";
 import {
   buildLessonInputKey,
   buildPloSetId,
@@ -441,14 +446,22 @@ export default function App() {
   const cleanLoadedWorkspace = useCallback(
     (loaded: VutechWorkspaceData): VutechWorkspaceData => {
       const normalized = normalizeWorkspaceData(loaded);
-      const cleanTemplates = (normalized.templateLibrary || []).map((tpl) => ({
-        ...tpl,
-        templateId: tpl.templateId || buildTemplateId(tpl.source),
-        content: stripTemplateMarkers(tpl.content || ""),
-        detectedHeadings: (tpl.detectedHeadings || []).filter(
-          (h) => !isInternalTemplateMarker(h)
-        ),
-      }));
+      const cleanTemplates = (normalized.templateLibrary || []).map((tpl) => {
+        const cleanedContent = stripTechnicalTemplateMarkersOnly(tpl.content || "");
+        const placeholders =
+          tpl.detectedPlaceholders && tpl.detectedPlaceholders.length > 0
+            ? tpl.detectedPlaceholders
+            : extractTemplatePlaceholderSlots(cleanedContent);
+        return {
+          ...tpl,
+          templateId: tpl.templateId || buildTemplateId(tpl.source),
+          content: cleanedContent,
+          detectedHeadings: (tpl.detectedHeadings || []).filter(
+            (h) => !isInternalTemplateMarker(h)
+          ),
+          detectedPlaceholders: placeholders.length > 0 ? placeholders : undefined,
+        };
+      });
       const cleanedMaterials = normalized.materials.map((m) => ({
         ...m,
         lessonObjectives: (m.lessonObjectives || [])
@@ -1250,12 +1263,17 @@ export default function App() {
     fileName?: string;
     originalDocxBase64?: string;
     detectedHeadings?: string[];
+    detectedPlaceholders?: import("./types/vutech").TemplatePlaceholderSlot[];
   }) => {
     const prevName = getActiveTemplateDisplayName(workspace.templateData);
-    const cleanContent = stripTemplateMarkers(payload.content);
+    const cleanContent = stripTechnicalTemplateMarkersOnly(payload.content);
     const cleanHeadings = (
       payload.detectedHeadings || extractTemplateHeadings(cleanContent)
     ).filter((h) => !isInternalTemplateMarker(h));
+    const detectedPlaceholders =
+      payload.detectedPlaceholders && payload.detectedPlaceholders.length > 0
+        ? payload.detectedPlaceholders
+        : extractTemplatePlaceholderSlots(cleanContent);
     const newId = buildTemplateId("upload");
     const newName = (payload.fileName || "").trim() || "Mẫu bài giảng VUTECH hiện hành";
     const newTemplate = {
@@ -1266,6 +1284,8 @@ export default function App() {
       fileName: payload.fileName,
       originalDocxBase64: payload.originalDocxBase64,
       detectedHeadings: cleanHeadings,
+      detectedPlaceholders:
+        detectedPlaceholders.length > 0 ? detectedPlaceholders : undefined,
       updatedAt: Date.now(),
     };
     setWorkspace((prev) => {
@@ -1277,15 +1297,19 @@ export default function App() {
         activeTemplateId: newId,
       });
     });
+    const slotSuffix =
+      detectedPlaceholders.length > 0
+        ? ` · ${detectedPlaceholders.length} gợi ý [...] sẽ được AI chắt lọc điền`
+        : "";
     invalidatePipelineOnResourceChange(
       prevName && prevName !== newName
-        ? `Đã thêm vào Thư viện mẫu & kích hoạt "${newName}" (${cleanHeadings.length} mục).`
-        : `Đã lưu & đồng bộ mẫu mới (${cleanHeadings.length} đề mục).`,
+        ? `Đã thêm vào Thư viện mẫu & kích hoạt "${newName}" (${cleanHeadings.length} mục${slotSuffix}).`
+        : `Đã lưu & đồng bộ mẫu mới (${cleanHeadings.length} đề mục${slotSuffix}).`,
       newName
     );
     pushToast(
       "success",
-      `Đã lưu "${newName}" (${cleanHeadings.length} đề mục) vào Thư viện mẫu — mẫu cũ vẫn được giữ lại.`,
+      `Đã lưu "${newName}" (${cleanHeadings.length} đề mục${slotSuffix}) vào Thư viện mẫu — mẫu cũ vẫn được giữ lại.`,
       "Tải mẫu bài giảng thành công"
     );
   };
@@ -1365,8 +1389,9 @@ export default function App() {
   };
 
   const handleUpdateTemplateText = (content: string) => {
-    const cleanContent = stripTemplateMarkers(content);
+    const cleanContent = stripTechnicalTemplateMarkersOnly(content);
     const headings = extractTemplateHeadings(cleanContent);
+    const detectedPlaceholders = extractTemplatePlaceholderSlots(cleanContent);
     const updatedName = getActiveTemplateDisplayName(workspace.templateData);
     setWorkspace((prev) => {
       const current = prev.templateData;
@@ -1377,6 +1402,8 @@ export default function App() {
             templateId: targetId,
             content: cleanContent,
             detectedHeadings: headings,
+            detectedPlaceholders:
+              detectedPlaceholders.length > 0 ? detectedPlaceholders : undefined,
             updatedAt: Date.now(),
           }
         : {
@@ -1385,6 +1412,8 @@ export default function App() {
             content: cleanContent,
             source: "upload" as const,
             detectedHeadings: headings,
+            detectedPlaceholders:
+              detectedPlaceholders.length > 0 ? detectedPlaceholders : undefined,
             updatedAt: Date.now(),
           };
       const existingLib = prev.templateLibrary || [];
@@ -1957,13 +1986,14 @@ export default function App() {
           usedUploadedTemplate: latestTemplate.source === "upload",
           expectedTemplateHeadings: latestTemplate.detectedHeadings,
         });
-        const nextContent = {
+        const nextContent: typeof currentContent = {
           lessonObjectives: patched.lessonObjectives,
           lessonSections: patched.lessonSections,
           templateAlignedBlocks: lockBlocksIfUploaded(
             patched.templateAlignedBlocks,
             patched.lessonSections
           ),
+          templatePlaceholderFills: contentArg.templatePlaceholderFills,
           references: patched.references,
         };
         const nextAssessments = patched.assessments;
@@ -2313,7 +2343,7 @@ export default function App() {
       const qaAuditNote = `${bestGate3.passedCount}/12 luật · ${bestRubric.totalScore}/${bestRubric.maxScore}đ`;
 
       const now = Date.now();
-      const baseMaterial: DigitalMaterial = {
+      const baseMaterialDraft: DigitalMaterial = {
         id: `mat_${now}`,
         courseId: pendingGate.course.id,
         courseCode: pendingGate.course.code,
@@ -2335,6 +2365,7 @@ export default function App() {
         lessonObjectives: bestContent.lessonObjectives,
         lessonSections: bestContent.lessonSections,
         templateAlignedBlocks: finalBlocks,
+        templatePlaceholderFills: bestContent.templatePlaceholderFills,
         usedUploadedTemplate: latestTemplate.source === "upload",
         templateFileName: latestTemplateName,
         references: bestContent.references,
@@ -2356,6 +2387,14 @@ export default function App() {
         usedReferenceDocs: pendingGate.referenceDocNames,
         usedLecturerPrompt: Boolean(pendingGate.lecturerIdeas?.trim()),
         allowStandardKnowledgeFallback: pendingGate.allowStandardKnowledgeFallback,
+      };
+      const baseMaterial: DigitalMaterial = {
+        ...baseMaterialDraft,
+        templateAlignedBlocks: fillPlaceholdersInBlocks(
+          baseMaterialDraft.templateAlignedBlocks || [],
+          baseMaterialDraft,
+          bestContent.templatePlaceholderFills
+        ),
       };
 
       if (selectedOutputs.pptx || selectedOutputs.mp3 || selectedOutputs.mp4) {
@@ -2683,6 +2722,7 @@ export default function App() {
       let nextObjectives = selectedMaterial.lessonObjectives;
       let nextSections = selectedMaterial.lessonSections;
       let nextBlocks = selectedMaterial.templateAlignedBlocks || [];
+      let nextPlaceholderFills = selectedMaterial.templatePlaceholderFills;
       let nextRefs = selectedMaterial.references;
       let nextAssessments = selectedMaterial.assessments;
 
@@ -2700,6 +2740,7 @@ export default function App() {
             lessonObjectives: nextObjectives,
             lessonSections: nextSections,
             templateAlignedBlocks: nextBlocks,
+            templatePlaceholderFills: nextPlaceholderFills,
             references: nextRefs,
           },
           repairInstructions: repairNotes,
@@ -2707,6 +2748,7 @@ export default function App() {
         nextObjectives = rep.lessonObjectives;
         nextSections = rep.lessonSections;
         nextBlocks = rep.templateAlignedBlocks;
+        nextPlaceholderFills = rep.templatePlaceholderFills || nextPlaceholderFills;
         nextRefs = rep.references;
         appendPipelineLog(
           "Tự sửa · Agent 4",
@@ -2792,11 +2834,12 @@ export default function App() {
       };
 
       if (improved) {
-        updateMaterialInWorkspace({
+        const draftUpgraded: DigitalMaterial = {
           ...selectedMaterial,
           lessonObjectives: nextObjectives,
           lessonSections: nextSections,
           templateAlignedBlocks: nextBlocks,
+          templatePlaceholderFills: nextPlaceholderFills,
           references: nextRefs,
           assessments: nextAssessments,
           rubric: nextRubric,
@@ -2804,6 +2847,14 @@ export default function App() {
           qualityAuditRuns: [...prevRuns, newRunLog],
           version: selectedMaterial.version + 1,
           updatedAt: Date.now(),
+        };
+        updateMaterialInWorkspace({
+          ...draftUpgraded,
+          templateAlignedBlocks: fillPlaceholdersInBlocks(
+            draftUpgraded.templateAlignedBlocks || [],
+            draftUpgraded,
+            nextPlaceholderFills
+          ),
         });
         setAiCheckAutoExpandSeq((s) => s + 1);
         appendPipelineLog(

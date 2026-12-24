@@ -9,6 +9,7 @@ import type {
   TemplateAlignedBlock,
 } from "../types/vutech";
 import { stripTemplateMarkers } from "./fileReader";
+import { findUnfilledPlaceholdersInText } from "./templatePlaceholders";
 import {
   enforceTemplateLockOnBlocks,
   estimateTotalLessonMinutes,
@@ -20,7 +21,7 @@ const LAZY_SUMMARY_REGEX =
   /trợ lý vutech đã biên soạn|phần này trình bày về|nội dung đã được tổng hợp|xem thêm trong giáo trình/i;
 
 const UNFILLED_PLACEHOLDER_REGEX =
-  /\{\{[^}]+\}\}|\[(?:điền|nhập|tài liệu chính|tài liệu tham khảo|tài liệu phụ|nguồn:|ý tưởng gv|lecturer_prompt|primary_docs|reference_docs|bảng biểu trong mẫu|bảng trong mẫu)[^\]]*\]/i;
+  /\{\{[^}]+\}\}|\[\s*(?:\.{2,}|…+)\s*\]|\[(?:điền|nhập|ghi\s*rõ|gợi\s*ý|liệt\s*kê|mô\s*tả|tài liệu chính|tài liệu tham khảo|tài liệu phụ|nguồn:|ý tưởng gv|lecturer_prompt|primary_docs|reference_docs|bảng biểu trong mẫu|bảng trong mẫu)[^\]]*\]/i;
 
 function normalizeText(value: string): string {
   return (value || "")
@@ -448,7 +449,16 @@ export function evaluateGate3Rules(
       ...(b.paragraphs || []),
     ]),
   ].join("\n");
-  const hasPlaceholderLeak = UNFILLED_PLACEHOLDER_REGEX.test(allText);
+  const templateBlockText = (material.templateAlignedBlocks || [])
+    .flatMap((b) => [
+      b.heading,
+      ...(b.paragraphs || []),
+      ...(b.tableRows || []).flatMap((r) => (Array.isArray(r) ? r : [])),
+    ])
+    .join("\n");
+  const leakedTemplatePlaceholders = findUnfilledPlaceholdersInText(templateBlockText);
+  const hasPlaceholderLeak =
+    UNFILLED_PLACEHOLDER_REGEX.test(allText) || leakedTemplatePlaceholders.length > 0;
   const hasRefs = (material.references || []).filter((r) => r.trim().length >= 5).length >= 1;
   const hasGrounding =
     (material.grounding?.keyConcepts?.length || 0) >= 2 ||

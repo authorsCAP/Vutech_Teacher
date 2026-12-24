@@ -14,6 +14,11 @@ import type {
 } from "../types/vutech";
 import { stripTemplateMarkers } from "./fileReader";
 import { normalizeTemplateHeading } from "./lessonVersioning";
+import {
+  fillPlaceholdersInBlocks,
+  findPlaceholdersInLine,
+  resolveTemplatePlaceholderValue,
+} from "./templatePlaceholders";
 
 type DocxLib = typeof import("docx");
 
@@ -298,7 +303,8 @@ function buildTemplateBlocksChildren(
     }
   };
 
-  for (const block of blocks) {
+  const resolvedBlocks = fillPlaceholdersInBlocks(blocks, material);
+  for (const block of resolvedBlocks) {
     const cleanHeading = stripTemplateMarkers(block.heading || "");
     const cleanHeadingLower = cleanHeading.toLowerCase();
 
@@ -377,165 +383,221 @@ function buildTemplateBlocksChildren(
   return children;
 }
 
-function buildPlaceholderReplacements(
-  material: DigitalMaterial
-): Record<string, string> {
-  const objectivesText = material.lessonObjectives
-    .map((o, i) => `${i + 1}. ${o}`)
-    .join("\n");
-  const mappingText = material.mappings
-    .map(
-      (m) =>
-        `${m.cloCode} -> ${m.ploCodes} (${m.bloomLevel}): ${m.cloDescription}`
-    )
-    .join("\n");
-  const pacingText = material.pacing
-    .map(
-      (p) =>
-        `• ${p.phase} (${p.durationMinutes}): ${p.topic} — ${p.pedagogicalActivity}`
-    )
-    .join("\n");
-  const contentText = material.lessonSections
-    .map(
-      (s, i) =>
-        `${i + 1}. ${s.heading}\n${s.content}${
-          s.examples ? `\nVí dụ: ${s.examples}` : ""
-        }`
-    )
-    .join("\n\n");
-  const assessmentText = [
-    ...material.assessments.warmupQuestions.map((q, i) => `Khởi động ${i + 1}: ${q}`),
-    ...material.assessments.midLessonQuestions.map((q, i) => `Giữa giờ ${i + 1}: ${q}`),
-    ...material.assessments.mcqQuestions.map(
-      (q, i) =>
-        `Trắc nghiệm ${i + 1}: ${q.question}\n${q.options
-          .map((o, oi) => `${String.fromCharCode(65 + oi)}. ${o}`)
-          .join(" | ")}`
-    ),
-    ...material.assessments.essayQuestions.map((q, i) => `Tự luận ${i + 1}: ${q.prompt}`),
-  ].join("\n");
-  const referencesText = material.references
-    .map((r, i) => `${i + 1}. ${r}`)
-    .join("\n");
-
-  const clean = (s: string) => stripTemplateMarkers(s || "");
-  return {
-    ten_bai: clean(material.lessonTitle),
-    ten_bai_giang: clean(material.lessonTitle),
-    ten_bai_hoc: clean(material.lessonTitle),
-    bai_giang: clean(material.lessonTitle),
-    lesson_title: clean(material.lessonTitle),
-    chu_de: clean(material.lessonTitle),
-    hoc_phan: `${material.courseCode} — ${material.courseName}`,
-    ten_hoc_phan: clean(material.courseName),
-    ten_mon: clean(material.courseName),
-    ten_mon_hoc: clean(material.courseName),
-    ma_hoc_phan: clean(material.courseCode),
-    ma_mon: clean(material.courseCode),
-    ma_hp: clean(material.courseCode),
-    so_tin_chi: `${material.credits}`,
-    tin_chi: `${material.credits}`,
-    so_tc: `${material.credits}`,
-    khoa: clean(material.faculty),
-    don_vi: clean(material.faculty),
-    bo_mon: clean(material.faculty),
-    giang_vien: clean(material.lecturer || ""),
-    gv: clean(material.lecturer || ""),
-    phong_hoc: clean(material.room || ""),
-    phong: clean(material.room || ""),
-    so_tiet: clean(material.periods || ""),
-    thoi_luong: clean(
-      material.periods ||
-        (material.expectedDurationMinutes
-          ? `${material.expectedDurationMinutes} phút`
-          : "")
-    ),
-    ngay_day: clean(material.scheduleDate || ""),
-    thoi_gian_thuc_hien: clean(material.scheduleDate || ""),
-    muc_tieu: clean(objectivesText),
-    muc_tieu_bai_hoc: clean(objectivesText),
-    anh_xa_clo_plo: clean(mappingText),
-    chuan_dau_ra: clean(mappingText),
-    clo_plo: clean(mappingText),
-    tien_trinh: clean(pacingText),
-    noi_dung: clean(contentText),
-    noi_dung_bai_giang: clean(contentText),
-    noi_dung_chi_tiet: clean(contentText),
-    luong_gia: clean(assessmentText),
-    danh_gia: clean(assessmentText),
-    cau_hoi: clean(assessmentText),
-    tai_lieu_tham_khao: clean(referencesText),
-    tai_lieu: clean(referencesText),
-  };
+function looksLikeHeadingInDocx(text: string): boolean {
+  const trimmed = (text || "").trim();
+  if (!trimmed || trimmed.length > 140) return false;
+  if (/^\[[^\]]+\]$/.test(trimmed)) return false;
+  return (
+    /^([IVXLC]+\.|[0-9]+\.|[0-9]+\.[0-9]+|PHẦN|CHƯƠNG|MỤC|BÀI)\b/i.test(trimmed) ||
+    (trimmed.length >= 5 &&
+      trimmed.length <= 90 &&
+      trimmed === trimmed.toUpperCase() &&
+      /[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ]/.test(
+        trimmed
+      ))
+  );
 }
 
-function normalizePlaceholderKey(rawKey: string): string {
-  return String(rawKey)
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toLowerCase()
-    .replace(/^(dien|nhap|ghi)\s+/i, "")
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+function setWParagraphMultilinePreservingStyle(
+  xmlDoc: XMLDocument,
+  pEl: Element,
+  newText: string
+): void {
+  const lines = String(newText || "").split(/\r?\n/);
+  const firstRun = pEl.getElementsByTagName("w:r")[0];
+  const savedRPr = firstRun?.getElementsByTagName("w:rPr")[0]?.cloneNode(true) || null;
+  const savedPPr = pEl.getElementsByTagName("w:pPr")[0]?.cloneNode(true) || null;
+
+  while (pEl.firstChild) {
+    pEl.removeChild(pEl.firstChild);
+  }
+  if (savedPPr) {
+    pEl.appendChild(savedPPr);
+  }
+  const run = xmlDoc.createElementNS(W_NS, "w:r");
+  if (savedRPr) {
+    run.appendChild(savedRPr);
+  }
+  lines.forEach((line, idx) => {
+    if (idx > 0) {
+      run.appendChild(xmlDoc.createElementNS(W_NS, "w:br"));
+    }
+    const tEl = xmlDoc.createElementNS(W_NS, "w:t");
+    tEl.setAttribute("xml:space", "preserve");
+    tEl.textContent = line;
+    run.appendChild(tEl);
+  });
+  pEl.appendChild(run);
+}
+
+function getParentTableContext(
+  pEl: Element
+): { table: Element; colHeader: string; prevCellText: string } | null {
+  let curr: Node | null = pEl.parentNode;
+  let tcEl: Element | null = null;
+  let trEl: Element | null = null;
+  let tblEl: Element | null = null;
+  while (curr && curr.nodeType === 1) {
+    const el = curr as Element;
+    if (!tcEl && el.tagName === "w:tc") tcEl = el;
+    else if (!trEl && el.tagName === "w:tr") trEl = el;
+    else if (!tblEl && el.tagName === "w:tbl") {
+      tblEl = el;
+      break;
+    }
+    curr = curr.parentNode;
+  }
+  if (!tblEl || !trEl || !tcEl) return null;
+
+  const rowCells = Array.from(trEl.childNodes).filter(
+    (n) => n.nodeType === 1 && (n as Element).tagName === "w:tc"
+  ) as Element[];
+  const colIdx = rowCells.indexOf(tcEl);
+  const prevCellText =
+    colIdx > 0
+      ? (rowCells[colIdx - 1].textContent || "").replace(/\s+/g, " ").trim()
+      : "";
+
+  const tblRows = Array.from(tblEl.childNodes).filter(
+    (n) => n.nodeType === 1 && (n as Element).tagName === "w:tr"
+  ) as Element[];
+  let colHeader = "";
+  if (tblRows.length > 0 && tblRows[0] !== trEl && colIdx >= 0) {
+    const headerCells = Array.from(tblRows[0].childNodes).filter(
+      (n) => n.nodeType === 1 && (n as Element).tagName === "w:tc"
+    ) as Element[];
+    if (headerCells[colIdx]) {
+      colHeader = (headerCells[colIdx].textContent || "").replace(/\s+/g, " ").trim();
+    }
+  }
+  return { table: tblEl, colHeader, prevCellText };
 }
 
 function replacePlaceholdersInXmlDoc(
-  xmlString: string,
-  replacements: Record<string, string>
-): { updatedXml: string; replacedCount: number } {
-  const parser = new DOMParser();
-  const xmlDoc = parser.parseFromString(xmlString, "application/xml");
+  xmlDoc: XMLDocument,
+  material: DigitalMaterial,
+  slotCounter: { count: number },
+  options?: { isHeaderOrFooter?: boolean }
+): {
+  replacedCount: number;
+  filledParagraphs: Set<Element>;
+  filledTables: Set<Element>;
+} {
   const paragraphs = Array.from(xmlDoc.getElementsByTagName("w:p"));
+  const filledParagraphs = new Set<Element>();
+  const filledTables = new Set<Element>();
   let replacedCount = 0;
+  let currentHeading = "";
 
   for (const p of paragraphs) {
+    if (paragraphHasMedia(p)) continue;
     const tNodes = Array.from(p.getElementsByTagName("w:t"));
     if (tNodes.length === 0) continue;
     const fullText = tNodes.map((n) => n.textContent || "").join("");
-    if (!/\{\{[^}]+\}\}|\[[^\]]{2,80}\]/.test(fullText)) continue;
+    const spans = findPlaceholdersInLine(fullText);
 
-    // 1. Replace {{key}} placeholders
-    let nextText = fullText.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (match, rawKey) => {
-      const normalized = normalizePlaceholderKey(rawKey);
-      if (normalized in replacements && replacements[normalized]) {
-        replacedCount++;
-        return replacements[normalized];
+    const tblCtx = options?.isHeaderOrFooter ? null : getParentTableContext(p);
+    if (spans.length === 0) {
+      if (!tblCtx && looksLikeHeadingInDocx(fullText)) {
+        currentHeading = fullText.trim();
       }
-      return match;
-    });
+      continue;
+    }
 
-    // 2. Replace [...] template placeholders (skip short numeric/code indices like [0], [i])
-    nextText = nextText.replace(/\[\s*([^\]]{2,80}?)\s*\]/g, (match, rawKey) => {
-      const trimmed = String(rawKey).trim();
-      if (/^[0-9+\-*/,\sijxy]+$/i.test(trimmed)) return match;
-      const normalized = normalizePlaceholderKey(trimmed);
-      if (normalized in replacements && replacements[normalized]) {
-        replacedCount++;
-        return replacements[normalized];
+    let nextText = "";
+    let cursor = 0;
+    for (let si = 0; si < spans.length; si++) {
+      const sp = spans[si];
+      nextText += fullText.slice(cursor, sp.start);
+      slotCounter.count += 1;
+      const slotId = `SLOT_${slotCounter.count}`;
+
+      // Tách ngữ cảnh sát ngay trước từng [...] khi 1 dòng có nhiều chỗ trống liên tiếp
+      const prevEnd = si > 0 ? spans[si - 1].end : 0;
+      let localSeg = fullText.slice(prevEnd, sp.end).trim();
+      const sepIdx = Math.max(
+        localSeg.lastIndexOf("·"),
+        localSeg.lastIndexOf(";"),
+        localSeg.lastIndexOf("—"),
+        localSeg.lastIndexOf("|")
+      );
+      if (sepIdx !== -1 && sepIdx < localSeg.length - sp.rawMarker.length - 2) {
+        localSeg = localSeg.slice(sepIdx + 1).trim();
       }
-      // Match partial known key inside descriptive [...] placeholders (e.g. "[Tên bài giảng / Chủ đề]")
-      for (const [k, val] of Object.entries(replacements)) {
-        if (k.length >= 6 && val && normalized.includes(k)) {
-          replacedCount++;
-          return val;
-        }
+      const spanCtxParts: string[] = [];
+      if (tblCtx?.colHeader) spanCtxParts.push(`Cột "${tblCtx.colHeader}"`);
+      if (
+        tblCtx?.prevCellText &&
+        findPlaceholdersInLine(tblCtx.prevCellText).length === 0 &&
+        tblCtx.prevCellText.length <= 80
+      ) {
+        spanCtxParts.push(`Nhãn dòng "${tblCtx.prevCellText}"`);
       }
-      return match;
-    });
+      spanCtxParts.push(localSeg.slice(0, 180));
+
+      const resolved = resolveTemplatePlaceholderValue(
+        {
+          slotId,
+          rawMarker: sp.rawMarker,
+          hintText: sp.hintText,
+          sectionHeading: currentHeading || undefined,
+          surroundingContext: spanCtxParts.join(" · "),
+        },
+        material
+      );
+      nextText += resolved;
+      replacedCount += 1;
+      cursor = sp.end;
+    }
+    nextText += fullText.slice(cursor);
 
     if (nextText !== fullText) {
-      tNodes[0].textContent = nextText;
-      tNodes[0].setAttribute("xml:space", "preserve");
-      for (let i = 1; i < tNodes.length; i++) {
-        tNodes[i].textContent = "";
+      const isWholeParagraphPlaceholder =
+        spans.length === 1 &&
+        fullText.trim() === spans[0].rawMarker.trim() &&
+        !tblCtx &&
+        !options?.isHeaderOrFooter &&
+        nextText.includes("\n");
+
+      if (isWholeParagraphPlaceholder && p.parentNode) {
+        const lines = nextText
+          .split(/\r?\n+/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (lines.length > 0) {
+          setWParagraphTextPreservingStyle(xmlDoc, p, lines[0]);
+          filledParagraphs.add(p);
+          let insertAfter: Node = p;
+          for (let li = 1; li < lines.length; li++) {
+            const extraP = createStyledParagraph(xmlDoc, p, lines[li]);
+            if (insertAfter.nextSibling) {
+              p.parentNode.insertBefore(extraP, insertAfter.nextSibling);
+            } else {
+              p.parentNode.appendChild(extraP);
+            }
+            filledParagraphs.add(extraP);
+            insertAfter = extraP;
+          }
+        }
+      } else if (nextText.includes("\n")) {
+        setWParagraphMultilinePreservingStyle(xmlDoc, p, nextText);
+        filledParagraphs.add(p);
+      } else {
+        setWParagraphTextPreservingStyle(xmlDoc, p, nextText);
+        filledParagraphs.add(p);
       }
+
+      if (tblCtx) {
+        filledTables.add(tblCtx.table);
+      }
+    }
+
+    if (!tblCtx && looksLikeHeadingInDocx(nextText)) {
+      currentHeading = nextText.trim();
     }
   }
 
-  const serializer = new XMLSerializer();
-  return { updatedXml: serializer.serializeToString(xmlDoc), replacedCount };
+  return { replacedCount, filledParagraphs, filledTables };
 }
 
 async function spliceGeneratedBodyIntoOriginalDocx(
@@ -826,37 +888,38 @@ async function fillUploadedDocxTemplateInPlace(
     throw new Error("Thiếu word/document.xml trong file mẫu.");
   }
 
-  const replacements = buildPlaceholderReplacements(material);
+  const parser = new DOMParser();
+  const serializer = new XMLSerializer();
+  const slotCounter = { count: 0 };
   let totalMatches = 0;
 
-  // Step 1: Replace {{...}} placeholders in header/footer files too
-  const hfNames = Object.keys(origZip.files).filter((name) =>
-    /^word\/(header|footer)\d*\.xml$/i.test(name)
-  );
+  // Step 1: Thay thế toàn bộ [...] / {{...}} trong header/footer (đồng bộ thứ tự với fileReader)
+  const hfNames = Object.keys(origZip.files)
+    .filter((name) => /^word\/(header|footer)\d*\.xml$/i.test(name))
+    .sort();
   for (const hfName of hfNames) {
     const hfFile = origZip.file(hfName);
     if (!hfFile) continue;
-    const hfRes = replacePlaceholdersInXmlDoc(
-      await hfFile.async("string"),
-      replacements
-    );
+    const hfDoc = parser.parseFromString(await hfFile.async("string"), "application/xml");
+    const hfRes = replacePlaceholdersInXmlDoc(hfDoc, material, slotCounter, {
+      isHeaderOrFooter: true,
+    });
     if (hfRes.replacedCount > 0) {
-      origZip.file(hfName, hfRes.updatedXml);
+      origZip.file(hfName, serializer.serializeToString(hfDoc));
       totalMatches += hfRes.replacedCount;
     }
   }
 
-  // Step 2: Replace {{...}} and [...] placeholders in document.xml, then continue into in-place slot filling
+  // Step 2: Thay thế trực tiếp toàn bộ [...] / {{...}} trong word/document.xml (cả đoạn văn, tiêu đề và ô bảng)
   const rawDocXml = await docXmlFile.async("string");
-  const placeholderRes = replacePlaceholdersInXmlDoc(rawDocXml, replacements);
-  totalMatches += placeholderRes.replacedCount;
-  const workingDocXml =
-    placeholderRes.replacedCount > 0 ? placeholderRes.updatedXml : rawDocXml;
+  const xmlDoc = parser.parseFromString(rawDocXml, "application/xml");
+  const docPlaceholderRes = replacePlaceholdersInXmlDoc(xmlDoc, material, slotCounter);
+  totalMatches += docPlaceholderRes.replacedCount;
+  const filledParagraphs = docPlaceholderRes.filledParagraphs;
+  const filledTables = docPlaceholderRes.filledTables;
 
   // Step 3: In-place XML slot filling preserving 100% original layout, banner, tables, fonts, headings
-  const blocks = material.templateAlignedBlocks || [];
-  const parser = new DOMParser();
-  const xmlDoc = parser.parseFromString(workingDocXml, "application/xml");
+  const blocks = fillPlaceholdersInBlocks(material.templateAlignedBlocks || [], material);
   const body = xmlDoc.getElementsByTagName("w:body")[0];
   if (!body) {
     throw new Error("Không tìm thấy w:body trong file mẫu.");
@@ -936,7 +999,8 @@ async function fillUploadedDocxTemplateInPlace(
   const headingAnchors: Array<{ nodeIndex: number; block: TemplateAlignedBlock }> = [];
   let searchFrom = 0;
 
-  for (const block of blocks) {
+  const resolvedBlocks = fillPlaceholdersInBlocks(blocks, material);
+  for (const block of resolvedBlocks) {
     const bNorm = normalizeTemplateHeading(block.heading || "");
     if (bNorm.length < 3) continue;
     for (let i = searchFrom; i < bodyNodes.length; i++) {
@@ -971,12 +1035,27 @@ async function fillUploadedDocxTemplateInPlace(
     if (block.tableRows && block.tableRows.length > 0) {
       const tblNode = sliceNodes.find((n) => n.tagName === "w:tbl");
       if (tblNode) {
-        filledTable = fillExistingTableRowsPreservingStyle(
-          xmlDoc,
-          tblNode,
-          block.tableRows
-        );
-        if (filledTable) totalMatches++;
+        const directRows = Array.from(tblNode.childNodes).filter(
+          (n) => n.nodeType === 1 && (n as Element).tagName === "w:tr"
+        ) as Element[];
+        const sampleCols = directRows[1]
+          ? Array.from(directRows[1].childNodes).filter(
+              (n) => n.nodeType === 1 && (n as Element).tagName === "w:tc"
+            ).length
+          : 0;
+        const blockCols = block.tableRows[0]?.length || 0;
+        // Chỉ mở rộng nhiều dòng bảng khi là bảng dữ liệu (1 dòng mẫu + khớp số cột) hoặc chưa được điền từng ô ở Bước 2
+        const shouldExpandDataTable =
+          !filledTables.has(tblNode) ||
+          (directRows.length <= 2 && block.tableRows.length >= 2 && sampleCols === blockCols);
+        if (shouldExpandDataTable) {
+          filledTable = fillExistingTableRowsPreservingStyle(
+            xmlDoc,
+            tblNode,
+            block.tableRows
+          );
+          if (filledTable) totalMatches++;
+        }
       }
     }
 
@@ -986,34 +1065,45 @@ async function fillUploadedDocxTemplateInPlace(
       const plainTextParas = sliceNodes.filter(
         (n) => n.tagName === "w:p" && !paragraphHasMedia(n)
       );
-      const styleTemplate = plainTextParas[0] || null;
-      const insertAfterAnchor = headingNode;
+      const alreadyFilledViaPlaceholders = plainTextParas.some((p) =>
+        filledParagraphs.has(p)
+      );
+      const filledCharsInSection = plainTextParas
+        .map((p) => readWParagraphText(p).length)
+        .reduce((a, b) => a + b, 0);
+      const needsRichContentExpansion =
+        shouldExpandContentBlock(block, material) && filledCharsInSection < 350;
 
-      // Remove only plain text placeholder paragraphs inside this section (keep tables & media intact!)
-      for (const oldP of plainTextParas) {
-        oldP.parentNode?.removeChild(oldP);
-      }
+      // Giữ nguyên các đoạn văn mẫu đã được điền chính xác theo từng [...] ở Bước 2 (giữ trọn nhãn con & định dạng gốc!)
+      if (!alreadyFilledViaPlaceholders || needsRichContentExpansion) {
+        const styleTemplate = plainTextParas[0] || null;
+        const insertAfterAnchor = headingNode;
 
-      let cursor: Node = insertAfterAnchor;
-      for (const item of lines) {
-        const newP = createStyledParagraph(
-          xmlDoc,
-          styleTemplate,
-          item.text,
-          item.boldPrefix
-        );
-        if (cursor.nextSibling) {
-          body.insertBefore(newP, cursor.nextSibling);
-        } else {
-          body.appendChild(newP);
+        // Remove only plain text placeholder paragraphs inside this section (keep tables & media intact!)
+        for (const oldP of plainTextParas) {
+          oldP.parentNode?.removeChild(oldP);
         }
-        cursor = newP;
+
+        let cursor: Node = insertAfterAnchor;
+        for (const item of lines) {
+          const newP = createStyledParagraph(
+            xmlDoc,
+            styleTemplate,
+            item.text,
+            item.boldPrefix
+          );
+          if (cursor.nextSibling) {
+            body.insertBefore(newP, cursor.nextSibling);
+          } else {
+            body.appendChild(newP);
+          }
+          cursor = newP;
+        }
+        totalMatches++;
       }
-      totalMatches++;
     }
   }
 
-  const serializer = new XMLSerializer();
   origZip.file("word/document.xml", serializer.serializeToString(xmlDoc));
   const blob = await origZip.generateAsync({ type: "blob" });
   return { blob, matchedCount: totalMatches };

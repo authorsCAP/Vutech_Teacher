@@ -31,6 +31,7 @@ import type {
   QualityLoopConfig,
   ScheduleRow,
   SupplementaryMaterialItem,
+  TemplatePlaceholderSlot,
   VutechTemplateData,
 } from "../types/vutech";
 import {
@@ -86,6 +87,7 @@ interface LeftResourcePanelProps {
     fileName?: string;
     originalDocxBase64?: string;
     detectedHeadings?: string[];
+    detectedPlaceholders?: TemplatePlaceholderSlot[];
   }) => void;
   onSelectTemplate: (templateId: string) => void;
   onDesignTemplateWithAI: () => Promise<void>;
@@ -292,6 +294,7 @@ export const LeftResourcePanel: React.FC<LeftResourcePanelProps> = ({
           fileName: file.name,
           originalDocxBase64: parsedTemplate.originalDocxBase64,
           detectedHeadings: parsedTemplate.detectedHeadings,
+          detectedPlaceholders: parsedTemplate.detectedPlaceholders,
         });
         setTemplateDraft(parsedTemplate.content);
         setShowTemplatePreview(true);

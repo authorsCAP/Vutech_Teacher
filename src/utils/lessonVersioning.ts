@@ -684,6 +684,9 @@ export function createApprovedArtifactSnapshot(
           tableRows: b.tableRows ? b.tableRows.map((r) => [...r]) : undefined,
         }))
       : undefined;
+    base.templatePlaceholderFills = mat.templatePlaceholderFills
+      ? { ...mat.templatePlaceholderFills }
+      : undefined;
     base.references = [...(mat.references || [])];
     base.assessments = mat.assessments;
     base.mappings = mat.mappings;
@@ -717,6 +720,8 @@ export function hydrateMaterialFromApprovedSnapshot(
     lessonSections: snapshot.lessonSections ?? mat.lessonSections,
     templateAlignedBlocks:
       snapshot.templateAlignedBlocks ?? mat.templateAlignedBlocks,
+    templatePlaceholderFills:
+      snapshot.templatePlaceholderFills ?? mat.templatePlaceholderFills,
     references: snapshot.references ?? mat.references,
     assessments: snapshot.assessments ?? mat.assessments,
     mappings: snapshot.mappings ?? mat.mappings,

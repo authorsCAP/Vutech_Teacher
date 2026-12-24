@@ -1,3 +1,6 @@
+import type { TemplatePlaceholderSlot } from "../types/vutech";
+import { extractTemplatePlaceholderSlots } from "./templatePlaceholders";
+
 let workerConfigured = false;
 
 async function loadPdfJs() {
@@ -126,6 +129,19 @@ export function stripTemplateMarkers(text: string): string {
     .trim();
 }
 
+export function stripTechnicalTemplateMarkersOnly(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(
+      /\[(?:BẢNG BIỂU TRONG MẪU|BẢNG TRONG MẪU|TABLE IN TEMPLATE)\]/gi,
+      ""
+    )
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function extractTemplateHeadings(templateText: string): string[] {
   const lines = templateText
     .split(/\r?\n/)
@@ -176,6 +192,27 @@ async function extractDocxStructuredOutline(arrayBuffer: ArrayBuffer): Promise<s
     return texts.join("").replace(/\s+/g, " ").trim();
   };
 
+  // Đọc thêm header/footer nếu chứa ký hiệu [...] / {{...}} để AI nắm đủ ngữ cảnh điền
+  const hfNames = Object.keys(zip.files)
+    .filter((name) => /^word\/(header|footer)\d*\.xml$/i.test(name))
+    .sort();
+  for (const hfName of hfNames) {
+    const hfFile = zip.file(hfName);
+    if (!hfFile) continue;
+    try {
+      const hfDoc = parser.parseFromString(await hfFile.async("string"), "application/xml");
+      const hfParas = Array.from(hfDoc.getElementsByTagName("w:p"));
+      for (const p of hfParas) {
+        const txt = readParagraphText(p);
+        if (txt && (/\[[^\]]{1,300}\]|\{\{[^}]+\}\}/.test(txt))) {
+          lines.push(txt);
+        }
+      }
+    } catch {
+      // ignore malformed header/footer
+    }
+  }
+
   for (const node of children) {
     if (node.nodeType !== 1) continue;
     const el = node as Element;
@@ -211,6 +248,7 @@ export async function readUploadedTemplateFile(file: File): Promise<{
   content: string;
   originalDocxBase64?: string;
   detectedHeadings: string[];
+  detectedPlaceholders: TemplatePlaceholderSlot[];
 }> {
   const nameLower = file.name.toLowerCase();
 
@@ -241,6 +279,7 @@ export async function readUploadedTemplateFile(file: File): Promise<{
       content: structuredText,
       originalDocxBase64,
       detectedHeadings: extractTemplateHeadings(structuredText),
+      detectedPlaceholders: extractTemplatePlaceholderSlots(structuredText),
     };
   }
 
@@ -248,5 +287,6 @@ export async function readUploadedTemplateFile(file: File): Promise<{
   return {
     content,
     detectedHeadings: extractTemplateHeadings(content),
+    detectedPlaceholders: extractTemplatePlaceholderSlots(content),
   };
 }

@@ -28,7 +28,12 @@ import {
   buildCompactSlideBrief,
   normalizeSlideItemFromAi,
 } from "../utils/slideVisualUtils";
-import { isInternalTemplateMarker, stripTemplateMarkers } from "../utils/fileReader";
+import {
+  isInternalTemplateMarker,
+  stripTechnicalTemplateMarkersOnly,
+  stripTemplateMarkers,
+} from "../utils/fileReader";
+import { extractTemplatePlaceholderSlots } from "../utils/templatePlaceholders";
 import {
   computeMaterialDiffs,
   enforceTemplateLockOnBlocks,
@@ -1296,24 +1301,43 @@ export async function runAgent4ContentBuilder({
   lessonObjectives: string[];
   lessonSections: LessonSection[];
   templateAlignedBlocks: TemplateAlignedBlock[];
+  templatePlaceholderFills?: Record<string, string>;
   references: string[];
 }> {
   const isUploadedTemplate = templateData.source === "upload";
   const cleanedHeadings = (templateData.detectedHeadings || []).filter(
     (h) => !isInternalTemplateMarker(h)
   );
-  const cleanedTemplateContent = stripTemplateMarkers(templateData.content || "");
+  const templateContentForAi = stripTechnicalTemplateMarkersOnly(
+    templateData.content || ""
+  );
+  const templateSlots =
+    templateData.detectedPlaceholders && templateData.detectedPlaceholders.length > 0
+      ? templateData.detectedPlaceholders
+      : extractTemplatePlaceholderSlots(templateContentForAi);
   const detectedHeadingsNote =
     cleanedHeadings.length > 0
       ? `\n- Các đề mục nhận diện được trong file mẫu theo đúng thứ tự: ${JSON.stringify(
           cleanedHeadings
         )}`
       : "";
+  const placeholderSlotsNote =
+    templateSlots.length > 0
+      ? `\n\nDANH SÁCH ${templateSlots.length} VỊ TRÍ GỢI Ý [...] / {{...}} TRONG FILE MẪU CẦN AI CHẮT LỌC & ĐIỀN NỘI DUNG ĐÚNG BÀI GIẢNG NÀY (BẮT BUỘC TRẢ ĐỦ TRONG "templatePlaceholderFills"):\n${templateSlots
+          .map(
+            (sl) =>
+              `- ${sl.slotId}: marker=${JSON.stringify(sl.rawMarker)}${
+                sl.sectionHeading ? ` | Mục="${sl.sectionHeading}"` : ""
+              } | Ngữ cảnh=${JSON.stringify(sl.surroundingContext)}`
+          )
+          .join("\n")}`
+      : "";
 
   const parsed = await runGeminiJsonPrompt<{
     lessonObjectives?: string[];
     lessonSections?: LessonSection[];
     templateAlignedBlocks?: TemplateAlignedBlock[];
+    templatePlaceholderFills?: Record<string, string>;
     references?: string[];
   }>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
@@ -1341,8 +1365,8 @@ Giảng viên đã duyệt Khung ánh xạ & Tiến trình:
         ? `MẪU HIỆN HÀNH DO GIẢNG VIÊN TẢI LÊN ("${templateData.fileName?.trim() || "Mẫu bài giảng VUTECH"}") — BẮT BUỘC GIỮ ĐÚNG 100% CẤU TRÚC & THỨ TỰ CÁC MỤC/BẢNG CỦA FILE MẪU NÀY, KHÔNG TỰ Ý ĐỔI TÊN MỤC HOẶC BỎ SÓT/THÊM MỤC TRÁI MẪU`
         : `Mẫu thiết kế AI VUTECH (${templateData.fileName?.trim() || "bản hiện hành"})`
     }${detectedHeadingsNote}
-- Toàn văn Khuôn mẫu hiện tại:\n${cleanedTemplateContent.slice(0, 7500)}
-- Trích tài liệu nguồn gốc (gồm Tài liệu chính, Tài liệu tham khảo và Ý tưởng giảng viên):\n${gateData.sourceText.slice(0, 13000)}
+- Toàn văn Khuôn mẫu hiện tại (giữ nguyên mọi ký hiệu gợi ý [...] để AI hiểu và điền đúng từng chỗ):\n${templateContentForAi.slice(0, 7500)}${placeholderSlotsNote}
+- Trích tài liệu nguồn gốc (gồm Tài liệu chính, Tài liệu tham khảo và Ý tưởng giảng viên):\n${gateData.sourceText.slice(0, 12500)}
 
 THỨ TỰ ƯU TIÊN & RÀNG BUỘC CỨNG (FILE MẪU LÀ CẤU TRÚC ĐẦU RA DUY NHẤT):
 1. Thứ tự ưu tiên nguồn:
@@ -1350,7 +1374,10 @@ THỨ TỰ ƯU TIÊN & RÀNG BUỘC CỨNG (FILE MẪU LÀ CẤU TRÚC ĐẦU RA
    - primary_docs (Chương trình đào tạo, Đề cương môn học, Giáo trình) quyết định khung lý thuyết cốt lõi, định nghĩa, công thức, chuẩn kiến thức bắt buộc (tuyệt đối không làm sai lệch).
    - reference_docs dùng để mở rộng, bổ sung số liệu, ví dụ thực tiễn hoặc góc nhìn phản biện.
 2. CẤM TUYỆT ĐỐI CHÈN THẺ NGUỒN DƯ THỪA: KHÔNG gắn các nhãn kiểu [Tài liệu chính], [Tài liệu tham khảo], [Tài liệu phụ], [Nguồn: ...], [Ý tưởng GV], [lecturer_prompt], [primary_docs], [reference_docs] vào bất kỳ mục, đoạn văn, ví dụ hay ô bảng nào. Xuất văn bản sạch, liền mạch, sẵn sàng giảng dạy ngay.
-3. ĐIỀN TRỰC TIẾP CHỖ TRỐNG [...]: Mọi vị trí [...] hoặc {{...}} trong file mẫu phải được thay thế trực tiếp bằng nội dung chính xác từ Chương trình đào tạo, Đề cương môn học, Giáo trình đã cung cấp. Không để sót nhãn chỗ trống chưa điền.
+3. CHẮT LỌC & ĐIỀN TRỰC TIẾP MỌI KÝ HIỆU GỢI Ý [...] / {{...}} TRONG FILE MẪU:
+   - Mọi phần có dấu ngoặc vuông [...] (kể cả "[...]" trơn sau nhãn hoặc "[Gợi ý chi tiết ...]") trong file mẫu đều là chỉ dẫn của giảng viên muốn AI chắt lọc đúng thông tin, nội dung thực tế của bài giảng này để điền thay thế vào.
+   - Trả về đầy đủ đối tượng "templatePlaceholderFills" ánh xạ chính xác từng mã SLOT_1, SLOT_2... sang nội dung đã chắt lọc súc tích, đúng ngữ cảnh (dùng dấu xuống dòng \\n nếu gồm nhiều ý). TUYỆT ĐỐI KHÔNG lặp lại dấu [...] hay câu gợi ý mẫu trong giá trị điền!
+   - Đồng thời trong "templateAlignedBlocks", cũng phải thay thế sạch toàn bộ [...] bằng nội dung thật.
 4. CẤM TỰ THÊM MỤC NGOÀI FILE MẪU: File mẫu hiện hành là cấu trúc đầu ra cuối cùng duy nhất. Trong "templateAlignedBlocks", giữ nguyên 100% tên đề mục, thứ tự và bảng biểu của file mẫu — KHÔNG tự thêm mục, KHÔNG đổi tên mục, KHÔNG bỏ sót mục, KHÔNG đưa nội dung ngoài yêu cầu của file mẫu.
 5. Phân bổ thời lượng các mục trong "lessonSections" khớp với tổng số tiết/phút của buổi học${gateData.scheduleMeta ? ` (${gateData.scheduleMeta.expectedDurationMinutes} phút)` : ""}.
 6. TUYỆT ĐỐI CẤM viết câu tóm tắt đại ý kiểu "Trợ lý VUTECH đã biên soạn toàn bộ nội dung..." hoặc "Phần này trình bày về...". Phải viết TOÀN VĂN BÀI GIẢNG CHI TIẾT để giảng viên giảng dạy trực tiếp trên lớp và sinh viên tự học được ngay.
@@ -1397,6 +1424,9 @@ Trả về JSON hợp lệ (không bọc markdown):
       "tableRows": [["Ô 1", "Ô 2"]]
     }
   ],
+  "templatePlaceholderFills": {
+    "SLOT_1": "Nội dung đã chắt lọc điền thay thế đúng vị trí SLOT_1 (nếu file mẫu có vị trí [...])"
+  },
   "references": ["Giáo trình / Tài liệu tham khảo 1", "..."]
 }`,
   });
@@ -1445,12 +1475,28 @@ Trả về JSON hợp lệ (không bọc markdown):
       ? enforceTemplateLockOnBlocks(rawAligned, cleanedHeadings, sections)
       : rawAligned;
 
+  const cleanPlaceholderFills: Record<string, string> = {};
+  if (
+    parsed.templatePlaceholderFills &&
+    typeof parsed.templatePlaceholderFills === "object"
+  ) {
+    for (const [k, v] of Object.entries(parsed.templatePlaceholderFills)) {
+      if (typeof v !== "string") continue;
+      const cleanedVal = stripTemplateMarkers(v).trim();
+      if (cleanedVal) {
+        cleanPlaceholderFills[k.trim()] = cleanedVal;
+      }
+    }
+  }
+
   return {
     lessonObjectives: Array.isArray(parsed.lessonObjectives)
       ? parsed.lessonObjectives.map((o) => stripTemplateMarkers(String(o || ""))).filter(Boolean)
       : [],
     lessonSections: sections,
     templateAlignedBlocks: lockedAligned,
+    templatePlaceholderFills:
+      Object.keys(cleanPlaceholderFills).length > 0 ? cleanPlaceholderFills : undefined,
     references: Array.isArray(parsed.references)
       ? parsed.references.map((r) => stripTemplateMarkers(String(r || ""))).filter(Boolean)
       : [],
@@ -1608,6 +1654,7 @@ export async function runTargetedAgent4ContentRepair({
     lessonObjectives: string[];
     lessonSections: LessonSection[];
     templateAlignedBlocks: TemplateAlignedBlock[];
+    templatePlaceholderFills?: Record<string, string>;
     references: string[];
   };
   repairInstructions: string;
@@ -1615,17 +1662,25 @@ export async function runTargetedAgent4ContentRepair({
   lessonObjectives: string[];
   lessonSections: LessonSection[];
   templateAlignedBlocks: TemplateAlignedBlock[];
+  templatePlaceholderFills?: Record<string, string>;
   references: string[];
 }> {
   const isUploadedTemplate = templateData.source === "upload";
   const cleanedHeadings = (templateData.detectedHeadings || []).filter(
     (h) => !isInternalTemplateMarker(h)
   );
+  const templateSlots =
+    templateData.detectedPlaceholders && templateData.detectedPlaceholders.length > 0
+      ? templateData.detectedPlaceholders
+      : extractTemplatePlaceholderSlots(
+          stripTechnicalTemplateMarkersOnly(templateData.content || "")
+        );
 
   const parsed = await runGeminiJsonPrompt<{
     lessonObjectives?: string[];
     lessonSections?: LessonSection[];
     templateAlignedBlocks?: TemplateAlignedBlock[];
+    templatePlaceholderFills?: Record<string, string>;
     references?: string[];
   }>({
     systemInstruction: VUTECH_SYSTEM_PROMPT,
@@ -1685,6 +1740,11 @@ Trả về JSON hợp lệ hoàn chỉnh (không bọc markdown) gồm:
       "tableRows": [["..."]]
     }
   ],
+  "templatePlaceholderFills": ${
+    templateSlots.length > 0
+      ? JSON.stringify(currentContent.templatePlaceholderFills || {})
+      : "{}"
+  },
   "references": ["..."]
 }`,
   });
@@ -1750,10 +1810,26 @@ Trả về JSON hợp lệ hoàn chỉnh (không bọc markdown) gồm:
       : candidateBlocks
     : ensureDetailedContentInBlocks(candidateBlocks, nextSections);
 
+  const mergedPlaceholderFills: Record<string, string> = {
+    ...(currentContent.templatePlaceholderFills || {}),
+  };
+  if (
+    parsed.templatePlaceholderFills &&
+    typeof parsed.templatePlaceholderFills === "object"
+  ) {
+    for (const [k, v] of Object.entries(parsed.templatePlaceholderFills)) {
+      if (typeof v !== "string") continue;
+      const cleanedVal = stripTemplateMarkers(v).trim();
+      if (cleanedVal) mergedPlaceholderFills[k.trim()] = cleanedVal;
+    }
+  }
+
   return {
     lessonObjectives: nextObjectives,
     lessonSections: nextSections,
     templateAlignedBlocks: syncedBlocks,
+    templatePlaceholderFills:
+      Object.keys(mergedPlaceholderFills).length > 0 ? mergedPlaceholderFills : undefined,
     references: nextReferences,
   };
 }

@@ -23,6 +23,16 @@ export interface PloMatrixData {
   savedAt: number;
 }
 
+export interface TemplatePlaceholderSlot {
+  slotId: string;
+  rawMarker: string;
+  hintText: string;
+  sectionHeading?: string;
+  surroundingContext: string;
+  inTable?: boolean;
+  occurrenceIndex: number;
+}
+
 export interface VutechTemplateData {
   templateId?: string;
   label?: string;
@@ -31,6 +41,7 @@ export interface VutechTemplateData {
   fileName?: string;
   originalDocxBase64?: string;
   detectedHeadings?: string[];
+  detectedPlaceholders?: TemplatePlaceholderSlot[];
   updatedAt: number;
 }
 
@@ -517,6 +528,7 @@ export interface ApprovedArtifactItem {
   lessonObjectives?: string[];
   lessonSections?: LessonSection[];
   templateAlignedBlocks?: TemplateAlignedBlock[];
+  templatePlaceholderFills?: Record<string, string>;
   references?: string[];
   assessments?: LessonAssessments;
   mappings?: PloCloMappingRow[];
@@ -556,6 +568,7 @@ export interface DigitalMaterial {
   lessonObjectives: string[];
   lessonSections: LessonSection[];
   templateAlignedBlocks?: TemplateAlignedBlock[];
+  templatePlaceholderFills?: Record<string, string>;
   usedUploadedTemplate?: boolean;
   templateFileName?: string;
   references: string[];
